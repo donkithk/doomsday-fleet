@@ -1,0 +1,270 @@
+import type { CrewMember, CrewRank, CrewRole, CrewSkill, FleetUnit } from '../types';
+import { SFX } from './sfx';
+import { Hooks, State } from './state';
+import { toast } from './ui';
+
+export const CREW_RANK_META: Record<CrewRank, { label: string; color: string; mult: number; weight: number }> = {
+  common:    { label: '普通', color: '#9ad1ff', mult: 1.0,  weight: 55 },
+  rare:      { label: '稀有', color: '#38f28d', mult: 1.35, weight: 28 },
+  epic:      { label: '史詩', color: '#c77dff', mult: 1.75, weight: 13 },
+  legendary: { label: '傳說', color: '#ffbe3b', mult: 2.3,  weight: 4 }
+};
+
+export const CREW_ROLE_META: Record<CrewRole, { label: string; matchCls: 'capital' | 'escort' | 'bot'; short: string }> = {
+  captain: { label: '艦長', matchCls: 'capital', short: '主艦適性' },
+  crew:    { label: '船員', matchCls: 'escort',  short: '副艦適性' },
+  pilot:   { label: '駕駛員', matchCls: 'bot',   short: '機械人適性' }
+};
+
+export const CREW_SKILLS: CrewSkill[] = [
+  { name: '齊射增幅', desc: '砲火傷害 +8%' },
+  { name: '護盾偏轉', desc: '裝甲 HP +10%' },
+  { name: '急修協議', desc: '維修速度加快' },
+  { name: '雷射過載', desc: '暴擊傷害提升' },
+  { name: '精準鎖定', desc: '命中率 +6%' },
+  { name: '能量節流', desc: '武器耗能下降' }
+];
+
+const CREW_MALE_NAMES = ['卡洛', '雷克斯', '凱文', '諾亞', '傑克', '阿修', '達克', '馬克斯', '里昂', '泰德', '加百列', '賽門'];
+const CREW_FEMALE_NAMES = ['露娜', '蘇菲', '星語', '維拉', '伊甸', '菲奧娜', '小葵', '克萊兒', '愛麗絲', '莎拉', '芙蕾', '莉莉'];
+const CREW_SUITS = ['#00e5ff', '#38f28d', '#ff5c7a', '#ffbe3b', '#c77dff', '#5da9ff'];
+const CREW_HAIRS = ['#2c3e50', '#6c4f3d', '#1d1b2f', '#b5651d', '#d9d9d9', '#4a235a'];
+export const CREW_POOL_MAX = 6;
+export const RECRUIT_INTERVAL_SEC = 600;
+let nextCrewId = 4;
+
+export function rollCrewRank(): CrewRank {
+  const r = Math.random() * 100;
+  if (r < 4) return 'legendary';
+  if (r < 17) return 'epic';
+  if (r < 45) return 'rare';
+  return 'common';
+}
+
+export function generateCrewCandidate(): CrewMember {
+  const rank = rollCrewRank();
+  const rm = CREW_RANK_META[rank];
+  const roles: CrewRole[] = ['captain', 'crew', 'pilot'];
+  const role = roles[Math.floor(Math.random() * roles.length)];
+  const gender: 'female' | 'male' = Math.random() < 0.5 ? 'female' : 'male';
+  const namePool = gender === 'female' ? CREW_FEMALE_NAMES : CREW_MALE_NAMES;
+  const name = namePool[Math.floor(Math.random() * namePool.length)];
+  const poolCopy = [...CREW_SKILLS];
+  const pickSkill = (): CrewSkill => {
+    const i = Math.floor(Math.random() * poolCopy.length);
+    return poolCopy.splice(i, 1)[0];
+  };
+  const skill = pickSkill();
+  const skill2 = (rank === 'legendary') ? pickSkill() : null;
+  const base = () => Math.round((4 + Math.random() * 6) * rm.mult);
+  return {
+    id: 'c' + (nextCrewId++),
+    name, gender, rank, role,
+    hp: 100,
+    atk: base(), def: base(), spd: base(),
+    skill,
+    skill2,
+    color: CREW_SUITS[Math.floor(Math.random() * CREW_SUITS.length)],
+    hair: CREW_HAIRS[Math.floor(Math.random() * CREW_HAIRS.length)],
+    accent: rm.color,
+    assignedUnitId: null
+  };
+}
+
+export function addCrewCandidate(sourceLabel = '定期招募'): CrewMember | null {
+  if (State.crewPool.length >= CREW_POOL_MAX) {
+    toast(`候補人員名單已滿（${CREW_POOL_MAX}/${CREW_POOL_MAX}），暫時無法納入「${sourceLabel}」人員`, 'danger');
+    return null;
+  }
+  const cand = generateCrewCandidate();
+  State.crewPool.push(cand);
+  const rm = CREW_RANK_META[cand.rank];
+  SFX.pickup();
+  toast(`👨‍🚀 [${sourceLabel}] 招募到 [${rm.label}] ${cand.name}（${CREW_ROLE_META[cand.role].label}）！已放入候補名單`, 'success');
+  if (State.activeTab === 'hangar' && State.hangarTab === 'crew') Hooks.renderHangar();
+  return cand;
+}
+
+export function getUnitPilot(unitId: string | null | undefined): CrewMember | null {
+  if (!unitId) return null;
+  return State.crew.find(c => c.assignedUnitId === unitId) || null;
+}
+
+export function autoAssignIdleCrew(unit: FleetUnit | null | undefined): CrewMember | null {
+  if (!unit) return null;
+  const roleMatch = State.crew.find(c => !c.assignedUnitId && CREW_ROLE_META[c.role].matchCls === unit.cls);
+  const pick = roleMatch || State.crew.find(c => !c.assignedUnitId);
+  if (pick) pick.assignedUnitId = unit.id;
+  return pick || null;
+}
+
+export function drawCrewAvatarToCanvas(canvas: HTMLCanvasElement, cr: CrewMember): void {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.imageSmoothingEnabled = false;
+  const W = canvas.width, H = canvas.height;
+  ctx.clearRect(0, 0, W, H);
+  const s = W / 24;
+  const px = (x: number, y: number, w: number, h: number, col: string) => {
+    ctx.fillStyle = col;
+    ctx.fillRect(Math.floor(x * s), Math.floor(y * s), Math.ceil(w * s), Math.ceil(h * s));
+  };
+
+  // 穩定雜湊種子：令每人臉型/髮型/膚色固定且有變化
+  let seed = 0;
+  const str = String(cr.id || cr.name || 'x');
+  for (let i = 0; i < str.length; i++) seed = (seed * 31 + str.charCodeAt(i)) & 0xffff;
+  const hairStyle = seed % 4;
+  const skins = [
+    { base: '#f5cfa3', hi: '#ffe4c4', sh: '#d4a373' },
+    { base: '#eac096', hi: '#f7d8b5', sh: '#c68f65' },
+    { base: '#d9a47a', hi: '#e8bd98', sh: '#b07850' },
+    { base: '#b9835b', hi: '#cf9b74', sh: '#8c5d3c' }
+  ];
+  const skin = skins[(seed >> 2) % skins.length];
+  const isLeg = cr.rank === 'legendary';
+  const isEpic = cr.rank === 'epic';
+  const accent = cr.accent || (CREW_RANK_META[cr.rank] ? CREW_RANK_META[cr.rank].color : '#00e5ff');
+  const suit = cr.color || '#00e5ff';
+  const hair = cr.hair || '#2c3e50';
+
+  // 1. 分層星域背景 + 階級光暈
+  px(0, 0, 24, 24, isLeg ? '#1d1404' : (isEpic ? '#140c24' : '#050c1d'));
+  px(1, 1, 22, 22, isLeg ? '#2b1c07' : (isEpic ? '#1b1130' : '#091630'));
+  px(3, 2, 18, 16, isLeg ? '#3a260a' : '#0e2042');
+  // 背景微星點
+  px(2 + (seed % 4), 2, 1, 1, '#ffffff');
+  px(19 - (seed % 3), 4, 1, 1, accent);
+  px(20, 12, 1, 1, 'rgba(255,255,255,0.65)');
+  px(3, 10, 1, 1, accent);
+  // 傳說級四角金輝
+  if (isLeg) {
+    px(0, 0, 3, 1, '#ffbe3b'); px(0, 0, 1, 3, '#ffbe3b');
+    px(21, 0, 3, 1, '#ffbe3b'); px(23, 0, 1, 3, '#ffbe3b');
+    px(0, 23, 3, 1, '#ffbe3b'); px(0, 21, 1, 3, '#ffbe3b');
+    px(21, 23, 3, 1, '#ffbe3b'); px(23, 21, 1, 3, '#ffbe3b');
+  }
+
+  // 2. 太空制服肩甲 + 陰影 + 高光邊
+  px(3, 18, 18, 6, '#141e30');
+  px(4, 17, 16, 7, suit);
+  px(4, 17, 16, 1, 'rgba(255,255,255,0.35)'); // 肩部高光
+  px(2, 19, 3, 5, '#1e2c44'); px(19, 19, 3, 5, '#1e2c44'); // 護肩暗部
+  px(3, 19, 2, 2, accent); px(19, 19, 2, 2, accent); // 肩章徽章
+  px(9, 17, 6, 7, '#0b1426'); // 內領
+  px(10, 18, 4, 1, accent);   // 領口光帶
+  px(11, 20, 2, 4, 'rgba(255,255,255,0.18)');
+  // 胸口階級條
+  px(6, 21, 2, 1, '#ffd166');
+  if (isLeg || isEpic || cr.rank === 'rare') px(6, 22, 2, 1, accent);
+
+  // 3. 頸部與陰影
+  px(10, 14, 4, 4, skin.sh);
+  px(10, 14, 4, 1, '#6d4732');
+
+  const isFemale = cr.gender === 'female';
+
+  // 4. 後層長髮（女性）
+  if (isFemale) {
+    if (hairStyle % 2 === 0) {
+      px(4, 6, 3, 12, hair); px(17, 6, 3, 12, hair); // 柔順披肩長髮
+      px(5, 15, 2, 4, hair); px(17, 15, 2, 4, hair);
+    } else {
+      px(5, 6, 2, 9, hair); px(17, 6, 2, 9, hair);   // 俐落鮑伯頭
+      px(18, 4, 3, 7, hair);                         // 側馬尾
+    }
+  }
+
+  // 5. 臉部（男性方顎／女性尖柔下巴）
+  px(7, 7, 10, 7, skin.base);
+  if (isFemale) {
+    px(8, 14, 8, 1, skin.base);
+    px(9, 15, 6, 1, skin.sh);
+  } else {
+    px(7, 14, 10, 1, skin.base);
+    px(8, 15, 8, 1, skin.sh);
+    px(7, 12, 1, 2, skin.sh); px(16, 12, 1, 2, skin.sh); // 男性下顎線條
+  }
+  px(8, 8, 8, 2, skin.hi);
+  px(6, 10, 1, 3, skin.sh); px(17, 10, 1, 3, skin.sh);
+  // 腮紅與唇色
+  if (isFemale) {
+    px(8, 12, 2, 1, 'rgba(255,110,145,0.42)');
+    px(14, 12, 2, 1, 'rgba(255,110,145,0.42)');
+    px(11, 14, 2, 1, '#d96b7c');
+  } else {
+    px(10, 14, 4, 1, '#8e5148');
+  }
+  px(11, 12, 1, 1, skin.sh);
+
+  // 6. 眼睛 / 崗位專屬裝備
+  if (cr.role === 'pilot') {
+    px(6, 9, 12, 3, '#0b1829');
+    px(7, 10, 10, 2, isFemale ? '#ff7ab6' : '#00e5ff');
+    px(8, 10, 3, 1, '#ffffff');
+    px(13, 10, 2, 1, '#e0f7ff');
+    px(8, 16, 8, 2, '#22334d');
+    px(10, 16, 4, 1, isFemale ? '#ff7ab6' : '#00e5ff');
+  } else {
+    // 女性眼睫毛更明顯，男性眉型更厚實
+    px(8, 10, 2, 2, '#ffffff'); px(14, 10, 2, 2, '#ffffff');
+    px(9, 10, 1, 2, '#1a2639'); px(14, 10, 1, 2, '#1a2639');
+    px(9, 10, 1, 1, '#ffffff'); px(14, 10, 1, 1, '#ffffff');
+    if (isFemale) {
+      px(7, 9, 3, 1, '#1a1020'); px(14, 9, 3, 1, '#1a1020'); // 眼線睫毛
+      px(8, 8, 2, 1, hair); px(14, 8, 2, 1, hair);
+    } else {
+      px(7, 9, 4, 1, hair); px(13, 9, 4, 1, hair); // 粗眉
+    }
+    if (cr.role === 'crew') {
+      px(5, 9, 2, 4, '#24344d');
+      px(5, 10, 1, 2, '#38f28d');
+      px(6, 13, 3, 1, '#38f28d');
+    }
+  }
+
+  // 7. 前額瀏海與性別髮型高光
+  px(6, 4, 12, 4, hair);
+  px(7, 3, 10, 2, hair);
+  px(8, 4, 6, 1, 'rgba(255,255,255,0.26)');
+  if (isFemale) {
+    px(6, 7, 2, 5, hair); px(16, 7, 2, 5, hair);
+    px(8, 7, 3, 2, hair); px(12, 7, 2, 1, hair); // 空氣瀏海
+    if (hairStyle % 2 === 1) px(17, 4, 1, 2, accent); // 髮夾/髮圈裝飾
+  } else if (hairStyle % 2 === 0) {
+    px(6, 7, 1, 3, hair); px(17, 7, 1, 3, hair); // 男性俐落短髮
+    px(9, 6, 2, 2, hair);
+  } else {
+    px(7, 2, 2, 2, hair); px(12, 2, 3, 1, hair); // 男性刺髮
+    px(6, 7, 2, 2, hair); px(16, 7, 2, 2, hair);
+  }
+
+  // 7. 艦長帽徽（僅艦長）
+  if (cr.role === 'captain') {
+    px(5, 2, 14, 3, '#101d36');
+    px(6, 5, 12, 1, '#080e1a'); // 帽沿陰影
+    px(11, 2, 2, 2, '#ffbe3b'); // 金色星徽
+    px(7, 4, 10, 1, accent);    // 帽帶
+  }
+}
+
+export function renderCrewPortraits(): void {
+  const strip = document.getElementById('crew-strip');
+  if (!strip) return;
+  strip.innerHTML = '';
+  State.crew.slice(0, 3).forEach((cr) => {
+    const card = document.createElement('div');
+    card.className = 'crew-card';
+    const cv = document.createElement('canvas');
+    cv.width = 24; cv.height = 24;
+    cv.className = 'pixelated';
+    drawCrewAvatarToCanvas(cv, cr);
+
+    const meta = document.createElement('div');
+    meta.className = 'crew-meta';
+    meta.innerHTML = `<span class="crew-name">${cr.name}</span><div class="crew-bar"><i style="width:${cr.hp}%"></i></div>`;
+    card.appendChild(cv);
+    card.appendChild(meta);
+    strip.appendChild(card);
+  });
+}
