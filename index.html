@@ -225,17 +225,18 @@
   .res-strip {
     display: flex;
     align-items: center;
-    gap: 6px;
-    font-size: 11px;
+    gap: 3px;
+    font-size: 10px;
     font-weight: 700;
   }
   .res-item {
     display: flex;
     align-items: center;
-    gap: 3px;
+    gap: 2px;
     background: #0a1428;
     border: 1px solid #26406b;
-    padding: 2px 6px;
+    padding: 2px 4px;
+    white-space: nowrap;
   }
   .res-metal { color: #9ad1ff; }
   .res-energy { color: var(--amber); }
@@ -418,7 +419,8 @@
   .hangar-scroll {
     flex: 1;
     overflow-y: auto;
-    padding: 8px;
+    -webkit-overflow-scrolling: touch;
+    padding: 8px 8px 28px 8px;
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -542,8 +544,17 @@
   }
 
   .class-picker {
+    position: sticky;
+    top: -8px;
+    z-index: 20;
+    flex-shrink: 0;
     display: flex;
     gap: 5px;
+    background: #060d1c;
+    padding: 8px 8px 7px 8px;
+    margin: -8px -8px 2px -8px;
+    border-bottom: 1px solid #1e3357;
+    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.55);
   }
   .class-picker .px-btn { flex: 1; font-size: 11px; padding: 6px 4px; }
   .class-picker .px-btn.selected {
@@ -742,6 +753,260 @@
   }
   .skill-btn.cooling .skill-cd { display: flex; }
 
+  /* 篩選與排序列 */
+  .filter-sort-row {
+    display: flex;
+    gap: 5px;
+    align-items: center;
+    flex-wrap: wrap;
+    flex-shrink: 0;
+  }
+  .filter-sort-row select {
+    flex: 1 1 0;
+    min-width: 90px;
+    background: #071124;
+    color: #e6f2ff;
+    border: 1px solid #355078;
+    font-size: 10px;
+    padding: 4px 5px;
+    font-family: inherit;
+  }
+  .slot-type-badge {
+    display: inline-block;
+    font-size: 8.5px;
+    padding: 1px 4px;
+    color: #9ad1ff;
+    background: rgba(93,169,255,0.12);
+    border: 1px solid rgba(93,169,255,0.45);
+    margin-right: 4px;
+  }
+  /* 傳說級專屬視覺 */
+  .legendary-card {
+    border-color: #ffbe3b !important;
+    background: linear-gradient(135deg, rgba(64,44,8,0.92), rgba(20,16,38,0.95)) !important;
+    box-shadow: 0 0 10px rgba(255,190,59,0.28), inset 0 0 12px rgba(255,190,59,0.10);
+  }
+  .legend-skill-tag {
+    display: inline-block;
+    font-size: 8.5px;
+    color: #ffe082;
+    background: rgba(255,190,59,0.14);
+    border: 1px solid rgba(255,190,59,0.65);
+    padding: 1px 4px;
+    margin-right: 3px;
+    margin-top: 2px;
+  }
+  /* 能力值長條樣式 */
+  .sbar-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px 7px;
+  }
+  .sbar-grid.cols-3 {
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 4px 6px;
+  }
+  .sbar-item {
+    display: flex;
+    flex-direction: column;
+    gap: 1.5px;
+    min-width: 0;
+  }
+  .sbar-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    font-size: 9px;
+    line-height: 1.1;
+    gap: 2px;
+  }
+  .sbar-lbl { color: #8da9cf; flex-shrink: 0; }
+  .sbar-val { color: #eef6ff; font-weight: 700; white-space: nowrap; }
+  .sbar-track {
+    position: relative;
+    height: 6px;
+    background: #060e1f;
+    border: 1px solid #1e355a;
+    overflow: hidden;
+  }
+  .sbar-fill {
+    position: absolute;
+    top: 0;
+    left: 0;
+    height: 100%;
+    transition: width 0.2s ease;
+  }
+  .sbar-diff-gain {
+    position: absolute;
+    top: 0;
+    height: 100%;
+    background: #38f28d;
+    box-shadow: 0 0 6px rgba(56,242,141,0.75);
+  }
+  .sbar-diff-loss {
+    position: absolute;
+    top: 0;
+    height: 100%;
+    background: repeating-linear-gradient(
+      45deg,
+      rgba(255,92,122,0.95),
+      rgba(255,92,122,0.95) 3px,
+      rgba(255,92,122,0.35) 3px,
+      rgba(255,92,122,0.35) 6px
+    );
+  }
+  .hangar-sticky-top {
+    position: sticky;
+    top: -8px;
+    z-index: 25;
+    flex-shrink: 0;
+    background: #060d1c;
+    margin: -8px -8px 4px -8px;
+    padding: 8px 8px 6px 8px;
+    border-bottom: 1px solid #1e3357;
+    box-shadow: 0 5px 12px rgba(0,0,0,0.62);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .hangar-sticky-top .class-picker {
+    position: static;
+    margin: 0;
+    padding: 0;
+    border-bottom: none;
+    box-shadow: none;
+    background: transparent;
+  }
+  /* 人員系統樣式 */
+  .subtabs .subtab-btn { font-size: 10.5px; padding: 7px 2px; white-space: nowrap; }
+  .crew-pool-card {
+    background: #0d1a33;
+    border: 2px solid #2b456d;
+    padding: 7px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    flex-shrink: 0;
+  }
+  .crew-pool-top {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .crew-avatar {
+    width: 46px;
+    height: 46px;
+    background: #071022;
+    border: 1px solid #355078;
+    flex-shrink: 0;
+  }
+  .crew-badge {
+    display: inline-block;
+    font-size: 8.5px;
+    padding: 1px 4px;
+    border: 1px solid currentColor;
+    line-height: 1.2;
+  }
+  .crew-meta-line { font-size: 9px; color: #b7c9e6; line-height: 1.3; }
+  .crew-actions { display: flex; gap: 5px; align-items: center; }
+  .crew-actions select {
+    flex: 1;
+    background: #071124;
+    color: #e6f2ff;
+    border: 1px solid #355078;
+    font-size: 10px;
+    padding: 4px 5px;
+    font-family: inherit;
+  }
+  /* 樹狀科技樹樣式 */
+  .tech-header {
+    flex-shrink: 0;
+    background: linear-gradient(135deg, rgba(16,32,64,0.95), rgba(8,18,38,0.95));
+    border: 2px solid var(--cyan);
+    padding: 8px 10px;
+    margin-bottom: 2px;
+    font-size: 11px;
+  }
+  .tech-exp-bar {
+    height: 7px;
+    background: #0a152a;
+    border: 1px solid #2b456d;
+    margin-top: 5px;
+    overflow: hidden;
+  }
+  .tech-exp-fill {
+    height: 100%;
+    background: linear-gradient(90deg, #00e5ff, #38f28d);
+    transition: width 0.25s ease;
+  }
+  .tech-tree-wrap {
+    flex-shrink: 0;
+    position: relative;
+    background: radial-gradient(circle at 50% 0%, rgba(0,229,255,0.08), rgba(4,10,24,0.9));
+    border: 1px solid #213a5e;
+    padding: 12px 6px 14px 6px;
+    margin-bottom: 2px;
+    overflow: visible;
+  }
+  .tech-svg-lines {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 0;
+  }
+  .tech-tier {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    justify-content: center;
+    gap: 8px;
+    margin-bottom: 26px;
+  }
+  .tech-tier:last-child { margin-bottom: 0; }
+  .tech-node {
+    flex: 1 1 0;
+    max-width: 155px;
+    min-width: 0;
+    background: #0d1a33;
+    border: 2px solid #2f466b;
+    padding: 6px 5px;
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 3px;
+    box-shadow: 0 3px 0 rgba(0,0,0,0.45);
+  }
+  .tech-node.unlocked { border-color: var(--cyan); background: #0f2447; }
+  .tech-node.maxed { border-color: #38f28d; background: #0d2b24; }
+  .tech-node.locked { opacity: 0.62; filter: grayscale(0.45); }
+  .tech-node-tier { font-size: 8px; color: var(--text-dim); letter-spacing: 0.5px; }
+  .tech-node-name { font-size: 10.5px; font-weight: bold; color: #fff; line-height: 1.2; }
+  .tech-node-lv { font-size: 9.5px; color: var(--amber); }
+  .tech-node.maxed .tech-node-lv { color: #38f28d; }
+  .tech-node-desc { font-size: 8.5px; color: #b7c9e6; line-height: 1.25; }
+  .tech-node-req { font-size: 8px; color: #ff8ca0; }
+  .tech-node .px-btn { padding: 3px 4px; font-size: 9.5px; margin-top: 2px; width: 100%; }
+  .tech-missions {
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .tech-mission-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    background: #0b162b;
+    border: 1px solid #253b5e;
+    padding: 6px 8px;
+    font-size: 10px;
+  }
+  .tech-mission-row.ready { border-color: #38f28d; background: #0d2520; }
+  .tech-mission-row.claimed { opacity: 0.5; }
   /* 戰鬥結算彈窗 */
   #battle-result-modal {
     position: absolute;
@@ -848,6 +1113,7 @@
     to { opacity: 1; transform: translateY(0); }
   }
 </style>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body>
 <div id="app">
@@ -859,14 +1125,15 @@
         <div class="count-pill" title="主艦">主<span class="c-cap" id="cnt-cap">1/2</span></div>
         <div class="count-pill" title="副艦">副<span class="c-esc" id="cnt-esc">0/8</span></div>
         <div class="count-pill" title="戰鬥機械人">機<span class="c-bot" id="cnt-bot">0/20</span></div>
-        <button id="mute-btn" class="px-btn" title="音效開關">🔊</button>
+        <button id="cloud-btn" class="px-btn" title="雲端存檔" style="padding:2px 6px;font-size:11px;margin-right:3px">☁</button><button id="mute-btn" class="px-btn" title="音效開關">🔊</button>
       </div>
     </div>
     <div class="hud-subrow">
-      <div class="crew-strip" id="crew-strip"></div>
       <div class="res-strip">
-        <div class="res-item res-metal">⬡ <span id="res-metal">0</span></div>
-        <div class="res-item res-energy">⚡ <span id="res-energy">0</span></div>
+        <div class="res-item res-metal" title="金屬">⬡ <span id="res-metal">0</span></div>
+        <div class="res-item" style="color:#ffd166" title="金幣">🪙 <span id="res-coins">0</span></div>
+        <div class="res-item res-energy" title="能量">⚡ <span id="res-energy">0</span></div>
+        <div class="res-item" style="color:#38f28d" title="鍛造動能（步數）">👣 <span id="res-steps">0</span></div>
       </div>
     </div>
   </header>
@@ -876,19 +1143,21 @@
     <!-- 1. 星圖探索 -->
     <section id="explore-view" class="view active">
       <canvas id="map-canvas" class="pixelated"></canvas>
+      <canvas id="map-ship-overlay" class="pixelated" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2;"></canvas>
       <div class="map-hud-overlay">
         <div class="map-chip">
           GPS: <b id="gps-readout">22.3027, 114.1772</b><br>
           迷霧探索: <b id="hex-readout">0</b> 格 · 扇區 <b id="sector-readout">H3-88411</b>
         </div>
         <div class="map-chip" style="text-align:right">
-          殘骸: <b id="salvage-count" style="color:#ffbe3b">0</b> · 敵訊: <b id="enemy-count" style="color:#ff3b5c">0</b><br>
-          點擊物件互動
+          廢墟: <b id="salvage-count" style="color:#ffbe3b">0</b> · 敵訊: <b id="enemy-count" style="color:#ff3b5c">0</b> · 站: <b id="station-count" style="color:#38f28d">0</b><br>
+          能量隨時間回復
         </div>
       </div>
       <div class="map-legend">
         <div><i style="background:#00e5ff"></i>自動雷達/航道</div>
-        <div><i style="background:#ffbe3b"></i>物資殘骸</div>
+        <div><i style="background:#ffbe3b"></i>廢墟 (零件/幣/能)</div>
+        <div><i style="background:#38f28d"></i>補給站 (20分)</div>
         <div><i style="background:#ff3b5c"></i>未知生物</div>
       </div>
 
@@ -907,6 +1176,7 @@
 
       <div id="gps-status-pill">🛰 GPS 追蹤中 · 移動自動掃描</div>
       <div id="map-actions">
+        <button id="pedometer-btn" class="px-btn">🏃 計步感應: 關</button>
         <button id="mode-toggle-btn" class="px-btn amber">🕹 模擬模式</button>
         <button id="scan-btn" class="px-btn primary">📡 超頻廣域掃描</button>
         <button id="quick-battle-btn" class="px-btn danger">⚔ 模擬對戰測試</button>
@@ -916,9 +1186,11 @@
     <!-- 2. 艦隊編組 / 船塢機庫 -->
     <section id="hangar-view" class="view">
       <div class="subtabs">
-        <button class="subtab-btn active" data-htab="build">🔧 建造新單位</button>
-        <button class="subtab-btn" data-htab="refit">🛠 改裝/強化</button>
-        <button class="subtab-btn" data-htab="inv">📦 部件倉庫</button>
+        <button class="subtab-btn active" data-htab="build">🔧 建造</button>
+        <button class="subtab-btn" data-htab="refit">🛠 改裝</button>
+        <button class="subtab-btn" data-htab="inv">📦 倉庫</button>
+        <button class="subtab-btn" data-htab="tech">🔬 科技</button>
+        <button class="subtab-btn" data-htab="crew">👨‍🚀 人員</button>
       </div>
       <div class="hangar-scroll" id="hangar-body"></div>
     </section>
@@ -1076,8 +1348,19 @@
     common:   { label: '標準', color: '#9fb3c8', mult: 1.0, weight: 52 },
     uncommon: { label: '優良', color: '#38f28d', mult: 1.22, weight: 28 },
     rare:     { label: '稀有', color: '#38a8ff', mult: 1.48, weight: 15 },
-    epic:     { label: '傳說', color: '#c77dff', mult: 1.82, weight: 5 }
+    epic:     { label: '傳說', color: '#ffbe3b', mult: 1.82, weight: 5 }
   };
+  const PART_LEGEND_SKILLS = {
+    sh_esc_epc: ['護盾再生', '能量擴容'],
+    sc_ant:     ['超頻供電', '動能上限+1200'],
+    sb_cmd:     ['全軍鎖定', '暴擊增幅'],
+    sa_nno:     ['損耗減免', '自動修復'],
+    sw1_spc:    ['貫穿射線', '灼燒核心']
+  };
+  function getPartLegendSkills(part) {
+    if (!part || part.rarity !== 'epic') return [];
+    return PART_LEGEND_SKILLS[part.id] || ['核心超頻', '戰術共鳴'];
+  }
 
   const SHIP_SLOTS = [
     { key: 'hull',    label: '飛船骨架', required: true },
@@ -1174,16 +1457,76 @@
    * 2. 全域遊戲狀態 (State Management)
    * ========================================================= */
   const FLEET_LIMITS = { capital: 2, escort: 8, bot: 20 };
+  // 鍛造動能（以計步取得）消耗標準
+  const FORGE_COST_STEPS = { bot: 1000, escort: 5000, capital: 10000 };
+  const BUILD_TIME_SEC = { bot: 600, escort: 1800, capital: 3600 }; // 10分 / 30分 / 60分
+  const REFIT_COST_STEPS = 100;
+
+  const TECH_DEFS = [
+    // T1 共同起點
+    { id: 'build_cost',    branch: '工業', name: '精密鑄造工藝', tier: 1, max: 3, req: [],                                          desc: '每級 -10% 開發/換裝步數' },
+    // T2 三系分支
+    { id: 'forge_cap',     branch: '工業', name: '動能儲能擴容', tier: 2, max: 3, req: ['build_cost'],                              desc: '每級 +1,500 動能上限' },
+    { id: 'fleet_cap',     branch: '軍事', name: '指揮編制擴張', tier: 2, max: 3, req: ['build_cost'],                              desc: '機+3/副+1 (Lv3 主+1)' },
+    { id: 'radar_amp',     branch: '探索', name: '被動雷達增幅', tier: 2, max: 3, req: ['build_cost'],                              desc: '掃描耗能 -4⚡，外圈擴散↑' },
+    // T3 核心強化
+    { id: 'build_time',    branch: '工業', name: '船塢流水線',   tier: 3, max: 3, req: ['forge_cap'],                               desc: '開發 -15%｜自然維修加速' },
+    { id: 'combat_core',   branch: '軍事', name: '武裝裝甲整合', tier: 3, max: 3, req: ['fleet_cap'],                               desc: '每級 傷害+12%｜HP+15%' },
+    { id: 'ruin_sensor',   branch: '探索', name: '廢墟補給超頻', tier: 3, max: 3, req: ['radar_amp'],                               desc: '雙件掉率+5%｜站CD-4m' },
+    // T4 終極（需任兩條 T3 滿級）
+    { id: 'step_overflow', branch: '終極', name: '步數超頻轉化', tier: 4, max: 1, reqAny2: ['build_time','combat_core','ruin_sensor'], desc: '溢出步數轉金屬金幣｜戰鬥耗能減半' }
+  ];
+  const TECH_BY_ID = Object.fromEntries(TECH_DEFS.map(t => [t.id, t]));
+  function getLevelUpTasks(lv) {
+    if (lv === 1) {
+      return [
+        { name: '累積戰鬥 EXP', stat: 'battleExp', target: 60 },
+        { name: '探索未知星域', stat: 'explored',  target: 8 },
+        { name: '搜刮廢墟遺蹟', stat: 'ruins',     target: 2 }
+      ];
+    }
+    if (lv === 2) {
+      return [
+        { name: '累積戰鬥 EXP', stat: 'battleExp', target: 160 },
+        { name: '探索未知星域', stat: 'explored',  target: 18 },
+        { name: '造訪補給站',   stat: 'stations',  target: 1 }
+      ];
+    }
+    if (lv === 3) {
+      return [
+        { name: '累積戰鬥 EXP', stat: 'battleExp', target: 300 },
+        { name: '擊敗異星敵訊', stat: 'wins',      target: 3 },
+        { name: '搜刮廢墟遺蹟', stat: 'ruins',     target: 5 }
+      ];
+    }
+    return [
+      { name: '累積戰鬥 EXP', stat: 'battleExp', target: lv * 120 },
+      { name: '探索未知星域', stat: 'explored',  target: lv * 8 },
+      { name: '擊敗異星敵訊', stat: 'wins',      target: lv }
+    ];
+  }
 
   let nextUnitId = 1;
+  let nextJobId = 1;
   const State = {
     metal: 420,
+    coins: 150, // 贈送 150 初始金幣方便立刻體驗科技研發
+    tech: { build_cost: 0, forge_cap: 0, fleet_cap: 0, radar_amp: 0, build_time: 0, combat_core: 0, ruin_sensor: 0, step_overflow: 0 },
+    techLevel: 1,
+    techExp: 0,
+    techPoints: 2, // 初始贈送 2 點科技點（每升 1 級 +2 點）
+    missionStats: { battleExp: 0, explored: 0, ruins: 0, wins: 0, stations: 0 },
     energy: 300,
+    forgeSteps: 300, // 鍛造動能（預設送 300 步方便立刻體驗換裝）
+    stepCarry: 0,    // 累計小數步數
+    buildQueue: [],  // 進行中的建造佇列 { id, cls, name, loadOut, done, need }
     crew: [
-      { id: 'c1', name: '艦長', hp: 100, color: '#00e5ff', hair: '#2c3e50', accent: '#ffbe3b' },
-      { id: 'c2', name: '工程', hp: 96,  color: '#38f28d', hair: '#6c4f3d', accent: '#38f28d' },
-      { id: 'c3', name: '戰術', hp: 92,  color: '#ff5c7a', hair: '#1d1b2f', accent: '#c77dff' }
+      { id: 'c1', name: '艾琳', gender: 'female', rank: 'rare', role: 'captain', hp: 100, atk: 12, def: 10, spd: 8, skill: { name: '齊射增幅', desc: '主艦傷害 +8%' }, color: '#00e5ff', hair: '#4a235a', accent: '#ffbe3b', assignedUnitId: null },
+      { id: 'c2', name: '巴特', gender: 'male', rank: 'common', role: 'crew', hp: 96, atk: 6, def: 9, spd: 7, skill: { name: '急修協議', desc: '維修效率提升' }, color: '#38f28d', hair: '#6c4f3d', accent: '#38f28d', assignedUnitId: null },
+      { id: 'c3', name: '米娜', gender: 'female', rank: 'common', role: 'pilot', hp: 92, atk: 9, def: 6, spd: 11, skill: { name: '雷射過載', desc: '暴擊威力提升' }, color: '#ff5c7a', hair: '#1d1b2f', accent: '#c77dff', assignedUnitId: null }
     ],
+    crewPool: [],        // 候補人員名單（最多 6 位）
+    recruitSecLeft: 600, // 每 10 分鐘（600 秒）自動招募 1 位
     // 已組裝艦隊
     fleet: {
       capital: [],
@@ -1208,7 +1551,11 @@
     buildDraft: {},
     refitUnitId: null,
     refitPreview: null, // { slot, partId }
-    invFilter: 'all'
+    invFilter: 'all',
+    invSlotFilter: 'all',
+    invSort: 'rarity_desc',
+    crewRoleFilter: 'all',
+    crewSort: 'rank_desc'
   };
 
   function addPart(partId, qty = 1) {
@@ -1277,9 +1624,11 @@
       if (s.key === 'weapon1') weaponColor = part.color;
     }
 
+    const hpTechMult = 1 + getTechLv('combat_core') * 0.15;
+    const atkTechMult = 1 + getTechLv('combat_core') * 0.12;
     const powerOver = energyUse > energyCap;
     return {
-      hp: Math.max(10, Math.round(hp)),
+      hp: Math.max(10, Math.round(hp * hpTechMult)),
       armor: Math.round(armor),
       energyCap,
       energyUse,
@@ -1290,11 +1639,11 @@
       crit: Math.min(75, Math.round(crit)),
       lockSpeed,
       ecm,
-      damage: Math.round(damage),
+      damage: Math.round(damage * atkTechMult),
       fireRate,
       range,
       weaponType,
-      subDamage: Math.round(subDamage),
+      subDamage: Math.round(subDamage * atkTechMult),
       subRate,
       subType,
       regen,
@@ -1312,13 +1661,250 @@
       id: 'u' + (nextUnitId++),
       cls,
       name,
-      loadOut: { ...loadOut }
+      loadOut: { ...loadOut },
+      hpRatio: 1.0 // 0.0~1.0，戰鬥損耗持久保存，0→100% 需 30 分鐘或去補給站瞬修
     };
+  }
+
+  const CREW_RANK_META = {
+    common:    { label: '普通', color: '#9ad1ff', mult: 1.0,  weight: 55 },
+    rare:      { label: '稀有', color: '#38f28d', mult: 1.35, weight: 28 },
+    epic:      { label: '史詩', color: '#c77dff', mult: 1.75, weight: 13 },
+    legendary: { label: '傳說', color: '#ffbe3b', mult: 2.3,  weight: 4 }
+  };
+  const CREW_ROLE_META = {
+    captain: { label: '艦長', matchCls: 'capital', short: '主艦適性' },
+    crew:    { label: '船員', matchCls: 'escort',  short: '副艦適性' },
+    pilot:   { label: '駕駛員', matchCls: 'bot',   short: '機械人適性' }
+  };
+  const CREW_SKILLS = [
+    { name: '齊射增幅', desc: '砲火傷害 +8%' },
+    { name: '護盾偏轉', desc: '裝甲 HP +10%' },
+    { name: '急修協議', desc: '維修速度加快' },
+    { name: '雷射過載', desc: '暴擊傷害提升' },
+    { name: '精準鎖定', desc: '命中率 +6%' },
+    { name: '能量節流', desc: '武器耗能下降' }
+  ];
+  const CREW_MALE_NAMES = ['卡洛', '雷克斯', '凱文', '諾亞', '傑克', '阿修', '達克', '馬克斯', '里昂', '泰德', '加百列', '賽門'];
+  const CREW_FEMALE_NAMES = ['露娜', '蘇菲', '星語', '維拉', '伊甸', '菲奧娜', '小葵', '克萊兒', '愛麗絲', '莎拉', '芙蕾', '莉莉'];
+  const CREW_SUITS = ['#00e5ff', '#38f28d', '#ff5c7a', '#ffbe3b', '#c77dff', '#5da9ff'];
+  const CREW_HAIRS = ['#2c3e50', '#6c4f3d', '#1d1b2f', '#b5651d', '#d9d9d9', '#4a235a'];
+  const CREW_POOL_MAX = 6;
+  const RECRUIT_INTERVAL_SEC = 600;
+  let nextCrewId = 4;
+
+  function rollCrewRank() {
+    const r = Math.random() * 100;
+    if (r < 4) return 'legendary';
+    if (r < 17) return 'epic';
+    if (r < 45) return 'rare';
+    return 'common';
+  }
+  function generateCrewCandidate() {
+    const rank = rollCrewRank();
+    const rm = CREW_RANK_META[rank];
+    const roles = ['captain', 'crew', 'pilot'];
+    const role = roles[Math.floor(Math.random() * roles.length)];
+    const gender = Math.random() < 0.5 ? 'female' : 'male';
+    const namePool = gender === 'female' ? CREW_FEMALE_NAMES : CREW_MALE_NAMES;
+    const name = namePool[Math.floor(Math.random() * namePool.length)];
+    const poolCopy = [...CREW_SKILLS];
+    const pickSkill = () => {
+      const i = Math.floor(Math.random() * poolCopy.length);
+      return poolCopy.splice(i, 1)[0];
+    };
+    const skill = pickSkill();
+    const skill2 = (rank === 'legendary') ? pickSkill() : null;
+    const base = () => Math.round((4 + Math.random() * 6) * rm.mult);
+    return {
+      id: 'c' + (nextCrewId++),
+      name, gender, rank, role,
+      hp: 100,
+      atk: base(), def: base(), spd: base(),
+      skill,
+      skill2,
+      color: CREW_SUITS[Math.floor(Math.random() * CREW_SUITS.length)],
+      hair: CREW_HAIRS[Math.floor(Math.random() * CREW_HAIRS.length)],
+      accent: rm.color,
+      assignedUnitId: null
+    };
+  }
+  function addCrewCandidate(sourceLabel = '定期招募') {
+    if (State.crewPool.length >= CREW_POOL_MAX) {
+      toast(`候補人員名單已滿（${CREW_POOL_MAX}/${CREW_POOL_MAX}），暫時無法納入「${sourceLabel}」人員`, 'danger');
+      return null;
+    }
+    const cand = generateCrewCandidate();
+    State.crewPool.push(cand);
+    const rm = CREW_RANK_META[cand.rank];
+    SFX.pickup();
+    toast(`👨‍🚀 [${sourceLabel}] 招募到 [${rm.label}] ${cand.name}（${CREW_ROLE_META[cand.role].label}）！已放入候補名單`, 'success');
+    if (State.activeTab === 'hangar' && State.hangarTab === 'crew') renderHangar();
+    return cand;
+  }
+  function getUnitPilot(unitId) {
+    if (!unitId) return null;
+    return State.crew.find(c => c.assignedUnitId === unitId) || null;
+  }
+  function autoAssignIdleCrew(unit) {
+    if (!unit) return null;
+    const roleMatch = State.crew.find(c => !c.assignedUnitId && CREW_ROLE_META[c.role].matchCls === unit.cls);
+    const pick = roleMatch || State.crew.find(c => !c.assignedUnitId);
+    if (pick) pick.assignedUnitId = unit.id;
+    return pick || null;
+  }
+  function drawCrewAvatarToCanvas(canvas, cr) {
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+    const W = canvas.width, H = canvas.height;
+    ctx.clearRect(0, 0, W, H);
+    const s = W / 24;
+    const px = (x, y, w, h, col) => {
+      ctx.fillStyle = col;
+      ctx.fillRect(Math.floor(x * s), Math.floor(y * s), Math.ceil(w * s), Math.ceil(h * s));
+    };
+
+    // 穩定雜湊種子：令每人臉型/髮型/膚色固定且有變化
+    let seed = 0;
+    const str = String(cr.id || cr.name || 'x');
+    for (let i = 0; i < str.length; i++) seed = (seed * 31 + str.charCodeAt(i)) & 0xffff;
+    const hairStyle = seed % 4;
+    const skins = [
+      { base: '#f5cfa3', hi: '#ffe4c4', sh: '#d4a373' },
+      { base: '#eac096', hi: '#f7d8b5', sh: '#c68f65' },
+      { base: '#d9a47a', hi: '#e8bd98', sh: '#b07850' },
+      { base: '#b9835b', hi: '#cf9b74', sh: '#8c5d3c' }
+    ];
+    const skin = skins[(seed >> 2) % skins.length];
+    const isLeg = cr.rank === 'legendary';
+    const isEpic = cr.rank === 'epic';
+    const accent = cr.accent || (CREW_RANK_META[cr.rank] ? CREW_RANK_META[cr.rank].color : '#00e5ff');
+    const suit = cr.color || '#00e5ff';
+    const hair = cr.hair || '#2c3e50';
+
+    // 1. 分層星域背景 + 階級光暈
+    px(0, 0, 24, 24, isLeg ? '#1d1404' : (isEpic ? '#140c24' : '#050c1d'));
+    px(1, 1, 22, 22, isLeg ? '#2b1c07' : (isEpic ? '#1b1130' : '#091630'));
+    px(3, 2, 18, 16, isLeg ? '#3a260a' : '#0e2042');
+    // 背景微星點
+    px(2 + (seed % 4), 2, 1, 1, '#ffffff');
+    px(19 - (seed % 3), 4, 1, 1, accent);
+    px(20, 12, 1, 1, 'rgba(255,255,255,0.65)');
+    px(3, 10, 1, 1, accent);
+    // 傳說級四角金輝
+    if (isLeg) {
+      px(0, 0, 3, 1, '#ffbe3b'); px(0, 0, 1, 3, '#ffbe3b');
+      px(21, 0, 3, 1, '#ffbe3b'); px(23, 0, 1, 3, '#ffbe3b');
+      px(0, 23, 3, 1, '#ffbe3b'); px(0, 21, 1, 3, '#ffbe3b');
+      px(21, 23, 3, 1, '#ffbe3b'); px(23, 21, 1, 3, '#ffbe3b');
+    }
+
+    // 2. 太空制服肩甲 + 陰影 + 高光邊
+    px(3, 18, 18, 6, '#141e30');
+    px(4, 17, 16, 7, suit);
+    px(4, 17, 16, 1, 'rgba(255,255,255,0.35)'); // 肩部高光
+    px(2, 19, 3, 5, '#1e2c44'); px(19, 19, 3, 5, '#1e2c44'); // 護肩暗部
+    px(3, 19, 2, 2, accent); px(19, 19, 2, 2, accent); // 肩章徽章
+    px(9, 17, 6, 7, '#0b1426'); // 內領
+    px(10, 18, 4, 1, accent);   // 領口光帶
+    px(11, 20, 2, 4, 'rgba(255,255,255,0.18)');
+    // 胸口階級條
+    px(6, 21, 2, 1, '#ffd166');
+    if (isLeg || isEpic || cr.rank === 'rare') px(6, 22, 2, 1, accent);
+
+    // 3. 頸部與陰影
+    px(10, 14, 4, 4, skin.sh);
+    px(10, 14, 4, 1, '#6d4732');
+
+    const isFemale = cr.gender === 'female';
+
+    // 4. 後層長髮（女性）
+    if (isFemale) {
+      if (hairStyle % 2 === 0) {
+        px(4, 6, 3, 12, hair); px(17, 6, 3, 12, hair); // 柔順披肩長髮
+        px(5, 15, 2, 4, hair); px(17, 15, 2, 4, hair);
+      } else {
+        px(5, 6, 2, 9, hair); px(17, 6, 2, 9, hair);   // 俐落鮑伯頭
+        px(18, 4, 3, 7, hair);                         // 側馬尾
+      }
+    }
+
+    // 5. 臉部（男性方顎／女性尖柔下巴）
+    px(7, 7, 10, 7, skin.base);
+    if (isFemale) {
+      px(8, 14, 8, 1, skin.base);
+      px(9, 15, 6, 1, skin.sh);
+    } else {
+      px(7, 14, 10, 1, skin.base);
+      px(8, 15, 8, 1, skin.sh);
+      px(7, 12, 1, 2, skin.sh); px(16, 12, 1, 2, skin.sh); // 男性下顎線條
+    }
+    px(8, 8, 8, 2, skin.hi);
+    px(6, 10, 1, 3, skin.sh); px(17, 10, 1, 3, skin.sh);
+    // 腮紅與唇色
+    if (isFemale) {
+      px(8, 12, 2, 1, 'rgba(255,110,145,0.42)');
+      px(14, 12, 2, 1, 'rgba(255,110,145,0.42)');
+      px(11, 14, 2, 1, '#d96b7c');
+    } else {
+      px(10, 14, 4, 1, '#8e5148');
+    }
+    px(11, 12, 1, 1, skin.sh);
+
+    // 6. 眼睛 / 崗位專屬裝備
+    if (cr.role === 'pilot') {
+      px(6, 9, 12, 3, '#0b1829');
+      px(7, 10, 10, 2, isFemale ? '#ff7ab6' : '#00e5ff');
+      px(8, 10, 3, 1, '#ffffff');
+      px(13, 10, 2, 1, '#e0f7ff');
+      px(8, 16, 8, 2, '#22334d');
+      px(10, 16, 4, 1, isFemale ? '#ff7ab6' : '#00e5ff');
+    } else {
+      // 女性眼睫毛更明顯，男性眉型更厚實
+      px(8, 10, 2, 2, '#ffffff'); px(14, 10, 2, 2, '#ffffff');
+      px(9, 10, 1, 2, '#1a2639'); px(14, 10, 1, 2, '#1a2639');
+      px(9, 10, 1, 1, '#ffffff'); px(14, 10, 1, 1, '#ffffff');
+      if (isFemale) {
+        px(7, 9, 3, 1, '#1a1020'); px(14, 9, 3, 1, '#1a1020'); // 眼線睫毛
+        px(8, 8, 2, 1, hair); px(14, 8, 2, 1, hair);
+      } else {
+        px(7, 9, 4, 1, hair); px(13, 9, 4, 1, hair); // 粗眉
+      }
+      if (cr.role === 'crew') {
+        px(5, 9, 2, 4, '#24344d');
+        px(5, 10, 1, 2, '#38f28d');
+        px(6, 13, 3, 1, '#38f28d');
+      }
+    }
+
+    // 7. 前額瀏海與性別髮型高光
+    px(6, 4, 12, 4, hair);
+    px(7, 3, 10, 2, hair);
+    px(8, 4, 6, 1, 'rgba(255,255,255,0.26)');
+    if (isFemale) {
+      px(6, 7, 2, 5, hair); px(16, 7, 2, 5, hair);
+      px(8, 7, 3, 2, hair); px(12, 7, 2, 1, hair); // 空氣瀏海
+      if (hairStyle % 2 === 1) px(17, 4, 1, 2, accent); // 髮夾/髮圈裝飾
+    } else if (hairStyle % 2 === 0) {
+      px(6, 7, 1, 3, hair); px(17, 7, 1, 3, hair); // 男性俐落短髮
+      px(9, 6, 2, 2, hair);
+    } else {
+      px(7, 2, 2, 2, hair); px(12, 2, 3, 1, hair); // 男性刺髮
+      px(6, 7, 2, 2, hair); px(16, 7, 2, 2, hair);
+    }
+
+    // 7. 艦長帽徽（僅艦長）
+    if (cr.role === 'captain') {
+      px(5, 2, 14, 3, '#101d36');
+      px(6, 5, 12, 1, '#080e1a'); // 帽沿陰影
+      px(11, 2, 2, 2, '#ffbe3b'); // 金色星徽
+      px(7, 4, 10, 1, accent);    // 帽帶
+    }
   }
 
   function initGameData() {
     // 初始艦隊：1 艘已組裝主艦
-    State.fleet.capital.push(createUnit('capital', '曙光號 I', {
+    const initFlagship = createUnit('capital', '曙光號 I', {
       hull: 'sh_cap_std',
       core: 'sc_sml',
       engine: 'se_std',
@@ -1326,7 +1912,10 @@
       weapon1: 'sw1_las',
       armor: 'sa_lgt',
       weapon2: 'sw2_msl'
-    }));
+    });
+    State.fleet.capital.push(initFlagship);
+    if (State.crew[0]) State.crew[0].assignedUnitId = initFlagship.id;
+    State.crewPool.push(generateCrewCandidate());
 
     // 初始倉庫：足夠組裝 1 艘副艦 + 2 台機械人 的必須部件，外加幾件選配
     addPart('sh_esc_std', 1);
@@ -1360,44 +1949,15 @@
 
   function renderCrewPortraits() {
     const strip = document.getElementById('crew-strip');
+    if (!strip) return;
     strip.innerHTML = '';
-    State.crew.forEach((cr, idx) => {
+    State.crew.slice(0, 3).forEach((cr, idx) => {
       const card = document.createElement('div');
       card.className = 'crew-card';
       const cv = document.createElement('canvas');
-      cv.width = 12; cv.height = 12;
+      cv.width = 24; cv.height = 24;
       cv.className = 'pixelated';
-      const ctx = cv.getContext('2d');
-      // 背景星點
-      ctx.fillStyle = '#071022';
-      ctx.fillRect(0, 0, 12, 12);
-      ctx.fillStyle = cr.accent;
-      ctx.fillRect(1, 1, 1, 1);
-      // 肩甲/制服
-      ctx.fillStyle = cr.color;
-      ctx.fillRect(2, 9, 8, 3);
-      ctx.fillStyle = '#0c182e';
-      ctx.fillRect(5, 9, 2, 3);
-      // 臉部
-      ctx.fillStyle = '#f1c29b';
-      ctx.fillRect(3, 3, 6, 6);
-      // 頭髮/頭盔
-      ctx.fillStyle = cr.hair;
-      ctx.fillRect(2, 2, 8, 2);
-      ctx.fillRect(2, 3, 1, 3);
-      ctx.fillRect(9, 3, 1, 3);
-      // 眼睛 / 戰術護目鏡
-      if (idx === 2) {
-        ctx.fillStyle = '#00e5ff';
-        ctx.fillRect(3, 5, 6, 2);
-      } else {
-        ctx.fillStyle = '#111';
-        ctx.fillRect(4, 5, 1, 1);
-        ctx.fillRect(7, 5, 1, 1);
-      }
-      // 嘴巴
-      ctx.fillStyle = '#9e5c47';
-      ctx.fillRect(5, 7, 2, 1);
+      drawCrewAvatarToCanvas(cv, cr);
 
       const meta = document.createElement('div');
       meta.className = 'crew-meta';
@@ -1409,16 +1969,33 @@
   }
 
   function updateTopHUD() {
-    document.getElementById('cnt-cap').textContent = `${State.fleet.capital.length}/${FLEET_LIMITS.capital}`;
-    document.getElementById('cnt-esc').textContent = `${State.fleet.escort.length}/${FLEET_LIMITS.escort}`;
-    document.getElementById('cnt-bot').textContent = `${State.fleet.bot.length}/${FLEET_LIMITS.bot}`;
+    document.getElementById('cnt-cap').textContent = `${State.fleet.capital.length}/${getFleetLimit('capital')}`;
+    document.getElementById('cnt-esc').textContent = `${State.fleet.escort.length}/${getFleetLimit('escort')}`;
+    document.getElementById('cnt-bot').textContent = `${State.fleet.bot.length}/${getFleetLimit('bot')}`;
     document.getElementById('res-metal').textContent = State.metal;
+    const coinEl = document.getElementById('res-coins');
+    if (coinEl) coinEl.textContent = State.coins;
     document.getElementById('res-energy').textContent = State.energy;
+    const stpEl = document.getElementById('res-steps');
+    if (stpEl) {
+      const cap = getForgeStepCap();
+      stpEl.textContent = `${State.forgeSteps}/${cap}`;
+      stpEl.style.color = State.forgeSteps >= cap ? '#ffbe3b' : '#38f28d';
+    }
   }
 
   /* =========================================================
-   * 4. 像素飛船與異星生物程式碼繪製引擎
+   * 4. 像素飛船與異星生物程式碼繪製引擎 (精細多層像素版)
    * ========================================================= */
+  function shadeHex(hex, delta) {
+    if (!hex || hex[0] !== '#' || (hex.length !== 7)) return hex || '#6ea8fe';
+    const num = parseInt(hex.slice(1), 16);
+    const r = Math.max(0, Math.min(255, ((num >> 16) & 255) + delta));
+    const g = Math.max(0, Math.min(255, ((num >> 8) & 255) + delta));
+    const b = Math.max(0, Math.min(255, (num & 255) + delta));
+    return `rgb(${r},${g},${b})`;
+  }
+
   function drawPixelShip(ctx, x, y, unit, opts = {}) {
     const scale = opts.scale || 1;
     const flicker = opts.flicker || 0;
@@ -1428,94 +2005,207 @@
     if (facingLeft) ctx.scale(-1, 1);
 
     const hull = unit.hullColor || '#6ea8fe';
+    const hullDark = shadeHex(hull, -58);
+    const hullMid = shadeHex(hull, -22);
+    const hullHi = shadeHex(hull, 48);
     const armor = unit.armorColor;
+    const armorDark = armor ? shadeHex(armor, -45) : null;
     const wCol = unit.weaponColor || '#00e5ff';
+    const style = unit.hullStyle || '';
 
     if (unit.cls === 'capital') {
-      const s = Math.max(1, Math.round(scale * (unit.size || 1)));
-      // 推進器火焰
-      ctx.fillStyle = flicker > 0.5 ? '#ffbe3b' : '#00e5ff';
-      ctx.fillRect(-16 * s, -4 * s, (3 + Math.round(flicker * 3)) * s, 2 * s);
-      ctx.fillRect(-16 * s,  2 * s, (3 + Math.round(flicker * 3)) * s, 2 * s);
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(-14 * s, -3 * s, 2 * s, 1 * s);
-      ctx.fillRect(-14 * s,  2 * s, 2 * s, 1 * s);
-      // 裝甲外殼
-      if (armor) {
-        ctx.fillStyle = armor;
-        ctx.fillRect(-11 * s, -8 * s, 18 * s, 16 * s);
+      // 修長銳利星際無畏艦比例（約 46 長 × 14 高，氣勢十足唔臃腫）
+      const s = scale * (unit.size || 1) * 0.85;
+      const p = (gx, gy, gw, gh, c) => { ctx.fillStyle = c; ctx.fillRect(Math.round(gx * s), Math.round(gy * s), Math.max(1, Math.round(gw * s)), Math.max(1, Math.round(gh * s))); };
+      const fLen = 4 + Math.round(flicker * 4);
+      const isTitan = style === 'titan';
+
+      // 三組高能推進尾焰
+      p(-23 - fLen, -5, fLen, 2, '#00e5ff'); p(-23 - fLen + 1, -4, Math.max(1, fLen - 1), 1, '#fff');
+      p(-23 - fLen, -1, fLen + 2, 2, flicker > 0.5 ? '#ffbe3b' : '#00e5ff'); p(-22 - fLen, -1, Math.max(1, fLen), 1, '#fff');
+      p(-23 - fLen,  3, fLen, 2, '#00e5ff'); p(-23 - fLen + 1,  4, Math.max(1, fLen - 1), 1, '#fff');
+
+      // 修長黑色外框陰影
+      p(-22, -6, 36, 12, '#070e1e');
+      // 引擎艙外殼與噴口
+      p(-23, -5, 5, 3, '#25385c'); p(-22, -4, 2, 1, '#0b1324');
+      p(-23, -2, 6, 4, '#1d2d4a'); p(-22, -1, 2, 2, '#0b1324');
+      p(-23,  2, 5, 3, '#25385c'); p(-22,  3, 2, 1, '#0b1324');
+
+      // 收窄後掠側舷翼（Titan 稍微厚實啲，依然保持修長）
+      if (isTitan) {
+        p(-18, -8, 22, 3, armorDark || hullDark); p(-16, -7, 19, 2, hull); p(-14, -7, 14, 1, hullHi);
+        p(-18,  5, 22, 3, armorDark || hullDark); p(-16,  5, 19, 2, hull);
+        p(-8, -8, 8, 1, wCol); p(-8, 7, 8, 1, wCol);
+      } else {
+        p(-17, -7, 18, 2, hullDark); p(-15, -7, 15, 1, hullHi);
+        p(-17,  5, 18, 2, hullDark); p(-15,  6, 15, 1, hullMid);
       }
-      // 主艦本體
-      ctx.fillStyle = '#1b2b4a';
-      ctx.fillRect(-12 * s, -6 * s, 22 * s, 12 * s);
-      ctx.fillStyle = hull;
-      ctx.fillRect(-11 * s, -5 * s, 20 * s, 10 * s);
-      ctx.fillRect(9 * s, -3 * s, 6 * s, 6 * s);
-      ctx.fillRect(15 * s, -2 * s, 3 * s, 4 * s);
-      // 雙翼 / 武器掛架
-      ctx.fillStyle = hull;
-      ctx.fillRect(-10 * s, -9 * s, 12 * s, 3 * s);
-      ctx.fillRect(-10 * s,  6 * s, 12 * s, 3 * s);
-      // 艦橋發光窗
-      ctx.fillStyle = '#091529';
-      ctx.fillRect(-4 * s, -3 * s, 6 * s, 6 * s);
-      ctx.fillStyle = '#d9fbff';
-      ctx.fillRect(-3 * s, -2 * s, 4 * s, 4 * s);
-      // 主砲口
-      ctx.fillStyle = wCol;
-      ctx.fillRect(10 * s, -6 * s, 5 * s, 2 * s);
-      ctx.fillRect(10 * s,  4 * s, 5 * s, 2 * s);
-      // 細節條紋
-      ctx.fillStyle = '#0b162c';
-      ctx.fillRect(-8 * s, -1 * s, 16 * s, 2 * s);
+
+      // 選配裝甲裙板
+      if (armor) {
+        p(-15, -5, 24, 1, armor); p(-15, 4, 24, 1, armor);
+        p(-9, -6, 1, 12, armorDark); p(3, -5, 1, 10, armorDark);
+      }
+
+      // 修長多層主艦體
+      p(-18, -5, 30, 10, hullDark);
+      p(-17, -4, 30, 8, hullMid);
+      p(-16, -3, 29, 6, hull);
+      p(-15, -3, 26, 1, hullHi);
+      p(-15,  2, 26, 1, hullDark);
+
+      // 漸縮超長艦艏尖錐 & 主砲槽
+      p(12, -3, 8, 6, hullDark);
+      p(13, -2, 8, 4, hull);
+      p(14, -2, 6, 1, hullHi);
+      p(20, -1, 5, 2, hullHi);
+      p(24, -1, 2, 2, '#d9fbff');
+      // 艦身裝甲刻線與艙燈
+      p(-14, -1, 26, 2, '#0e1b33');
+      p(-10, 0, 2, 1, '#38f28d'); p(-4, 0, 2, 1, '#ffbe3b'); p(2, 0, 2, 1, '#00e5ff'); p(8, 0, 2, 1, '#00e5ff');
+      p(-12, -4, 1, 8, '#0a1428'); p(0, -4, 1, 8, '#0a1428'); p(10, -4, 1, 8, '#0a1428');
+
+      // 精巧艦橋指揮塔（靠後放置更顯修長）
+      p(-11, -2, 8, 4, '#10203a');
+      p(-10, -1, 6, 2, '#294875');
+      p(-9, -1, 4, 1, '#00e5ff');
+      p(-6, -1, 1, 1, '#fff');
+
+      // 雙聯裝前置主砲管
+      p(8, -5, 11, 1, '#22324d'); p(16, -5, 5, 1, wCol); p(20, -5, 1, 1, '#fff');
+      p(8,  4, 11, 1, '#22324d'); p(16,  4, 5, 1, wCol); p(20,  4, 1, 1, '#fff');
+      // 警示微燈
+      p(-16, -6, 1, 1, flicker > 0.5 ? '#ff3b5c' : '#5e1424');
+      p(-16,  5, 1, 1, flicker > 0.5 ? '#38f28d' : '#114d2c');
+
     } else if (unit.cls === 'escort') {
-      const s = Math.max(1, Math.round(scale * (unit.size || 1)));
-      // 火焰
-      ctx.fillStyle = flicker > 0.5 ? '#00e5ff' : '#ffbe3b';
-      ctx.fillRect(-10 * s, -1 * s, (3 + Math.round(flicker * 2)) * s, 2 * s);
-      // 裝甲描邊
-      if (armor) {
-        ctx.fillStyle = armor;
-        ctx.fillRect(-6 * s, -5 * s, 10 * s, 10 * s);
+      // 高精細多層像素副艦（整體放大 0.8x 密度，質感追平主艦）
+      const s = scale * (unit.size || 1) * 0.82;
+      const p = (gx, gy, gw, gh, c) => { ctx.fillStyle = c; ctx.fillRect(Math.round(gx * s), Math.round(gy * s), Math.max(1, Math.round(gw * s)), Math.max(1, Math.round(gh * s))); };
+      const fLen = 3 + Math.round(flicker * 4);
+
+      // 雙離子推進器尾焰（核心白熾 + 外層光束）
+      p(-13 - fLen, -5, fLen, 3, '#00e5ff');
+      p(-13 - fLen + 1, -4, Math.max(1, fLen - 1), 1, '#d9fbff');
+      p(-13 - fLen,  2, fLen, 3, flicker > 0.5 ? '#ffbe3b' : '#00e5ff');
+      p(-13 - fLen + 1,  3, Math.max(1, fLen - 1), 1, '#fff8d6');
+      p(-13, -4, 1, 1, '#fff'); p(-13, 3, 1, 1, '#fff');
+
+      if (style === 'seraph') {
+        // 熾天使前掠重巡艦
+        p(-12, -10, 22, 20, '#070e1e');
+        p(-10, -10, 12, 4, hullDark); p(-7, -9, 13, 3, hull); p(-2, -9, 8, 1, hullHi);
+        p(-10,   6, 12, 4, hullDark); p(-7,  6, 13, 3, hull);
+        p( 3, -10, 4, 2, wCol); p(3, 8, 4, 2, wCol);
+        p(-11, -5, 22, 10, hullMid); p(-10, -4, 20, 8, hull); p(-8, -4, 15, 2, hullHi);
+        p(-10, 2, 18, 2, hullDark);
+      } else if (style === 'striker') {
+        // 獵隼銳利三角突擊艦
+        p(-12, -8, 24, 16, '#070e1e');
+        p(-11, -8, 13, 4, hullDark); p(-9, -7, 11, 2, hull); p(-6, -7, 7, 1, hullHi);
+        p(-11,  4, 13, 4, hullDark); p(-9,  5, 11, 2, hull);
+        p(-11, -4, 21, 8, hullMid); p(-9, -3, 19, 6, hull); p(-7, -3, 15, 2, hullHi);
+        p(-9, 2, 16, 1, hullDark);
+      } else {
+        // 標準護衛艦（多層裝甲板＋側翼砲艙）
+        p(-12, -8, 23, 16, '#070e1e');
+        p(-10, -8, 12, 4, hullDark); p(-8, -7, 10, 2, hull); p(-6, -7, 6, 1, hullHi);
+        p(-10,  4, 12, 4, hullDark); p(-8,  5, 10, 2, hull);
+        p(-11, -4, 20, 8, hullMid); p(-10, -3, 18, 6, hull); p(-8, -3, 14, 2, hullHi);
+        p(-10, 2, 17, 1, hullDark);
       }
-      // 機身
-      ctx.fillStyle = hull;
-      ctx.fillRect(-7 * s, -3 * s, 11 * s, 6 * s);
-      ctx.fillRect(4 * s, -2 * s, 4 * s, 4 * s);
-      ctx.fillRect(8 * s, -1 * s, 2 * s, 2 * s);
-      // 三角翼
-      ctx.fillRect(-6 * s, -6 * s, 6 * s, 3 * s);
-      ctx.fillRect(-6 * s,  3 * s, 6 * s, 3 * s);
-      // 駕駛艙
-      ctx.fillStyle = '#d9fbff';
-      ctx.fillRect(0, -1 * s, 3 * s, 2 * s);
-      // 武器點
-      ctx.fillStyle = wCol;
-      ctx.fillRect(4 * s, -4 * s, 3 * s, 1 * s);
-      ctx.fillRect(4 * s,  3 * s, 3 * s, 1 * s);
+
+      // 引擎噴管外殼 + 內部發光環
+      p(-12, -5, 3, 3, '#1e2f4d'); p(-12, -4, 1, 1, '#00e5ff');
+      p(-12,  2, 3, 3, '#1e2f4d'); p(-12,  3, 1, 1, '#00e5ff');
+
+      // 裝甲覆蓋層與接縫線
+      if (armor) {
+        p(-7, -5, 11, 1, armor); p(-7, 4, 11, 1, armor);
+        p(-3, -5, 2, 10, armorDark);
+        p(-2, -4, 1, 8, armor);
+      }
+      // 船體細節接縫與反應堆散熱孔
+      p(-8, -1, 6, 2, hullDark);
+      p(-7,  0, 4, 1, '#00e5ff');
+      p(-4, -3, 1, 6, '#0c182e');
+      // 艦艏尖錐與側翼防空砲管
+      p(8, -3, 6, 6, hullMid); p(9, -2, 5, 4, hull); p(13, -1, 4, 2, hullHi);
+      p(3, -7, 7, 2, '#1e2f4d'); p(5, -7, 6, 1, wCol); p(10, -7, 1, 1, '#fff');
+      p(3,  5, 7, 2, '#1e2f4d'); p(5,  6, 6, 1, wCol); p(10,  6, 1, 1, '#fff');
+      // 駕駛艙發光罩（多層高光玻璃）
+      p(1, -2, 6, 4, '#081529');
+      p(2, -1, 4, 2, '#00e5ff');
+      p(3, -1, 2, 1, '#ffffff');
+      // 頂部天線微燈
+      p(-1, -6, 1, 2, '#9ad1ff');
+      p(-1, -6, 1, 1, flicker > 0.5 ? '#ff5c7a' : '#ffbe3b');
+
     } else {
-      // 小型戰鬥機械人
-      const s = Math.max(1, Math.round(scale));
-      ctx.fillStyle = flicker > 0.5 ? '#ffbe3b' : '#fff';
-      ctx.fillRect(-4 * s, -1 * s, 2 * s, 2 * s);
-      if (armor) {
-        ctx.fillStyle = armor;
-        ctx.fillRect(-3 * s, -3 * s, 6 * s, 6 * s);
+      // 真·人形裝甲戰鬥機械人（頭部護目鏡 + 胸甲核心 + 雙肩甲 + 武器臂 + 雙腿推進器）
+      const s = scale * 0.78;
+      const p = (gx, gy, gw, gh, c) => { ctx.fillStyle = c; ctx.fillRect(Math.round(gx * s), Math.round(gy * s), Math.max(1, Math.round(gw * s)), Math.max(1, Math.round(gh * s))); };
+      const fLen = 2 + Math.round(flicker * 3);
+
+      // 背部噴射背包與推進火焰
+      p(-7, -3, 3, 6, '#1f2f4a');
+      p(-7 - fLen, -2, fLen, 2, flicker > 0.5 ? '#ffbe3b' : '#00e5ff');
+      p(-7 - fLen + 1, -2, Math.max(1, fLen - 1), 1, '#fff');
+      p(-7 - fLen, 1, fLen, 2, '#00e5ff');
+
+      // 雙腿與推進腳掌（略呈前後衝鋒姿勢）
+      p(-3, 5, 3, 4, hullDark); p(-2, 8, 4, 2, '#223557'); // 後腿
+      p( 1, 5, 3, 4, hullMid);  p( 2, 8, 4, 2, '#334d75'); // 前腿
+      p(-3, 5, 1, 2, '#00e5ff'); p(2, 5, 1, 2, '#00e5ff');  // 膝部關節燈
+
+      // 裝甲軀幹＋陰影外框
+      p(-5, -4, 10, 10, '#070e1e');
+      p(-4, -3, 8, 8, armor || hullMid);
+      p(-3, -2, 6, 6, hull);
+      p(-3, -2, 5, 1, hullHi); // 胸甲高光邊
+      // 胸口發光反應堆核心
+      p(-1, 0, 4, 3, '#0b182e');
+      p( 0, 1, 2, 1, '#00e5ff');
+      p( 1, 1, 1, 1, '#ffffff');
+
+      // 機械人頭部＋發光護目鏡＋V型天線
+      p(-3, -9, 7, 6, '#070e1e');
+      p(-2, -8, 5, 4, hull);
+      p(-2, -8, 4, 1, hullHi);
+      p( 0, -7, 3, 2, '#0a1426');
+      p( 1, -6, 2, 1, style === 'blade' ? '#ff5c7a' : '#00e5ff'); // 發光護目鏡
+      // V型指揮天線
+      p(-1, -10, 1, 2, '#ffbe3b'); p(2, -10, 1, 2, '#ffbe3b');
+
+      // 雙肩裝甲護肩
+      p(-6, -4, 4, 4, armorDark || hullDark);
+      p(-5, -3, 2, 2, hullHi);
+      p( 2, -4, 4, 4, armor || hullDark);
+      p( 3, -3, 2, 1, hullHi);
+
+      // 依機型區分右手武裝（mech 重砲盾 / blade 光束刃 / drone 雙聯步槍）
+      if (style === 'mech') {
+        p( 4, -2, 3, 8, armor || '#3b5680'); p(5, -1, 1, 6, hullHi); // 重裝光盾
+        p( 5,  1, 7, 3, '#1e2f4d'); p(7, 2, 5, 1, wCol); p(11, 2, 1, 1, '#fff'); // 重粒子砲
+      } else if (style === 'blade') {
+        p( 4,  0, 4, 2, '#223557');
+        p( 7, -2, 8, 2, wCol); p(8, -1, 6, 1, '#ffffff'); // 超長高熱光束軍刀
+      } else {
+        p( 4,  0, 7, 2, '#1e2f4d');
+        p( 6,  0, 5, 1, wCol); p(10, 0, 1, 1, '#fff'); // 電漿突擊步槍
+        p(-1, -6, 2, 1, wCol); // 頭頂感應器
       }
-      ctx.fillStyle = hull;
-      ctx.fillRect(-2 * s, -2 * s, 4 * s, 4 * s);
-      ctx.fillStyle = wCol;
-      ctx.fillRect(2 * s, -1 * s, 2 * s, 2 * s);
-      ctx.fillStyle = '#fff';
-      ctx.fillRect(0, -1 * s, 1 * s, 1 * s);
     }
 
-    // 護盾閃光
+    // 能量護盾（雙層像素六角框）
     if (opts.shield > 0) {
-      ctx.strokeStyle = 'rgba(0, 229, 255, 0.8)';
+      ctx.strokeStyle = 'rgba(0, 229, 255, 0.85)';
       ctx.lineWidth = 1;
-      const r = unit.cls === 'capital' ? 19 : (unit.cls === 'escort' ? 11 : 6);
-      ctx.strokeRect(-r, -r * 0.72, r * 2, r * 1.44);
+      const r = Math.round((unit.cls === 'capital' ? 22 : (unit.cls === 'escort' ? 13 : 9)) * (scale || 1));
+      ctx.strokeRect(-r, -Math.round(r * 0.68), r * 2, Math.round(r * 1.36));
+      ctx.strokeStyle = 'rgba(217, 251, 255, 0.4)';
+      ctx.strokeRect(-r + 2, -Math.round(r * 0.68) + 2, r * 2 - 4, Math.round(r * 1.36) - 4);
     }
     ctx.restore();
   }
@@ -1526,48 +2216,74 @@
     ctx.translate(Math.round(x), Math.round(y));
 
     const body = unit.hullColor || '#a83bff';
+    const dark = shadeHex(body, -60);
+    const hi = shadeHex(body, 45);
     const core = unit.weaponColor || '#ff3b5c';
+    const tw = flicker > 0.5 ? 1 : -1;
+
+    const s = 1.25;
+    const p = (gx, gy, gw, gh, c) => { ctx.fillStyle = c; ctx.fillRect(Math.round(gx * s), Math.round(gy * s), Math.max(1, Math.round(gw * s)), Math.max(1, Math.round(gh * s))); };
 
     if (unit.cls === 'capital') {
-      // 異星母艦 (觸手 + 紫紅核)
-      ctx.fillStyle = '#431259';
-      ctx.fillRect(-10, -8, 22, 16);
-      ctx.fillStyle = body;
-      ctx.fillRect(-8, -6, 18, 12);
-      ctx.fillRect(-14, -4, 6, 8);
-      // 觸手擺動
-      const tw = flicker > 0.5 ? 1 : -1;
-      ctx.fillStyle = '#721e88';
-      ctx.fillRect(10, -7 + tw, 6, 2);
-      ctx.fillRect(10, -2 - tw, 7, 2);
-      ctx.fillRect(10,  2 + tw, 7, 2);
-      ctx.fillRect(10,  6 - tw, 5, 2);
-      // 發光核心眼
-      ctx.fillStyle = core;
-      ctx.fillRect(-6, -3, 6, 6);
-      ctx.fillStyle = '#fff0a8';
-      ctx.fillRect(-4, -1, 3, 2);
+      // 高精細異星生物母艦（分節骨甲 + 六觸手光梢 + 雙前顎 + 魔眼核心）
+      p(-18, -11, 34, 22, '#14041f');
+      // 6 條波動觸手 + 末端發光胞囊
+      p(11, -10 + tw, 9, 2, '#5c1475'); p(18, -10 + tw, 3, 2, core);
+      p(12,  -6 - tw, 8, 2, '#7b1fa2'); p(19,  -6 - tw, 2, 1, '#fff3b0');
+      p(11,  -2 + tw, 10, 2, '#5c1475'); p(20, -2 + tw, 2, 2, core);
+      p(11,   2 - tw, 10, 2, '#7b1fa2'); p(20,  2 - tw, 2, 2, core);
+      p(12,   6 + tw, 8, 2, '#5c1475'); p(19,   6 + tw, 2, 1, '#fff3b0');
+      p(11,   9 - tw, 7, 2, '#4a1060'); p(17,   9 - tw, 2, 1, core);
+      // 外層背甲與棘刺
+      p(-14, -10, 26, 20, dark);
+      p(-12,  -8, 23, 16, body);
+      p(-10,  -8, 17, 2, hi);
+      p(-10,   6, 15, 2, '#2d083d');
+      // 甲殼分節骨紋
+      p(-4, -9, 2, 18, dark); p(2, -8, 2, 16, dark); p(8, -7, 2, 14, dark);
+      p(-3, -6, 1, 2, core); p(3, -5, 1, 2, core); p(-3, 4, 1, 2, core); p(3, 3, 1, 2, core);
+      // 前顎雙巨螯
+      p(-18, -8, 7, 4, '#6a1b9a'); p(-20, -7, 3, 2, core); p(-21, -6, 1, 1, '#fff');
+      p(-18,  4, 7, 4, '#6a1b9a'); p(-20,  5, 3, 2, core); p(-21,  6, 1, 1, '#fff');
+      // 魔眼生物主核
+      p(-11, -4, 8, 8, '#280419');
+      p(-10, -3, 6, 6, core);
+      p( -9, -2, 4, 4, '#ff7aa2');
+      p( -8, -1, 2, 2, '#fff3b0');
     } else if (unit.cls === 'escort') {
-      // 異星巡洋生物
-      ctx.fillStyle = '#4a1240';
-      ctx.fillRect(-6, -5, 12, 10);
-      ctx.fillStyle = body;
-      ctx.fillRect(-5, -3, 10, 6);
-      ctx.fillRect(-9, -1, 4, 2);
-      // 生物翼
-      const tw = flicker > 0.5 ? 1 : 0;
-      ctx.fillRect(2, -7 + tw, 5, 2);
-      ctx.fillRect(2,  5 - tw, 5, 2);
-      ctx.fillStyle = core;
-      ctx.fillRect(-3, -1, 3, 2);
+      // 高精細異星蝠翼巡洋生物
+      p(-11, -9, 21, 18, '#180522');
+      // 蝠翼骨膜與發光脈絡
+      p(-4, -9 + (tw > 0 ? 1 : 0), 10, 4, '#6a1b7a');
+      p(-2, -8 + (tw > 0 ? 1 : 0), 7, 1, core);
+      p(-4,  5 - (tw > 0 ? 1 : 0), 10, 4, '#6a1b7a');
+      p(-2,  6 - (tw > 0 ? 1 : 0), 7, 1, core);
+      // 軀幹分節
+      p(-9, -5, 16, 10, dark);
+      p(-8, -4, 14, 8, body);
+      p(-7, -4, 10, 2, hi);
+      p(-1, -4, 2, 8, dark); p(4, -3, 2, 6, dark);
+      // 前口器與尾刺
+      p(-12, -2, 4, 4, '#7e1e99'); p(-13, -1, 2, 2, core);
+      p(  7, -1, 5, 2, '#4a1060'); p(11, -1, 2, 1, '#ffb3c1');
+      // 雙複眼生物核
+      p(-5, -2, 4, 4, '#2d061c'); p(-4, -1, 2, 2, core); p(-3, -1, 1, 1, '#fff3b0');
     } else {
-      // 孢子蜂群
-      ctx.fillStyle = body;
-      ctx.fillRect(-2, -2, 5, 4);
-      ctx.fillStyle = core;
-      ctx.fillRect(-3, -1, 2, 2);
-      ctx.fillStyle = '#ff99aa';
-      ctx.fillRect(2, flicker > 0.5 ? -3 : 2, 2, 1);
+      // 高精細異星生物蜂群（尖銳口器 + 振翼 + 尾刺）
+      p(-5, -4, 10, 8, '#1a041a');
+      // 振翅翼膜
+      p(-1, -6 + (tw > 0 ? 1 : 0), 4, 2, 'rgba(255,140,190,0.75)');
+      p(-1,  4 - (tw > 0 ? 1 : 0), 4, 2, 'rgba(255,140,190,0.75)');
+      // 胸腹甲殼
+      p(-4, -3, 8, 6, dark);
+      p(-3, -2, 6, 4, body);
+      p(-2, -2, 4, 1, hi);
+      p( 0, -2, 1, 4, dark);
+      // 前顎與尾針
+      p(-6, -1, 2, 2, core); p(-7, -1, 1, 1, '#fff3b0');
+      p( 4, -1, 3, 2, '#ffb3c1');
+      // 複眼
+      p(-3, -1, 2, 2, core);
     }
     ctx.restore();
   }
@@ -1662,12 +2378,14 @@
     const k = hexKey(q, r);
     if (State.exploredHexes.has(k)) return false;
     State.exploredHexes.add(k);
+    State.missionStats.explored = State.exploredHexes.size;
 
     // 機率生成物資殘骸或未知生物雷達點
     const h = hash2(q + 31, r - 17);
     const w = hexToWorld(q, r);
     if (!(q === 0 && r === 0)) {
-      if (h > 0.78) {
+      if (h > 0.89) {
+        // 敵人減少一半 (~11%)
         State.mapObjects.push({
           id: 'obj_' + k + '_e',
           type: 'enemy',
@@ -1676,15 +2394,26 @@
           lng: w.lng + (hash2(r, q) - 0.5) * 0.0005,
           level: 1 + Math.floor(Math.hypot(q, r) * 0.45)
         });
-      } else if (h > 0.42) {
+      } else if (h > 0.77) {
+        // 廢墟減少三分之二 (~12%)
         State.mapObjects.push({
           id: 'obj_' + k + '_s',
-          type: 'salvage',
+          type: 'ruin',
           q, r,
           lat: w.lat + (hash2(q + 3, r) - 0.5) * 0.0005,
           lng: w.lng + (hash2(r + 5, q) - 0.5) * 0.0005,
           metal: 25 + Math.floor(Math.random() * 45),
           energy: 15 + Math.floor(Math.random() * 35)
+        });
+      } else if (h > 0.72) {
+        // 永久補給站 (~5%，每 20 分鐘冷卻)
+        State.mapObjects.push({
+          id: 'obj_' + k + '_st',
+          type: 'station',
+          q, r,
+          lat: w.lat + (hash2(q + 9, r) - 0.5) * 0.0004,
+          lng: w.lng + (hash2(r + 11, q) - 0.5) * 0.0004,
+          lastUsedAt: 0
         });
       }
     }
@@ -1704,19 +2433,232 @@
     return true;
   }
 
+  const BASE_FORGE_CAP = 1500;
+  let lastCapWarnAt = 0;
+
+  function getTechLv(id) { return (State.tech && State.tech[id]) || 0; }
+  function isTechUnlocked(td) {
+    if (td.reqAny2 && td.reqAny2.length > 0) {
+      const maxed = td.reqAny2.filter(rid => {
+        const parent = TECH_BY_ID[rid];
+        return parent && getTechLv(rid) >= parent.max;
+      }).length;
+      return maxed >= 2;
+    }
+    if (!td.req || td.req.length === 0) return true;
+    return td.req.every(rid => {
+      const parent = TECH_BY_ID[rid];
+      return parent && getTechLv(rid) >= parent.max;
+    });
+  }
+  function isTechLevelUpReady() {
+    const tasks = getLevelUpTasks(State.techLevel);
+    return tasks.every(t => (State.missionStats[t.stat] || 0) >= t.target);
+  }
+  function addTechExp(amount) {
+    if (!amount || amount <= 0) return;
+    State.techExp += amount;
+    State.missionStats.battleExp = (State.missionStats.battleExp || 0) + amount;
+    if (isTechLevelUpReady()) {
+      toast(`🔬 Lv.${State.techLevel + 1} 升級任務全部完成！可前往「科技樹」晉升`, 'success');
+    }
+  }
+  function getFleetLimit(cls) {
+    const lv = getTechLv('fleet_cap');
+    if (cls === 'bot') return FLEET_LIMITS.bot + lv * 3;
+    if (cls === 'escort') return FLEET_LIMITS.escort + lv;
+    return FLEET_LIMITS.capital + (lv >= 3 ? 1 : 0);
+  }
+  function getForgeCostSteps(cls) {
+    const mult = Math.max(0.4, 1 - getTechLv('build_cost') * 0.10);
+    return Math.round(FORGE_COST_STEPS[cls] * mult);
+  }
+  function getRefitCostSteps() {
+    const mult = Math.max(0.4, 1 - getTechLv('build_cost') * 0.10);
+    return Math.round(REFIT_COST_STEPS * mult);
+  }
+  function getBuildTimeSec(cls) {
+    const mult = Math.max(0.35, 1 - getTechLv('build_time') * 0.15);
+    return Math.round(BUILD_TIME_SEC[cls] * mult);
+  }
+  function fmtSec(sec) {
+    const s = Math.max(0, Math.ceil(sec));
+    const mm = String(Math.floor(s / 60)).padStart(2, '0');
+    const ss = String(s % 60).padStart(2, '0');
+    return `${mm}:${ss}`;
+  }
+
+  function getPartForgeCapBonus(part) {
+    if (!part) return 0;
+    const rBonus = { common: 50, uncommon: 100, rare: 200, epic: 350 }[part.rarity] || 50;
+    if (part.slot === 'core') {
+      return { common: 200, uncommon: 400, rare: 750, epic: 1200 }[part.rarity] || 200;
+    }
+    if (part.slot === 'bridge' || part.slot === 'gadget') {
+      return { common: 100, uncommon: 200, rare: 350, epic: 550 }[part.rarity] || 100;
+    }
+    return rBonus;
+  }
+
+  function getForgeStepCap() {
+    let cap = BASE_FORGE_CAP + getTechLv('forge_cap') * 1500;
+    const allUnits = [...State.fleet.capital, ...State.fleet.escort, ...State.fleet.bot];
+    for (const u of allUnits) {
+      if (!u.loadOut) continue;
+      for (const pid of Object.values(u.loadOut)) {
+        if (pid && PART_BY_ID[pid]) {
+          cap += getPartForgeCapBonus(PART_BY_ID[pid]);
+        }
+      }
+    }
+    return cap;
+  }
+
+  function addWalkingSteps(rawSteps) {
+    State.stepCarry += rawSteps;
+    const whole = Math.floor(State.stepCarry);
+    if (whole <= 0) return;
+    State.stepCarry -= whole;
+
+    let rem = whole;
+    // 優先注入仍在充能階段 (stage === 'fueling') 的建造任務
+    for (const job of State.buildQueue) {
+      if (rem <= 0) break;
+      if (job.stage !== 'fueling') continue;
+      const needMore = job.need - job.done;
+      const put = Math.min(rem, needMore);
+      job.done += put;
+      rem -= put;
+      if (job.done >= job.need) {
+        job.stage = 'building';
+        job.timeLeft = getBuildTimeSec(job.cls);
+        SFX.shield();
+        toast(`⚡ ${job.name} 動能注滿！已進入開發倒數（${fmtSec(job.timeLeft)}）`, 'success');
+      }
+    }
+    if (rem > 0) {
+      const cap = getForgeStepCap();
+      const before = State.forgeSteps;
+      const room = Math.max(0, cap - State.forgeSteps);
+      const absorbed = Math.min(room, rem);
+      State.forgeSteps += absorbed;
+      const overflow = rem - absorbed;
+      if (overflow > 0 && getTechLv('step_overflow') > 0) {
+        const mGain = Math.max(1, Math.floor(overflow / 10));
+        const cGain = Math.max(1, Math.floor(overflow / 15));
+        State.metal += mGain;
+        State.coins += cGain;
+        if (Date.now() - lastCapWarnAt > 6000) {
+          lastCapWarnAt = Date.now();
+          toast(`超頻轉化：溢出 ${overflow} 步 → 金屬 +${mGain}、金幣 +${cGain}`, 'loot');
+        }
+      } else if (State.forgeSteps >= cap && before < cap && (Date.now() - lastCapWarnAt > 8000)) {
+        lastCapWarnAt = Date.now();
+        toast(`鍛造動能已達上限（${cap.toLocaleString()} 步）！點滿 T4「步數超頻轉化」可把溢出轉成資源`, 'loot');
+      }
+    }
+    updateTopHUD();
+    if (State.activeTab === 'hangar' && State.hangarTab === 'build') {
+      updateQueueDom();
+    }
+  }
+
+  function updateQueueDom() {
+    const box = document.getElementById('build-queue-box');
+    if (!box) return;
+    if (!State.buildQueue.length) {
+      box.innerHTML = `<div style="font-size:10px;color:var(--text-dim)">目前無進行中的建造任務（行路累積「鍛造動能」自動推進）。</div>`;
+      return;
+    }
+    box.innerHTML = State.buildQueue.map((j) => {
+      if (j.stage === 'building') {
+        const total = j.totalTime || getBuildTimeSec(j.cls);
+        const pct = Math.min(100, Math.round((1 - j.timeLeft / total) * 100));
+        return `
+          <div style="background:#081c26;border:1px solid #00e5ff;padding:5px 7px;margin-top:4px;font-size:10px">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <b>⏱ ${j.name}（開發中）</b>
+              <span style="color:#00e5ff">${fmtSec(j.timeLeft)}</span>
+            </div>
+            <div style="height:5px;background:#101b33;border:1px solid #1b4f66;margin:3px 0">
+              <div style="height:100%;width:${pct}%;background:#00e5ff"></div>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;color:var(--text-dim)">
+              <span>進度 ${pct}%</span>
+              <button class="px-btn amber" data-finish="${j.id}" style="padding:2px 6px;font-size:9px">⏩ 測試瞬完</button>
+            </div>
+          </div>`;
+      }
+      const pct = Math.min(100, Math.round(j.done / j.need * 100));
+      const left = Math.max(0, j.need - j.done);
+      return `
+        <div style="background:#081226;border:1px solid #284575;padding:5px 7px;margin-top:4px;font-size:10px">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <b>🔋 ${j.name}（充能中）</b>
+            <span style="color:#38f28d">${j.done}/${j.need} 步 (${pct}%)</span>
+          </div>
+          <div style="height:5px;background:#101b33;border:1px solid #243e69;margin:3px 0">
+            <div style="height:100%;width:${pct}%;background:#38f28d"></div>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;color:var(--text-dim)">
+            <span>注滿後需開發 ${fmtSec(j.totalTime || getBuildTimeSec(j.cls))}</span>
+            ${State.forgeSteps > 0 ? `<button class="px-btn primary" data-inject="${j.id}" style="padding:2px 6px;font-size:9px">注入 (${Math.min(left, State.forgeSteps)}步)</button>` : ''}
+          </div>
+        </div>`;
+    }).join('');
+    box.querySelectorAll('[data-inject]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        SFX.unlock();
+        const job = State.buildQueue.find(x => x.id === btn.dataset.inject);
+        if (!job || job.stage !== 'fueling' || State.forgeSteps <= 0) return;
+        const put = Math.min(State.forgeSteps, job.need - job.done);
+        State.forgeSteps -= put;
+        job.done += put;
+        if (job.done >= job.need) {
+          job.stage = 'building';
+          job.timeLeft = job.totalTime || getBuildTimeSec(job.cls);
+          SFX.shield();
+          toast(`⚡ ${job.name} 動能注滿！開始開發倒數（${fmtSec(job.timeLeft)}）`, 'success');
+        } else {
+          SFX.pickup();
+          toast(`已注入 ${put} 步鍛造動能`, 'success');
+        }
+        updateTopHUD();
+        renderHangar();
+      });
+    });
+    box.querySelectorAll('[data-finish]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        SFX.unlock();
+        const idx = State.buildQueue.findIndex(x => x.id === btn.dataset.finish);
+        if (idx === -1) return;
+        const job = State.buildQueue.splice(idx, 1)[0];
+        if (State.fleet[job.cls].length < getFleetLimit(job.cls)) {
+          State.fleet[job.cls].push(createUnit(job.cls, job.name, job.loadOut));
+          SFX.build();
+          toast(`🎉 測試瞬完！${job.name} 已編入艦隊`, 'success');
+        }
+        updateTopHUD();
+        renderHangar();
+      });
+    });
+  }
+
   function initMapWorld() {
     revealHex(0, 0, true);
     hexNeighbors(0, 0).forEach(n => revealHex(n.q, n.r, true));
-    // 確保起始周圍一定有殘骸與紅點可立刻點擊測試
-    const hasSalv = State.mapObjects.some(o => o.type === 'salvage');
-    const hasEnm = State.mapObjects.some(o => o.type === 'enemy');
-    if (!hasSalv) {
+    // 確保起始周圍一定有 1 個廢墟、1 個敵訊、1 個永久補給站可立刻測試
+    if (!State.mapObjects.some(o => o.type === 'ruin')) {
       const w = hexToWorld(1, 0);
-      State.mapObjects.push({ id: 'init_s', type: 'salvage', q: 1, r: 0, lat: w.lat, lng: w.lng, metal: 65, energy: 45 });
+      State.mapObjects.push({ id: 'init_s', type: 'ruin', q: 1, r: 0, lat: w.lat, lng: w.lng, metal: 65, energy: 45 });
     }
-    if (!hasEnm) {
+    if (!State.mapObjects.some(o => o.type === 'enemy')) {
       const w = hexToWorld(-1, 1);
       State.mapObjects.push({ id: 'init_e', type: 'enemy', q: -1, r: 1, lat: w.lat, lng: w.lng, level: 1 });
+    }
+    if (!State.mapObjects.some(o => o.type === 'station')) {
+      const w = hexToWorld(0, -1);
+      State.mapObjects.push({ id: 'init_st', type: 'station', q: 0, r: -1, lat: w.lat, lng: w.lng, lastUsedAt: 0 });
     }
     updateMapHUD();
   }
@@ -1727,8 +2669,10 @@
       `${State.playerPos.lat.toFixed(4)}, ${State.playerPos.lng.toFixed(4)}`;
     document.getElementById('hex-readout').textContent = State.exploredHexes.size;
     document.getElementById('sector-readout').textContent = `H3-${88400 + cur.q * 7 + cur.r * 13}`;
-    document.getElementById('salvage-count').textContent = State.mapObjects.filter(o => o.type === 'salvage').length;
+    document.getElementById('salvage-count').textContent = State.mapObjects.filter(o => o.type === 'ruin').length;
     document.getElementById('enemy-count').textContent = State.mapObjects.filter(o => o.type === 'enemy').length;
+    const stEl = document.getElementById('station-count');
+    if (stEl) stEl.textContent = State.mapObjects.filter(o => o.type === 'station').length;
   }
 
   function resizeMapCanvas() {
@@ -1739,6 +2683,13 @@
     mapCanvas.width = mapW;
     mapCanvas.height = mapH;
     mapCtx.imageSmoothingEnabled = false;
+    const ov = document.getElementById('map-ship-overlay');
+    if (ov) {
+      ov.width = Math.round(rect.width);
+      ov.height = Math.round(rect.height);
+      const octx = ov.getContext('2d');
+      octx.imageSmoothingEnabled = false;
+    }
   }
 
   // 繪製六角形路徑 (像素座標)
@@ -1817,12 +2768,26 @@
       const ry = Math.round(oy);
       screenObjects.push({ obj, sx: rx, sy: ry });
 
-      if (obj.type === 'salvage') {
+      if (obj.type === 'ruin') {
         const bob = Math.sin(t * 3 + rx) > 0 ? 0 : -1;
-        ctx.fillStyle = '#ffbe3b';
+        ctx.fillStyle = '#7c5c10';
         ctx.fillRect(rx - 3, ry - 3 + bob, 6, 6);
+        ctx.fillStyle = '#ffbe3b';
+        ctx.fillRect(rx - 2, ry - 2 + bob, 4, 4);
         ctx.fillStyle = '#fff5c2';
-        ctx.fillRect(rx - 1, ry - 1 + bob, 2, 2);
+        ctx.fillRect(rx - 1, ry - 1 + bob, 2, 1);
+      } else if (obj.type === 'station') {
+        const ready = (Date.now() - (obj.lastUsedAt || 0)) >= 20 * 60 * 1000;
+        ctx.fillStyle = ready ? '#0b3d28' : '#1b2838';
+        ctx.fillRect(rx - 4, ry - 4, 8, 8);
+        ctx.fillStyle = ready ? '#38f28d' : '#64748b';
+        ctx.fillRect(rx - 1, ry - 3, 2, 6);
+        ctx.fillRect(rx - 3, ry - 1, 6, 2);
+        if (ready && Math.floor(t * 2) % 2 === 0) {
+          ctx.strokeStyle = 'rgba(56, 242, 141, 0.7)';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(rx - 6, ry - 6, 12, 12);
+        }
       } else {
         const pulse = Math.floor(t * 4) % 2 === 0;
         ctx.fillStyle = pulse ? '#ff3b5c' : '#ff7a92';
@@ -1871,17 +2836,25 @@
       }
     }
 
-    // 5. 地圖中央 24x24 像素主艦定位點（含推進器火焰動畫）
-    drawMapPlayerFlagship(ctx, cx, cy, t);
+    // 5. 在高清晰度疊層畫布繪製主艦（保持與機庫／戰鬥 100% 相同修長比例，絕不壓縮）
+    const ov = document.getElementById('map-ship-overlay');
+    if (ov && ov.width && ov.height) {
+      const octx = ov.getContext('2d');
+      octx.clearRect(0, 0, ov.width, ov.height);
+      octx.imageSmoothingEnabled = false;
+      drawMapPlayerFlagship(octx, ov.width / 2, ov.height / 2, t, true);
+    } else {
+      drawMapPlayerFlagship(ctx, cx, cy, t, false);
+    }
   }
 
-  function drawMapPlayerFlagship(ctx, cx, cy, t) {
+  function drawMapPlayerFlagship(ctx, cx, cy, t, hiRes = false) {
     const f = Math.floor(t * 10) % 2;
     ctx.save();
     ctx.translate(cx, cy);
     // 自動被動雷達掃描波（隨移動與時間持續脈衝）
     const sweep = (t * 0.75) % 1;
-    const sweepR = 8 + Math.round(sweep * 26);
+    const sweepR = (hiRes ? 20 : 8) + Math.round(sweep * (hiRes ? 72 : 26));
     ctx.strokeStyle = `rgba(0, 229, 255, ${(1 - sweep) * 0.5})`;
     ctx.lineWidth = 1;
     ctx.beginPath();
@@ -1890,7 +2863,7 @@
     if (State.radarPulse > 0) {
       ctx.strokeStyle = `rgba(56, 242, 141, ${State.radarPulse * 0.85})`;
       ctx.beginPath();
-      ctx.arc(0, 0, 12 + Math.round((1 - State.radarPulse) * 34), 0, Math.PI * 2);
+      ctx.arc(0, 0, (hiRes ? 30 : 12) + Math.round((1 - State.radarPulse) * (hiRes ? 96 : 34)), 0, Math.PI * 2);
       ctx.stroke();
       State.radarPulse = Math.max(0, State.radarPulse - 0.03);
     }
@@ -1901,23 +2874,24 @@
     while (diff < -Math.PI) diff += Math.PI * 2;
     State.playerHeading += diff * 0.22;
 
-    // 24x24 主艦像素（依移動方向旋轉，原圖朝北）
-    ctx.rotate(State.playerHeading + Math.PI / 2);
-    ctx.fillStyle = f ? '#ffbe3b' : '#00e5ff';
-    ctx.fillRect(-3, 7, 2, 3 + f);
-    ctx.fillRect(1, 7, 2, 3 + f);
-
-    ctx.fillStyle = '#0a1730';
-    ctx.fillRect(-6, -6, 12, 13);
-    ctx.fillStyle = '#6ea8fe';
-    ctx.fillRect(-5, -5, 10, 11);
-    ctx.fillRect(-2, -9, 4, 4);
-    ctx.fillRect(-8, 0, 16, 4);
-    ctx.fillStyle = '#d9fbff';
-    ctx.fillRect(-2, -3, 4, 3);
-    ctx.fillStyle = '#00e5ff';
-    ctx.fillRect(-6, -2, 2, 2);
-    ctx.fillRect(4, -2, 2, 2);
+    // 同步玩家實際主艦外觀（依移動方向旋轉，drawPixelShip 原圖朝右）
+    ctx.rotate(State.playerHeading);
+    const flagship = State.fleet.capital[0];
+    if (flagship && flagship.loadOut) {
+      const hullP = PART_BY_ID[flagship.loadOut.hull];
+      const armorP = PART_BY_ID[flagship.loadOut.armor];
+      const w1P = PART_BY_ID[flagship.loadOut.weapon1];
+      drawPixelShip(ctx, 0, 0, {
+        cls: 'capital',
+        hullColor: hullP ? hullP.color : '#6ea8fe',
+        hullStyle: hullP ? hullP.style : '',
+        armorColor: armorP ? armorP.color : null,
+        weaponColor: w1P ? w1P.color : '#00e5ff',
+        size: 1
+      }, { scale: hiRes ? 1.25 : 0.9, flicker: f ? 0.9 : 0.35 });
+    } else {
+      drawPixelShip(ctx, 0, 0, { cls: 'capital', hullColor: '#6ea8fe', size: 1 }, { scale: hiRes ? 1.25 : 0.9, flicker: f ? 0.9 : 0.35 });
+    }
     ctx.restore();
   }
 
@@ -1944,10 +2918,77 @@
     if (moveState.right) { State.playerPos.lng += step; dx += 1; }
     if (dx !== 0 || dy !== 0) {
       State.targetHeading = Math.atan2(dy, dx);
+      addWalkingSteps(28); // 模擬移動同步累積鍛造動能步數
       autoScanAtPlayer(false);
       updateMapHUD();
     }
   }, 50);
+
+  // 前景加速度計室內計步感應 (DeviceMotionEvent)
+  const pedometerBtn = document.getElementById('pedometer-btn');
+  let pedometerOn = false;
+  let lastStepAt = 0;
+  let gravBaseline = 9.8;
+  let motionActivePrev = false;
+
+  function onDeviceMotion(e) {
+    if (!pedometerOn) return;
+    const acc = e.accelerationIncludingGravity || e.acceleration;
+    if (!acc || acc.x === null || acc.y === null || acc.z === null) return;
+    const mag = Math.hypot(acc.x, acc.y, acc.z);
+    // 低通濾波估算重力基準
+    gravBaseline = gravBaseline * 0.9 + mag * 0.1;
+    const delta = mag - gravBaseline;
+    const now = Date.now();
+    // 波峰觸發（防連點冷卻 320ms）
+    if (delta > 1.75 && !motionActivePrev && (now - lastStepAt > 320)) {
+      motionActivePrev = true;
+      lastStepAt = now;
+      addWalkingSteps(1);
+    } else if (delta < 0.7) {
+      motionActivePrev = false;
+    }
+  }
+
+  function setPedometerUI() {
+    pedometerBtn.textContent = pedometerOn ? '🏃 計步感應: 開' : '🏃 計步感應: 關';
+    pedometerBtn.classList.toggle('success', pedometerOn);
+  }
+
+  pedometerBtn.addEventListener('click', async () => {
+    SFX.unlock();
+    if (pedometerOn) {
+      pedometerOn = false;
+      window.removeEventListener('devicemotion', onDeviceMotion);
+      setPedometerUI();
+      toast('已關閉前景計步感應', '');
+      return;
+    }
+    if (typeof window.DeviceMotionEvent === 'undefined') {
+      SFX.err();
+      toast('此瀏覽器或裝置不支援動態感應計步', 'danger');
+      return;
+    }
+    try {
+      // iOS 13+ Safari 需要明確點擊授權
+      if (typeof window.DeviceMotionEvent.requestPermission === 'function') {
+        const res = await window.DeviceMotionEvent.requestPermission();
+        if (res !== 'granted') {
+          SFX.err();
+          toast('未授權動態感應權限，未能啟用室內計步', 'danger');
+          return;
+        }
+      }
+      pedometerOn = true;
+      gravBaseline = 9.8;
+      window.addEventListener('devicemotion', onDeviceMotion, { passive: true });
+      setPedometerUI();
+      toast('前景計步已啟動！保持頁面開啟步行或輕晃即可累積鍛造動能', 'success');
+    } catch (_) {
+      SFX.err();
+      toast('無法啟動動態感應（請確認以 HTTPS 手機瀏覽器開啟）', 'danger');
+    }
+  });
 
   // GPS / 模擬模式切換
   const modeToggleBtn = document.getElementById('mode-toggle-btn');
@@ -1987,8 +3028,13 @@
         (pos) => {
           const dLat = pos.coords.latitude - State.playerPos.lat;
           const dLng = pos.coords.longitude - State.playerPos.lng;
-          if (Math.hypot(dLat, dLng) > 0.000015) {
+          const degDist = Math.hypot(dLat, dLng);
+          if (degDist > 0.000015) {
             State.targetHeading = Math.atan2(-dLat, dLng);
+            const meters = degDist * 111000;
+            if (meters < 150) { // 過濾異常跳點
+              addWalkingSteps(meters / 0.75);
+            }
           }
           State.playerPos.lat = pos.coords.latitude;
           State.playerPos.lng = pos.coords.longitude;
@@ -2044,22 +3090,89 @@
     const objs = mapCanvas._screenObjects || [];
     for (const item of objs) {
       if (Math.hypot(mx - item.sx, my - item.sy) <= 10) {
-        if (item.obj.type === 'salvage') {
-          State.metal += item.obj.metal;
-          State.energy += item.obj.energy;
+        const sensorLv = getTechLv('ruin_sensor');
+        const STATION_CD_MS = Math.max(6, 20 - sensorLv * 4) * 60 * 1000;
+        if (item.obj.type === 'ruin') {
           State.mapObjects = State.mapObjects.filter(o => o.id !== item.obj.id);
+          State.missionStats.ruins += 1;
           SFX.pickup();
-          let msg = `採集殘骸：+${item.obj.metal} 金屬, +${item.obj.energy} 能量`;
-          if (Math.random() < 0.65) {
+          // 廢墟掉落機率：2 件 10%、1 件 30%、金幣 30%、鍛造動能 30%
+          const dropRoll = Math.random();
+          let msg = '';
+          if (dropRoll < 0.10 + sensorLv * 0.05) {
+            const dropped = [];
+            for (let k = 0; k < 2; k++) {
+              const p = rollRandomPart(false);
+              addPart(p.id, 1);
+              dropped.push(`[${RARITY_META[p.rarity].label}]${p.name}`);
+            }
+            msg = `探索廢墟（大獎！2 件零件）：${dropped.join('、')}`;
+          } else if (dropRoll < 0.40 + sensorLv * 0.05) {
             const p = rollRandomPart(false);
             addPart(p.id, 1);
-            msg += ` · 掉落【${RARITY_META[p.rarity].label}】${p.name}`;
+            msg = `探索廢墟（1 件零件）：[${RARITY_META[p.rarity].label}]${p.name}`;
+          } else if (dropRoll < 0.70) {
+            const coinGain = 50 + Math.floor(Math.random() * 80);
+            State.coins += coinGain;
+            msg = `探索廢墟：獲得 🪙 ${coinGain} 金幣`;
+          } else {
+            const stepGain = 120 + Math.floor(Math.random() * 140);
+            addWalkingSteps(stepGain);
+            msg = `探索廢墟：獲得 👣 +${stepGain} 步鍛造動能`;
           }
           toast(msg, 'loot');
+          if (Math.random() < 0.03) {
+            addCrewCandidate('廢墟獲救');
+          }
           updateTopHUD();
           updateMapHUD();
-        } else {
-          startBattle({ mode: 'explore', sourceObjId: item.obj.id, level: item.obj.level });
+        } else if (item.obj.type === 'station') {
+          const elapsed = Date.now() - (item.obj.lastUsedAt || 0);
+          if (elapsed < STATION_CD_MS) {
+            const leftSec = Math.ceil((STATION_CD_MS - elapsed) / 1000);
+            const mm = String(Math.floor(leftSec / 60)).padStart(2, '0');
+            const ss = String(leftSec % 60).padStart(2, '0');
+            SFX.err();
+            toast(`補給站冷卻中：需再等 ${mm}:${ss}`, 'danger');
+            return;
+          }
+          item.obj.lastUsedAt = Date.now();
+          State.missionStats.stations += 1;
+          const eGain = 80;
+          State.energy = Math.min(400, State.energy + eGain);
+          State.crew.forEach(c => { c.hp = Math.min(100, c.hp + 34); });
+          let repairedCnt = 0;
+          [...State.fleet.capital, ...State.fleet.escort, ...State.fleet.bot].forEach(u => {
+            const cur = u.hpRatio === undefined ? 1 : u.hpRatio;
+            if (cur < 0.999) {
+              repairedCnt++;
+              u.hpRatio = Math.min(1.0, cur + (1 / 3) + sensorLv * 0.10);
+            }
+          });
+          renderCrewPortraits();
+          SFX.shield();
+          toast(`補給站完成：能量 +${eGain} ⚡、船員 +34%${repairedCnt ? `、${repairedCnt} 單位回復約 1/3 血量` : '（艦隊已滿血）'}（20 分鐘冷卻）`, 'success');
+          updateTopHUD();
+          updateMapHUD();
+        } else if (item.obj.type === 'enemy') {
+          const allUnits = [...State.fleet.capital, ...State.fleet.escort, ...State.fleet.bot];
+          const readyCount = allUnits.filter(u => (u.hpRatio === undefined ? 1 : u.hpRatio) > 0.005).length;
+          if (readyCount === 0) {
+            SFX.err();
+            toast('所有艦艇均已受損停擺！請前往綠色「補給站」維修或等待自動修復', 'danger');
+            return;
+          }
+          // 實戰消耗 15 能量
+          const cost = getTechLv('step_overflow') > 0 ? 8 : 15;
+          if (State.energy < cost) {
+            SFX.err();
+            toast(`能量不足（出戰需要 ${cost} ⚡），請前往補給站或等待隨時間回復`, 'danger');
+            return;
+          }
+          State.energy -= cost;
+          updateTopHUD();
+          toast(`艦隊出擊（${readyCount} 單位可戰）！消耗 ${cost} ⚡ 能量`, '');
+          startBattle({ mode: 'explore', useMaxPreset: false, sourceObjId: item.obj.id, level: item.obj.level });
         }
         return;
       }
@@ -2069,18 +3182,21 @@
   // 脈衝掃描
   document.getElementById('scan-btn').addEventListener('click', () => {
     SFX.unlock();
-    if (State.energy < 20) {
+    const radarLv = getTechLv('radar_amp');
+    const scanCost = Math.max(8, 20 - radarLv * 4);
+    if (State.energy < scanCost) {
       SFX.err();
-      toast('能量不足（需要 20 ⚡）', 'danger');
+      toast(`能量不足（需要 ${scanCost} ⚡）`, 'danger');
       return;
     }
-    State.energy -= 20;
+    State.energy -= scanCost;
     const cur = worldToHex(State.playerPos.lat, State.playerPos.lng);
     let revealed = 0;
+    const outerChance = Math.min(0.95, 0.45 + radarLv * 0.15);
     hexNeighbors(cur.q, cur.r).forEach(n => {
       if (revealHex(n.q, n.r)) revealed++;
       hexNeighbors(n.q, n.r).forEach(n2 => {
-        if (Math.random() < 0.45 && revealHex(n2.q, n2.r)) revealed++;
+        if (Math.random() < outerChance && revealHex(n2.q, n2.r)) revealed++;
       });
     });
     SFX.shield();
@@ -2118,7 +3234,8 @@
     const slots = getSlotsForClass(cls);
     const stats = computeUnitStats(cls, draft);
     if (stats.missingRequired.length > 0 || stats.powerOver) return 0;
-    const room = FLEET_LIMITS[cls] - State.fleet[cls].length;
+    const queued = State.buildQueue.filter(j => j.cls === cls).length;
+    const room = getFleetLimit(cls) - State.fleet[cls].length - queued;
     if (room <= 0) return 0;
     const needed = {};
     for (const s of slots) {
@@ -2142,21 +3259,39 @@
 
     if (State.hangarTab === 'build') renderHangarBuild(body);
     else if (State.hangarTab === 'refit') renderHangarRefit(body);
+    else if (State.hangarTab === 'tech') renderHangarTech(body);
+    else if (State.hangarTab === 'crew') renderHangarCrew(body);
     else renderHangarInv(body);
+  }
+
+  function getUnitStatCaps(cls) {
+    if (cls === 'capital') return { hp: 700, armor: 80, damage: 140, subDamage: 100, speed: 60, evade: 40, accuracy: 100, crit: 50 };
+    if (cls === 'escort')  return { hp: 360, armor: 50, damage: 90,  subDamage: 65,  speed: 85, evade: 55, accuracy: 100, crit: 50 };
+    return { hp: 160, armor: 30, damage: 55, subDamage: 40, speed: 120, evade: 70, accuracy: 100, crit: 55 };
+  }
+  function renderStatBar(label, val, maxVal, color, valText = null) {
+    const pct = Math.max(0, Math.min(100, Math.round((val / Math.max(1, maxVal)) * 100)));
+    return `<div class="sbar-item">
+      <div class="sbar-top"><span class="sbar-lbl">${label}</span><span class="sbar-val">${valText !== null ? valText : val}</span></div>
+      <div class="sbar-track"><div class="sbar-fill" style="width:${pct}%;background:${color}"></div></div>
+    </div>`;
   }
 
   function renderHangarBuild(container) {
     const cls = State.buildClass;
     const slots = getSlotsForClass(cls);
     const stats = computeUnitStats(cls, State.buildDraft);
-    const limitReached = State.fleet[cls].length >= FLEET_LIMITS[cls];
+    const queuedCnt = State.buildQueue.filter(j => j.cls === cls).length;
+    const limitReached = (State.fleet[cls].length + queuedCnt) >= getFleetLimit(cls);
+    const stepCost = getForgeCostSteps(cls);
+    const timeCostStr = fmtSec(getBuildTimeSec(cls));
     const batchMax = calcMaxBatchBuildable(cls, State.buildDraft);
 
     const powerPct = stats.energyCap > 0 ? Math.min(100, Math.round(stats.energyUse / stats.energyCap * 100)) : 100;
     const powerColor = stats.powerOver ? '#ff3b5c' : (powerPct > 85 ? '#ffbe3b' : '#38f28d');
 
     let warnMsg = '';
-    if (limitReached) warnMsg = `已達編制上限（${FLEET_LIMITS[cls]}）`;
+    if (limitReached) warnMsg = `已達編制上限（${getFleetLimit(cls)}，升級「指揮編制擴張」科技可提升）`;
     else if (stats.missingRequired.length) warnMsg = `缺少必須部件：${stats.missingRequired.join('、')}`;
     else if (stats.powerOver) warnMsg = `總耗電（${stats.energyUse}）超過動力核心上限（${stats.energyCap}）！`;
 
@@ -2193,25 +3328,29 @@
     }).join('');
 
     container.innerHTML = `
+      <div class="hangar-sticky-top">
       <div class="class-picker">
-        <button class="px-btn ${cls === 'capital' ? 'selected' : ''}" data-cls="capital">主艦 (${State.fleet.capital.length}/${FLEET_LIMITS.capital})</button>
-        <button class="px-btn ${cls === 'escort' ? 'selected' : ''}" data-cls="escort">副艦 (${State.fleet.escort.length}/${FLEET_LIMITS.escort})</button>
-        <button class="px-btn ${cls === 'bot' ? 'selected' : ''}" data-cls="bot">機械人 (${State.fleet.bot.length}/${FLEET_LIMITS.bot})</button>
+        <button class="px-btn ${cls === 'capital' ? 'selected' : ''}" data-cls="capital">主艦 (${State.fleet.capital.length}/${getFleetLimit('capital')})</button>
+        <button class="px-btn ${cls === 'escort' ? 'selected' : ''}" data-cls="escort">副艦 (${State.fleet.escort.length}/${getFleetLimit('escort')})</button>
+        <button class="px-btn ${cls === 'bot' ? 'selected' : ''}" data-cls="bot">機械人 (${State.fleet.bot.length}/${getFleetLimit('bot')})</button>
       </div>
 
       <div class="px-box preview-card">
         <canvas id="unit-preview-canvas" width="112" height="84" class="pixelated"></canvas>
         <div>
-          <div class="stat-grid">
-            <div class="stat-kv"><span>裝甲HP</span><span>${stats.hp}</span></div>
-            <div class="stat-kv"><span>減傷</span><span>${stats.armor}</span></div>
-            <div class="stat-kv"><span>主武傷</span><span>${stats.damage}</span></div>
-            <div class="stat-kv"><span>副武傷</span><span>${stats.subDamage}</span></div>
-            <div class="stat-kv"><span>航速</span><span>${stats.speed}</span></div>
-            <div class="stat-kv"><span>閃避</span><span>${stats.evade}%</span></div>
-            <div class="stat-kv"><span>命中</span><span>${stats.accuracy}%</span></div>
-            <div class="stat-kv"><span>暴擊</span><span>${stats.crit}%</span></div>
-          </div>
+          ${(() => {
+            const caps = getUnitStatCaps(cls);
+            return `<div class="sbar-grid">
+              ${renderStatBar('裝甲HP', stats.hp, caps.hp, '#38f28d')}
+              ${renderStatBar('減傷', stats.armor, caps.armor, '#5da9ff')}
+              ${renderStatBar('主武傷', stats.damage, caps.damage, '#ff5c7a')}
+              ${renderStatBar('副武傷', stats.subDamage, caps.subDamage, '#ff9f43')}
+              ${renderStatBar('航速', stats.speed, caps.speed, '#00e5ff')}
+              ${renderStatBar('閃避', stats.evade, caps.evade, '#c77dff', stats.evade + '%')}
+              ${renderStatBar('命中', stats.accuracy, caps.accuracy, '#ffd166', stats.accuracy + '%')}
+              ${renderStatBar('暴擊', stats.crit, caps.crit, '#ff6b9d', stats.crit + '%')}
+            </div>`;
+          })()}
           <div class="power-bar-wrap">
             <div style="display:flex;justify-content:space-between">
               <span>電力負荷</span>
@@ -2221,19 +3360,39 @@
           </div>
         </div>
       </div>
+      </div>
 
       <div class="slot-list">${slotsHtml}</div>
 
-      ${warnMsg ? `<div class="warn-box">⚠ ${warnMsg}</div>` : `<div class="ok-box">✓ 驗證通過，可立即組裝！（當前倉庫最多可批量：${batchMax} 單位）</div>`}
+      ${warnMsg ? `<div class="warn-box">⚠ ${warnMsg}</div>` : `<div class="ok-box">✓ 需注入 <b>${stepCost.toLocaleString()} 步</b> 鍛造動能，注滿後開發需時 <b>${timeCostStr}</b>（可批量：${batchMax}）</div>`}
 
       <div class="build-actions">
-        <button id="btn-build-one" class="px-btn primary" ${warnMsg ? 'disabled' : ''}>🔨 組裝 1 單位</button>
-        ${cls === 'bot' ? `<button id="btn-build-batch" class="px-btn success" ${batchMax < 1 ? 'disabled' : ''}>⚡ 批量建造 (${batchMax})</button>` : ''}
+        <button id="btn-build-one" class="px-btn primary" ${warnMsg ? 'disabled' : ''}>🔨 排入建造 (${stepCost}步)</button>
+        ${cls === 'bot' ? `<button id="btn-build-batch" class="px-btn success" ${batchMax < 1 ? 'disabled' : ''}>⚡ 批量排程 (${batchMax})</button>` : ''}
+      </div>
+
+      <div class="px-box" style="padding:7px 8px">
+        <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;font-weight:700;color:var(--cyan)">
+          <span>🏭 建造佇列 (${State.buildQueue.length}) · 動能 ${State.forgeSteps}/${getForgeStepCap()}</span>
+          <button id="btn-demo-steps" class="px-btn amber" style="padding:2px 6px;font-size:9px">👟 +1000步測試</button>
+        </div>
+        <div id="build-queue-box"></div>
       </div>
     `;
 
-    // 繪製預覽像素船體
+    // 繪製預覽像素船體與建造佇列
     drawPreviewUnit({ cls, ...stats });
+    updateQueueDom();
+    const demoStepsBtn = document.getElementById('btn-demo-steps');
+    if (demoStepsBtn) {
+      demoStepsBtn.addEventListener('click', () => {
+        SFX.unlock();
+        SFX.pickup();
+        addWalkingSteps(1000);
+        toast('測試：已增加 1,000 步鍛造動能！', 'loot');
+        renderHangar();
+      });
+    }
 
     container.querySelectorAll('[data-cls]').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -2255,7 +3414,7 @@
         SFX.unlock();
         if (performBuild(cls, State.buildDraft, 1) > 0) {
           SFX.build();
-          toast(`組裝完成！已加入艦隊`, 'success');
+          toast(`已排入船塢建造！需累積 ${FORGE_COST_STEPS[cls].toLocaleString()} 步鍛造動能`, 'success');
           initDraftForClass(cls);
           updateTopHUD();
           renderHangar();
@@ -2269,7 +3428,7 @@
         const count = performBuild(cls, State.buildDraft, batchMax);
         if (count > 0) {
           SFX.build();
-          toast(`批量建造完成！已組裝 ${count} 台戰鬥機械人`, 'success');
+          toast(`已批量排入 ${count} 台機械人建造任務！`, 'success');
           initDraftForClass(cls);
           updateTopHUD();
           renderHangar();
@@ -2282,7 +3441,7 @@
     let built = 0;
     const prefix = cls === 'capital' ? '曙光號' : (cls === 'escort' ? '護衛艦' : '蜂群機');
     for (let i = 0; i < qty; i++) {
-      if (State.fleet[cls].length >= FLEET_LIMITS[cls]) break;
+      if (State.fleet[cls].length >= getFleetLimit(cls)) break;
       const stats = computeUnitStats(cls, draft);
       if (stats.missingRequired.length || stats.powerOver) break;
       const slots = getSlotsForClass(cls);
@@ -2297,8 +3456,20 @@
         const pid = draft[s.key];
         if (pid) consumePart(pid, 1);
       }
-      const num = State.fleet[cls].length + 1;
-      State.fleet[cls].push(createUnit(cls, `${prefix} ${num}`, draft));
+      const queuedSame = State.buildQueue.filter(j => j.cls === cls).length;
+      const num = State.fleet[cls].length + queuedSame + 1;
+      const tSec = getBuildTimeSec(cls);
+      State.buildQueue.push({
+        id: 'j' + (nextJobId++),
+        cls,
+        name: `${prefix} ${num}`,
+        loadOut: { ...draft },
+        stage: 'fueling',
+        done: 0,
+        need: getForgeCostSteps(cls),
+        totalTime: tSec,
+        timeLeft: tSec
+      });
       built++;
     }
     return built;
@@ -2382,7 +3553,7 @@
                   <option value="">選擇部件預覽能力改動…</option>
                   ${avail.map(p => `<option value="${p.id}" ${p.id === selPid ? 'selected' : ''}>[${RARITY_META[p.rarity].label}] ${p.name} (${p.powerDelta >= 0 ? '+'+p.powerDelta : p.powerDelta}⚡) ×${State.inventory[p.id]}</option>`).join('')}
                 </select>
-                <button class="px-btn primary refit-apply" data-slot="${s.key}" ${isPreviewSlot && nextStats.powerOver ? 'disabled' : ''} style="white-space:nowrap">換裝</button>
+                <button class="px-btn primary refit-apply" data-slot="${s.key}" ${(isPreviewSlot && nextStats.powerOver) || State.forgeSteps < getRefitCostSteps() ? 'disabled' : ''} style="white-space:nowrap">換裝(${getRefitCostSteps()}步)</button>
               </div>
               ${inlineDiff}` : `<div class="slot-hint"><span>倉庫無其他可用部件</span></div>`}
           </div>`;
@@ -2390,6 +3561,7 @@
 
       container.innerHTML = `
         <button id="refit-back" class="px-btn" style="align-self:flex-start">← 返回艦隊清單</button>
+        <div class="hangar-sticky-top">
         <div class="px-box preview-card">
           <canvas id="unit-preview-canvas" width="112" height="84" class="pixelated"></canvas>
           <div>
@@ -2397,16 +3569,35 @@
               <span>${editing.name}</span>
               ${pv ? `<span style="font-size:9px;color:var(--amber)">● 預覽中</span>` : ''}
             </div>
-            <div class="stat-grid">
-              ${fmtStat('HP', baseStats.hp, nextStats.hp)}
-              ${fmtStat('減傷', baseStats.armor, nextStats.armor)}
-              ${fmtStat('主武', baseStats.damage, nextStats.damage)}
-              ${fmtStat('副武', baseStats.subDamage, nextStats.subDamage)}
-              ${fmtStat('航速', baseStats.speed, nextStats.speed)}
-              ${fmtStat('閃避', baseStats.evade, nextStats.evade, '%')}
-              ${fmtStat('命中', baseStats.accuracy, nextStats.accuracy, '%')}
-              ${fmtStat('暴擊', baseStats.crit, nextStats.crit, '%')}
-            </div>
+            ${(() => {
+              const caps = getUnitStatCaps(editing.cls);
+              const barDiff = (lbl, b, n, max, col, suf = '') => {
+                const diff = n - b;
+                const bPct = Math.max(0, Math.min(100, (b / Math.max(1, max)) * 100));
+                const nPct = Math.max(0, Math.min(100, (n / Math.max(1, max)) * 100));
+                const dCol = diff > 0 ? '#38f28d' : (diff < 0 ? '#ff5c7a' : '#eef6ff');
+                const txt = diff === 0 ? `${n}${suf}` : `${b}→<span style="color:${dCol}">${n}${suf}(${diff > 0 ? '+' : ''}${diff})</span>`;
+                const segs = diff > 0
+                  ? `<div class="sbar-fill" style="width:${bPct}%;background:${col}"></div><div class="sbar-diff-gain" style="left:${bPct}%;width:${Math.max(2, nPct - bPct)}%"></div>`
+                  : (diff < 0
+                    ? `<div class="sbar-fill" style="width:${nPct}%;background:${col}"></div><div class="sbar-diff-loss" style="left:${nPct}%;width:${Math.max(2, bPct - nPct)}%"></div>`
+                    : `<div class="sbar-fill" style="width:${bPct}%;background:${col}"></div>`);
+                return `<div class="sbar-item">
+                  <div class="sbar-top"><span class="sbar-lbl">${lbl}</span><span class="sbar-val">${txt}</span></div>
+                  <div class="sbar-track">${segs}</div>
+                </div>`;
+              };
+              return `<div class="sbar-grid">
+                ${barDiff('HP', baseStats.hp, nextStats.hp, caps.hp, '#38f28d')}
+                ${barDiff('減傷', baseStats.armor, nextStats.armor, caps.armor, '#5da9ff')}
+                ${barDiff('主武', baseStats.damage, nextStats.damage, caps.damage, '#ff5c7a')}
+                ${barDiff('副武', baseStats.subDamage, nextStats.subDamage, caps.subDamage, '#ff9f43')}
+                ${barDiff('航速', baseStats.speed, nextStats.speed, caps.speed, '#00e5ff')}
+                ${barDiff('閃避', baseStats.evade, nextStats.evade, caps.evade, '#c77dff', '%')}
+                ${barDiff('命中', baseStats.accuracy, nextStats.accuracy, caps.accuracy, '#ffd166', '%')}
+                ${barDiff('暴擊', baseStats.crit, nextStats.crit, caps.crit, '#ff6b9d', '%')}
+              </div>`;
+            })()}
             <div class="power-bar-wrap">
               <div style="display:flex;justify-content:space-between">
                 <span>電力負荷</span>
@@ -2415,6 +3606,8 @@
             </div>
           </div>
         </div>
+        </div>
+        ${State.forgeSteps < getRefitCostSteps() ? `<div class="warn-box">⚠ 鍛造動能不足（目前 ${State.forgeSteps} 步，每次換裝需消耗 ${getRefitCostSteps()} 步），請行路累積或於建造頁領取測試步數！</div>` : ''}
         ${pv && nextStats.powerOver ? `<div class="warn-box">⚠ 換裝後總耗電（${nextStats.energyUse}）超過動力核心上限（${nextStats.energyCap}），請先升級反應堆！</div>` : ''}
         <div class="slot-list">${slotRows}</div>
       `;
@@ -2442,17 +3635,25 @@
           const oldPid = editing.loadOut[slot];
           const testLoad = { ...editing.loadOut, [slot]: newPid };
           const testStats = computeUnitStats(editing.cls, testLoad);
+          const refitCost = getRefitCostSteps();
+          if (State.forgeSteps < refitCost) {
+            SFX.err();
+            toast(`鍛造動能不足！換裝需消耗 ${refitCost} 步`, 'danger');
+            return;
+          }
           if (testStats.powerOver) {
             SFX.err();
             toast(`無法換裝：耗電 ${testStats.energyUse} 超過上限 ${testStats.energyCap}`, 'danger');
             return;
           }
           if (!consumePart(newPid, 1)) return;
+          State.forgeSteps -= refitCost;
           if (oldPid) addPart(oldPid, 1);
           editing.loadOut[slot] = newPid;
           State.refitPreview = null;
           SFX.build();
-          toast(`已換裝 ${PART_BY_ID[newPid].name}`, 'success');
+          updateTopHUD();
+          toast(`已消耗 ${REFIT_COST_STEPS} 步鍛造動能，換裝 ${PART_BY_ID[newPid].name}`, 'success');
           renderHangar();
         });
       });
@@ -2463,13 +3664,37 @@
       const st = computeUnitStats(u.cls, u.loadOut);
       const clsTxt = u.cls === 'capital' ? '主艦' : (u.cls === 'escort' ? '副艦' : '機械人');
       const clsCol = u.cls === 'capital' ? 'var(--cyan)' : (u.cls === 'escort' ? 'var(--green)' : 'var(--amber)');
+      const ratio = u.hpRatio === undefined ? 1 : u.hpRatio;
+      const pct = Math.round(ratio * 100);
+      const curHp = Math.round(st.hp * ratio);
+      const remMin = ratio < 1 ? Math.ceil((1 - ratio) * 30) : 0;
+      const statusTag = ratio <= 0.005
+        ? `<span style="color:#ff3b5c;font-size:9px">[停擺 · 修復約${remMin}分]</span>`
+        : (ratio < 0.995 ? `<span style="color:#ffbe3b;font-size:9px">[受損 ${pct}% · 約${remMin}分]</span>` : `<span style="color:#38f28d;font-size:9px">[滿血]</span>`);
+      const barCol = ratio <= 0.005 ? '#ff3b5c' : (ratio < 0.6 ? '#ffbe3b' : '#38f28d');
       return `
         <div class="unit-card">
           <div class="unit-card-info">
             <div class="unit-card-title">
-              <span style="color:${clsCol}">[${clsTxt}]</span> ${u.name}
+              <span style="color:${clsCol}">[${clsTxt}]</span> ${u.name} ${statusTag}
             </div>
-            <div class="unit-card-stats">HP ${st.hp} · 減傷 ${st.armor} · 火力 ${st.damage + st.subDamage} · 速 ${st.speed} · 電 ${st.energyUse}/${st.energyCap}</div>
+            <div style="height:4px;background:#10192e;border:1px solid #243b66;margin:3px 0"><div style="height:100%;width:${pct}%;background:${barCol}"></div></div>
+            ${(() => {
+              const caps = getUnitStatCaps(u.cls);
+              const hpCol = ratio < 0.35 ? '#ff5c7a' : (ratio < 0.7 ? '#ffbe3b' : '#38f28d');
+              return `<div class="sbar-grid cols-3" style="margin-top:3px">
+                ${renderStatBar('HP', curHp, st.hp, hpCol, `${curHp}/${st.hp}`)}
+                ${renderStatBar('火力', st.damage + st.subDamage, caps.damage + caps.subDamage, '#ff5c7a')}
+                ${renderStatBar('減傷', st.armor, caps.armor, '#5da9ff')}
+              </div>`;
+            })()}
+            ${(() => {
+              const p = getUnitPilot(u.id);
+              if (!p) return `<div style="font-size:9px;color:#ff5c7a;margin-top:2px">⚠ 無人操作（需到「人員」分頁指派）</div>`;
+              const rm = CREW_RANK_META[p.rank];
+              const match = CREW_ROLE_META[p.role].matchCls === u.cls;
+              return `<div style="font-size:9px;color:${rm.color};margin-top:2px">👨‍🚀 操作：${p.name} [${rm.label}]${match ? ' · ✓ 適性+15%' : ''}</div>`;
+            })()}
           </div>
           <button class="px-btn primary" data-edit="${u.id}">改裝</button>
         </div>`;
@@ -2488,41 +3713,458 @@
     });
   }
 
+  function renderHangarTech(container) {
+    const tasks = getLevelUpTasks(State.techLevel);
+    const doneCnt = tasks.filter(t => (State.missionStats[t.stat] || 0) >= t.target).length;
+    const readyToPromote = doneCnt === tasks.length;
+    const pct = Math.round((doneCnt / tasks.length) * 100);
+
+    const makeNode = (td) => {
+      const lv = getTechLv(td.id);
+      const isMax = lv >= td.max;
+      const unlocked = isTechUnlocked(td);
+      const canBuy = unlocked && !isMax && State.techPoints >= 1;
+      const cls = isMax ? 'maxed' : (unlocked ? 'unlocked' : 'locked');
+      const reqText = td.reqAny2
+        ? '需任兩條 T3 滿級'
+        : `需滿級：${(td.req || []).map(rid => TECH_BY_ID[rid] ? TECH_BY_ID[rid].name : rid).join('、')}`;
+      const bColor = { '工業': '#ffbe3b', '軍事': '#ff5c7a', '探索': '#38f28d', '終極': '#c77dff' }[td.branch] || 'var(--text-dim)';
+      const btnText = isMax ? 'MAX' : (!unlocked ? '未解鎖' : '點亮 (-1點)');
+      return `
+        <div class="tech-node ${cls}" data-node-id="${td.id}" style="${td.tier === 4 ? 'max-width:260px;' : ''}">
+          <div class="tech-node-tier" style="color:${bColor}">T${td.tier} · ${td.branch}</div>
+          <div class="tech-node-name">${td.name}</div>
+          <div class="tech-node-lv">Lv.${lv} / ${td.max}</div>
+          <div class="tech-node-desc">${td.desc}</div>
+          ${!unlocked ? `<div class="tech-node-req">${reqText}</div>` : ''}
+          <button class="px-btn ${isMax || !unlocked ? '' : 'primary'}" data-tech="${td.id}" ${canBuy ? '' : 'disabled'}>${btnText}</button>
+        </div>`;
+    };
+
+    const t1 = TECH_DEFS.filter(t => t.tier === 1).map(makeNode).join('');
+    const t2 = TECH_DEFS.filter(t => t.tier === 2).map(makeNode).join('');
+    const t3 = TECH_DEFS.filter(t => t.tier === 3).map(makeNode).join('');
+    const t4 = TECH_DEFS.filter(t => t.tier === 4).map(makeNode).join('');
+
+    const missionsHtml = tasks.map(m => {
+      const cur = Math.min(m.target, State.missionStats[m.stat] || 0);
+      const done = cur >= m.target;
+      return `
+        <div class="tech-mission-row ${done ? 'ready' : ''}">
+          <div style="font-weight:bold;color:${done ? '#38f28d' : '#fff'}">${done ? '✓ ' : '○ '}${m.name}</div>
+          <div style="font-size:10px;color:${done ? '#38f28d' : 'var(--cyan)'};font-weight:bold">${cur} / ${m.target}</div>
+        </div>`;
+    }).join('');
+
+    container.innerHTML = `
+      <div class="tech-header">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+          <div>
+            <span style="color:var(--cyan);font-weight:bold">科技等級 Lv.${State.techLevel}</span>
+            <span style="color:var(--text-dim);font-size:9.5px;margin-left:6px">晉升任務 ${doneCnt}/${tasks.length}</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px">
+            <span style="color:var(--amber);font-weight:bold">★ 科技點 ${State.techPoints}</span>
+            <button class="px-btn" id="btn-dev-techlv" style="padding:2px 6px;font-size:9px">+1級(測)</button>
+          </div>
+        </div>
+        <div class="tech-exp-bar"><div class="tech-exp-fill" style="width:${pct}%"></div></div>
+        <div style="font-size:9px;color:var(--text-dim);margin-top:4px">完成下方所有升級任務後可晉升（每升 1 級獲 <b>+2 科技點</b>）。</div>
+      </div>
+
+      <div class="tech-tree-wrap" id="tech-tree-wrap">
+        <svg class="tech-svg-lines" id="tech-svg-lines"></svg>
+        <div class="tech-tier">${t1}</div>
+        <div class="tech-tier">${t2}</div>
+        <div class="tech-tier">${t3}</div>
+        <div class="tech-tier">${t4}</div>
+      </div>
+
+      <div class="ok-box" style="flex-shrink:0;font-size:9.5px;margin-bottom:2px;display:flex;justify-content:space-between;align-items:center;gap:6px">
+        <div>
+          動能 <b>+${getTechLv('forge_cap') * 1500}</b> · 步數 <b>-${getTechLv('build_cost') * 10}%</b> · 傷害 <b>+${getTechLv('combat_core') * 12}%</b> · HP <b>+${getTechLv('combat_core') * 15}%</b> · 掃描 <b>${Math.max(8, 20 - getTechLv('radar_amp') * 4)}⚡</b>${getTechLv('step_overflow') > 0 ? ' · <b style="color:#c77dff">超頻轉化ON</b>' : ''}
+        </div>
+        <button class="px-btn" id="btn-reset-tech" style="flex-shrink:0;padding:2px 6px;font-size:9px">↺ 重置</button>
+      </div>
+
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px">
+        <div style="font-size:10.5px;font-weight:bold;color:var(--cyan)">升級任務（Lv.${State.techLevel} → Lv.${State.techLevel + 1}）</div>
+        <button class="px-btn ${readyToPromote ? 'primary' : ''}" id="btn-promote-tech" style="padding:3px 8px;font-size:9.5px" ${readyToPromote ? '' : 'disabled'}>晉升 (+2 科技點)</button>
+      </div>
+      <div class="tech-missions">${missionsHtml}</div>
+    `;
+
+    // 繪製樹狀連線 SVG
+    const drawLinks = () => {
+      const wrap = container.querySelector('#tech-tree-wrap');
+      const svg = container.querySelector('#tech-svg-lines');
+      if (!wrap || !svg) return;
+      const wr = wrap.getBoundingClientRect();
+      if (!wr.width || !wr.height) return;
+      svg.setAttribute('viewBox', `0 0 ${wr.width} ${wr.height}`);
+      let paths = '';
+      for (const td of TECH_DEFS) {
+        const childEl = wrap.querySelector(`[data-node-id="${td.id}"]`);
+        const parents = td.reqAny2 || td.req;
+        if (!childEl || !parents) continue;
+        const cr = childEl.getBoundingClientRect();
+        const cx = cr.left - wr.left + cr.width / 2;
+        const cy = cr.top - wr.top;
+        for (const rid of parents) {
+          const parentEl = wrap.querySelector(`[data-node-id="${rid}"]`);
+          const parent = TECH_BY_ID[rid];
+          if (!parentEl || !parent) continue;
+          const pr = parentEl.getBoundingClientRect();
+          const px = pr.left - wr.left + pr.width / 2;
+          const py = pr.bottom - wr.top;
+          const midY = (py + cy) / 2;
+          const pMax = getTechLv(rid) >= parent.max;
+          const cMax = getTechLv(td.id) >= td.max;
+          const stroke = cMax ? '#38f28d' : (pMax ? '#00e5ff' : '#2f466b');
+          const dash = pMax ? '' : 'stroke-dasharray="4 3"';
+          paths += `<path d="M ${px} ${py} L ${px} ${midY} L ${cx} ${midY} L ${cx} ${cy}" fill="none" stroke="${stroke}" stroke-width="${pMax ? 2.5 : 1.5}" ${dash}/>`;
+        }
+      }
+      svg.innerHTML = paths;
+    };
+    requestAnimationFrame(drawLinks);
+
+    const devBtn = container.querySelector('#btn-dev-techlv');
+    if (devBtn) {
+      devBtn.addEventListener('click', () => {
+        SFX.unlock();
+        State.techLevel += 1;
+        State.techPoints += 2;
+        SFX.build();
+        toast(`🔬 [測試] 科技等級升至 Lv.${State.techLevel}（+2 科技點）`, 'success');
+        renderHangar();
+      });
+    }
+
+    const resetBtn = container.querySelector('#btn-reset-tech');
+    if (resetBtn) {
+      resetBtn.addEventListener('click', () => {
+        SFX.unlock();
+        let refund = 0;
+        for (const td of TECH_DEFS) {
+          refund += getTechLv(td.id);
+          State.tech[td.id] = 0;
+        }
+        if (refund === 0) {
+          toast('目前尚未點亮任何科技節點', 'info');
+          return;
+        }
+        State.techPoints += refund;
+        SFX.pickup();
+        toast(`↺ 已重置科技配點，退還 ${refund} 科技點`, 'success');
+        updateTopHUD();
+        renderHangar();
+      });
+    }
+
+    const promoteBtn = container.querySelector('#btn-promote-tech');
+    if (promoteBtn) {
+      promoteBtn.addEventListener('click', () => {
+        SFX.unlock();
+        if (!isTechLevelUpReady()) return;
+        State.techLevel += 1;
+        State.techPoints += 2;
+        SFX.build();
+        toast(`🔬 晉升成功！科技等級升至 Lv.${State.techLevel}，獲得 +2 科技點`, 'success');
+        renderHangar();
+      });
+    }
+
+    container.querySelectorAll('[data-tech]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        SFX.unlock();
+        const td = TECH_BY_ID[btn.dataset.tech];
+        if (!td) return;
+        if (!isTechUnlocked(td)) {
+          SFX.err();
+          toast('前置科技未點滿！', 'danger');
+          return;
+        }
+        const lv = getTechLv(td.id);
+        if (lv >= td.max) return;
+        if (State.techPoints < 1) {
+          SFX.err();
+          toast('科技點不足！提升科技等級可獲 +2 點', 'danger');
+          return;
+        }
+        State.techPoints -= 1;
+        State.tech[td.id] = lv + 1;
+        SFX.build();
+        const maxedMsg = (lv + 1 >= td.max) ? '（已滿級，可解鎖下一階段！）' : '';
+        toast(`🔬 ${td.name} 升至 Lv.${lv + 1}${maxedMsg}`, 'success');
+        updateTopHUD();
+        renderHangar();
+      });
+    });
+  }
+
+  function renderHangarCrew(container) {
+    const allUnits = [...State.fleet.capital, ...State.fleet.escort, ...State.fleet.bot];
+    const poolFull = State.crewPool.length >= CREW_POOL_MAX;
+    const statusTxt = poolFull
+      ? `<span style="color:var(--amber)">已滿額 (${State.crewPool.length}/${CREW_POOL_MAX}) 暫停招募</span>`
+      : `下次招募：<b id="crew-recruit-timer" style="color:var(--cyan)">${fmtSec(State.recruitSecLeft)}</b>（${State.crewPool.length}/${CREW_POOL_MAX}）`;
+
+    const poolHtml = State.crewPool.length === 0
+      ? `<div class="ok-box" style="flex-shrink:0;font-size:10px;color:var(--text-dim)">候補名單目前為空，每 10 分鐘自動招募一位新成員。</div>`
+      : State.crewPool.map(cr => {
+          const rm = CREW_RANK_META[cr.rank];
+          const role = CREW_ROLE_META[cr.role];
+          return `
+            <div class="crew-pool-card ${cr.rank === 'legendary' ? 'legendary-card' : ''}" style="border-color:${rm.color}">
+              <div class="crew-pool-top">
+                <canvas class="crew-avatar pixelated" width="48" height="48" data-avatar="${cr.id}"></canvas>
+                <div style="flex:1;min-width:0">
+                  <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap">
+                    <b style="color:#fff;font-size:11px">${cr.name}</b><span style="font-size:9.5px;color:${cr.gender === 'female' ? '#ff8cb8' : '#7ec8ff'}">${cr.gender === 'female' ? '♀' : '♂'}</span>
+                    <span class="crew-badge" style="color:${rm.color}">${cr.rank === 'legendary' ? '★ ' : ''}${rm.label}</span>
+                    <span class="crew-badge" style="color:var(--cyan)">${role.label}（${role.short}）</span>
+                  </div>
+                  <div class="sbar-grid cols-3" style="margin-top:3px">
+                    ${renderStatBar('攻', cr.atk, 26, '#ff5c7a', '+' + cr.atk + '%')}
+                    ${renderStatBar('防', cr.def, 26, '#38f28d', '+' + cr.def + '%')}
+                    ${renderStatBar('速', cr.spd, 26, '#00e5ff', '+' + cr.spd + '%')}
+                  </div>
+                  <div class="crew-meta-line" style="margin-top:2px">${cr.rank === 'legendary' && cr.skill2
+                    ? `<span class="legend-skill-tag">✦ ${cr.skill.name}（${cr.skill.desc}）</span><span class="legend-skill-tag">✦ ${cr.skill2.name}（${cr.skill2.desc}）</span>`
+                    : `技能：<span style="color:#ffd166">${cr.skill.name}</span>（${cr.skill.desc}）`}</div>
+                </div>
+              </div>
+              <div class="crew-actions">
+                <button class="px-btn primary" data-hire="${cr.id}" style="flex:1;padding:4px;font-size:10px">加入艦隊</button>
+                <button class="px-btn" data-dismiss="${cr.id}" style="flex:1;padding:4px;font-size:10px">放棄</button>
+              </div>
+            </div>`;
+        }).join('');
+
+    const crFilter = State.crewRoleFilter || 'all';
+    const crSort = State.crewSort || 'rank_desc';
+    const rankOrd = { legendary: 0, epic: 1, rare: 2, common: 3 };
+    const filteredRoster = State.crew.filter(cr => {
+      if (crFilter === 'idle') return !cr.assignedUnitId;
+      if (crFilter === 'all') return true;
+      return cr.role === crFilter;
+    }).sort((a, b) => {
+      if (crSort === 'atk_desc') return (b.atk || 0) - (a.atk || 0);
+      if (crSort === 'def_desc') return (b.def || 0) - (a.def || 0);
+      if (crSort === 'spd_desc') return (b.spd || 0) - (a.spd || 0);
+      return (rankOrd[a.rank] ?? 9) - (rankOrd[b.rank] ?? 9);
+    });
+    const rosterHtml = filteredRoster.map(cr => {
+      const rm = CREW_RANK_META[cr.rank] || CREW_RANK_META.common;
+      const role = CREW_ROLE_META[cr.role] || CREW_ROLE_META.crew;
+      const assignedUnit = allUnits.find(u => u.id === cr.assignedUnitId);
+      const isMatch = assignedUnit && assignedUnit.cls === role.matchCls;
+      const optionsHtml = [`<option value="">— 未指派（待命） —</option>`].concat(
+        allUnits.map(u => {
+          const clsLabel = u.cls === 'capital' ? '主艦' : (u.cls === 'escort' ? '副艦' : '機械人');
+          const curPilot = getUnitPilot(u.id);
+          const occ = (curPilot && curPilot.id !== cr.id) ? ` [目前:${curPilot.name}]` : '';
+          return `<option value="${u.id}" ${cr.assignedUnitId === u.id ? 'selected' : ''}>[${clsLabel}] ${u.name}${occ}</option>`;
+        })
+      ).join('');
+      return `
+        <div class="crew-pool-card ${cr.rank === 'legendary' ? 'legendary-card' : ''}" style="border-left:4px solid ${rm.color}">
+          <div class="crew-pool-top">
+            <canvas class="crew-avatar pixelated" width="48" height="48" data-avatar="${cr.id}"></canvas>
+            <div style="flex:1;min-width:0">
+              <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap">
+                <b style="color:#fff;font-size:11px">${cr.name}</b><span style="font-size:9.5px;color:${cr.gender === 'female' ? '#ff8cb8' : '#7ec8ff'}">${cr.gender === 'female' ? '♀' : '♂'}</span>
+                <span class="crew-badge" style="color:${rm.color}">${cr.rank === 'legendary' ? '★ ' : ''}${rm.label}</span>
+                <span class="crew-badge" style="color:var(--cyan)">${role.label}</span>
+                ${isMatch ? `<span style="color:#38f28d;font-size:9px">✓ 適性+15%</span>` : ''}
+              </div>
+              <div class="sbar-grid cols-3" style="margin-top:3px">
+                    ${renderStatBar('攻', cr.atk, 26, '#ff5c7a', '+' + cr.atk + '%')}
+                    ${renderStatBar('防', cr.def, 26, '#38f28d', '+' + cr.def + '%')}
+                    ${renderStatBar('速', cr.spd, 26, '#00e5ff', '+' + cr.spd + '%')}
+                  </div>
+                  <div class="crew-meta-line" style="margin-top:2px">${cr.rank === 'legendary' && cr.skill2
+                    ? `<span class="legend-skill-tag">✦ ${cr.skill.name}（${cr.skill.desc}）</span><span class="legend-skill-tag">✦ ${cr.skill2.name}（${cr.skill2.desc}）</span>`
+                    : `技能：<span style="color:#ffd166">${cr.skill.name}</span>（${cr.skill.desc}）`}</div>
+            </div>
+          </div>
+          <div class="crew-actions">
+            <span style="font-size:9.5px;color:var(--text-dim);flex-shrink:0">駐艦：</span>
+            <select data-assign="${cr.id}">${optionsHtml}</select>
+          </div>
+        </div>`;
+    }).join('');
+
+    const unmannedCnt = allUnits.filter(u => !getUnitPilot(u.id)).length;
+    container.innerHTML = `
+      <div class="tech-header">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+          <div>在編 <b style="color:#fff">${State.crew.length}</b> 人${unmannedCnt > 0 ? ` · <span style="color:#ff5c7a">缺員 ${unmannedCnt} 艦</span>` : ` · <span style="color:#38f28d">全艦滿編</span>`}</div>
+          <button class="px-btn" id="btn-dev-recruit" style="padding:2px 6px;font-size:9px">⏩ 立即招募(測)</button>
+        </div>
+        <div style="font-size:9.5px;color:var(--text-dim);margin-top:4px">${statusTxt}</div>
+      </div>
+
+      <div style="flex-shrink:0;font-size:10.5px;font-weight:bold;color:var(--amber)">候補人員名單（最多 ${CREW_POOL_MAX} 人）</div>
+      ${poolHtml}
+
+      <div style="flex-shrink:0;font-size:10.5px;font-weight:bold;color:var(--cyan);margin-top:4px">在編艦隊人員（每單位需至少 1 人操作）</div>
+      <div class="filter-sort-row">
+        <select id="crew-role-sel">
+          <option value="all" ${crFilter === 'all' ? 'selected' : ''}>篩選：全部人員</option>
+          <option value="captain" ${crFilter === 'captain' ? 'selected' : ''}>篩選：艦長（主艦適性）</option>
+          <option value="crew" ${crFilter === 'crew' ? 'selected' : ''}>篩選：船員（副艦適性）</option>
+          <option value="pilot" ${crFilter === 'pilot' ? 'selected' : ''}>篩選：駕駛員（機械人）</option>
+          <option value="idle" ${crFilter === 'idle' ? 'selected' : ''}>篩選：僅未指派</option>
+        </select>
+        <select id="crew-sort-sel">
+          <option value="rank_desc" ${crSort === 'rank_desc' ? 'selected' : ''}>排序：階級高→低</option>
+          <option value="atk_desc" ${crSort === 'atk_desc' ? 'selected' : ''}>排序：攻擊高→低</option>
+          <option value="def_desc" ${crSort === 'def_desc' ? 'selected' : ''}>排序：防禦高→低</option>
+          <option value="spd_desc" ${crSort === 'spd_desc' ? 'selected' : ''}>排序：速度高→低</option>
+        </select>
+      </div>
+      ${rosterHtml || '<div class="ok-box" style="flex-shrink:0;font-size:10px;color:var(--text-dim)">此篩選條件下暫無人員。</div>'}
+    `;
+
+    container.querySelectorAll('canvas[data-avatar]').forEach(cv => {
+      const cr = State.crew.find(c => c.id === cv.dataset.avatar) || State.crewPool.find(c => c.id === cv.dataset.avatar);
+      if (cr) drawCrewAvatarToCanvas(cv, cr);
+    });
+
+    const crRoleSel = container.querySelector('#crew-role-sel');
+    if (crRoleSel) crRoleSel.addEventListener('change', () => { State.crewRoleFilter = crRoleSel.value; renderHangar(); });
+    const crSortSel = container.querySelector('#crew-sort-sel');
+    if (crSortSel) crSortSel.addEventListener('change', () => { State.crewSort = crSortSel.value; renderHangar(); });
+
+    const devBtn = container.querySelector('#btn-dev-recruit');
+    if (devBtn) {
+      devBtn.addEventListener('click', () => {
+        SFX.unlock();
+        addCrewCandidate('測試招募');
+      });
+    }
+
+    container.querySelectorAll('[data-hire]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        SFX.unlock();
+        const idx = State.crewPool.findIndex(c => c.id === btn.dataset.hire);
+        if (idx < 0) return;
+        const cand = State.crewPool.splice(idx, 1)[0];
+        State.crew.push(cand);
+        const freeU = [...State.fleet.capital, ...State.fleet.escort, ...State.fleet.bot].find(u => !getUnitPilot(u.id));
+        if (freeU) cand.assignedUnitId = freeU.id;
+        SFX.build();
+        toast(`✓ ${cand.name} 已加入艦隊${freeU ? `，並自動駐艦 ${freeU.name}` : ''}`, 'success');
+        renderCrewPortraits();
+        renderHangar();
+      });
+    });
+
+    container.querySelectorAll('[data-dismiss]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        SFX.unlock();
+        const idx = State.crewPool.findIndex(c => c.id === btn.dataset.dismiss);
+        if (idx < 0) return;
+        const cand = State.crewPool.splice(idx, 1)[0];
+        toast(`已放棄候補人員 ${cand.name}`, 'info');
+        renderHangar();
+      });
+    });
+
+    container.querySelectorAll('[data-assign]').forEach(sel => {
+      sel.addEventListener('change', () => {
+        SFX.unlock();
+        const cr = State.crew.find(c => c.id === sel.dataset.assign);
+        if (!cr) return;
+        const uid = sel.value || null;
+        if (uid) {
+          State.crew.forEach(other => {
+            if (other.id !== cr.id && other.assignedUnitId === uid) other.assignedUnitId = null;
+          });
+        }
+        cr.assignedUnitId = uid;
+        SFX.click();
+        renderHangar();
+      });
+    });
+  }
+
+  const SLOT_LABEL_MAP = {
+    hull: '骨架', core: '核心', engine: '引擎', bridge: '艦橋',
+    weapon1: '主武器', armor: '裝甲', weapon2: '副武器', gadget: '輔助模塊'
+  };
+  const SLOT_ORDER_MAP = { hull: 0, core: 1, engine: 2, bridge: 3, weapon1: 4, weapon2: 5, armor: 6, gadget: 7 };
+
   function renderHangarInv(container) {
     const f = State.invFilter;
+    const sf = State.invSlotFilter || 'all';
+    const so = State.invSort || 'rarity_desc';
+    const ord = { epic: 0, rare: 1, uncommon: 2, common: 3 };
+
     const entries = Object.entries(State.inventory)
       .map(([id, qty]) => ({ part: PART_BY_ID[id], qty }))
       .filter(e => e.part && e.qty > 0)
       .filter(e => f === 'all' || e.part.category === f)
+      .filter(e => sf === 'all' || e.part.slot === sf)
       .sort((a, b) => {
-        const ord = { epic: 0, rare: 1, uncommon: 2, common: 3 };
+        if (so === 'rarity_asc') return ord[b.part.rarity] - ord[a.part.rarity];
+        if (so === 'qty_desc') return b.qty - a.qty;
+        if (so === 'slot') {
+          const d = (SLOT_ORDER_MAP[a.part.slot] ?? 99) - (SLOT_ORDER_MAP[b.part.slot] ?? 99);
+          return d !== 0 ? d : ord[a.part.rarity] - ord[b.part.rarity];
+        }
         return ord[a.part.rarity] - ord[b.part.rarity];
       });
+
+    const slotOpts = [['all', '全部種類']].concat(Object.entries(SLOT_LABEL_MAP))
+      .map(([k, v]) => `<option value="${k}" ${sf === k ? 'selected' : ''}>${v}</option>`).join('');
 
     container.innerHTML = `
       <div class="inv-filter">
         <button class="px-btn ${f === 'all' ? 'primary' : ''}" data-if="all">全部</button>
-        <button class="px-btn ${f === 'ship' ? 'primary' : ''}" data-if="ship">艦艇部件</button>
-        <button class="px-btn ${f === 'bot' ? 'primary' : ''}" data-if="bot">機械人部件</button>
-        <button class="px-btn amber" id="inv-grant-demo" style="margin-left:auto">🎁 領取測試補給</button>
+        <button class="px-btn ${f === 'ship' ? 'primary' : ''}" data-if="ship">艦艇</button>
+        <button class="px-btn ${f === 'bot' ? 'primary' : ''}" data-if="bot">機械人</button>
+        <button class="px-btn amber" id="inv-grant-demo" style="margin-left:auto">🎁 測試補給</button>
+      </div>
+      <div class="filter-sort-row">
+        <select id="inv-slot-sel">${slotOpts}</select>
+        <select id="inv-sort-sel">
+          <option value="rarity_desc" ${so === 'rarity_desc' ? 'selected' : ''}>排序：稀有度高→低</option>
+          <option value="rarity_asc" ${so === 'rarity_asc' ? 'selected' : ''}>排序：稀有度低→高</option>
+          <option value="slot" ${so === 'slot' ? 'selected' : ''}>排序：按種類分組</option>
+          <option value="qty_desc" ${so === 'qty_desc' ? 'selected' : ''}>排序：數量多→少</option>
+        </select>
       </div>
       ${entries.map(({ part, qty }) => {
         const rm = RARITY_META[part.rarity];
         const pwr = part.powerDelta >= 0 ? `+${part.powerDelta}⚡` : `${part.powerDelta}⚡`;
+        const catTxt = part.category === 'ship' ? '艦艇' : '機械人';
+        const slotTxt = SLOT_LABEL_MAP[part.slot] || part.slot;
+        const isLeg = part.rarity === 'epic';
+        const legSkills = getPartLegendSkills(part);
         return `
-          <div class="inv-item" style="border-left-color:${rm.color}">
+          <div class="inv-item ${isLeg ? 'legendary-card' : ''}" style="border-left-color:${rm.color}">
             <div>
-              <div class="inv-name" style="color:${rm.color}">[${rm.label}] ${part.name}</div>
+              <div class="inv-name" style="color:${rm.color}">
+                <span class="slot-type-badge">${catTxt}·${slotTxt}</span>${isLeg ? '★ ' : ''}[${rm.label}] ${part.name}
+              </div>
               <div class="inv-stats">${describePartShort(part)} · ${pwr}</div>
+              ${legSkills.length ? `<div>${legSkills.map(s => `<span class="legend-skill-tag">✦ ${s}</span>`).join('')}</div>` : ''}
             </div>
             <div class="inv-qty">×${qty}</div>
           </div>`;
-      }).join('') || '<div class="ok-box">此分類暫無部件。探索迷霧或擊敗敵方艦隊可獲得掉落。</div>'}
+      }).join('') || '<div class="ok-box">此篩選條件下暫無部件。</div>'}
     `;
 
     container.querySelectorAll('[data-if]').forEach(btn => {
       btn.addEventListener('click', () => { State.invFilter = btn.dataset.if; renderHangar(); });
     });
+    const slotSel = container.querySelector('#inv-slot-sel');
+    if (slotSel) slotSel.addEventListener('change', () => { State.invSlotFilter = slotSel.value; renderHangar(); });
+    const sortSel = container.querySelector('#inv-sort-sel');
+    if (sortSel) sortSel.addEventListener('change', () => { State.invSort = sortSel.value; renderHangar(); });
     document.getElementById('inv-grant-demo').addEventListener('click', () => {
       SFX.unlock();
       SFX.pickup();
@@ -2547,6 +4189,10 @@
     if (st.accuracy) segs.push(`命${st.accuracy}%`);
     if (st.crit) segs.push(`暴+${st.crit}%`);
     if (st.regen) segs.push(`修+${st.regen}/s`);
+    const capB = getPartForgeCapBonus(part);
+    if (capB > 0) segs.push(`上限+${capB}`);
+    const leg = getPartLegendSkills(part);
+    if (leg.length) segs.push(`★${leg.join('+')}`);
     return segs.join(' ');
   }
 
@@ -2554,15 +4200,44 @@
     const cv = document.getElementById('unit-preview-canvas');
     if (!cv) return;
     const ctx = cv.getContext('2d');
+    const W = cv.width, H = cv.height;
     ctx.imageSmoothingEnabled = false;
-    ctx.fillStyle = '#040914';
-    ctx.fillRect(0, 0, cv.width, cv.height);
-    // 像素網格背景
-    ctx.fillStyle = '#0d1b36';
-    for (let x = 0; x < cv.width; x += 8) ctx.fillRect(x, 0, 1, cv.height);
-    for (let y = 0; y < cv.height; y += 8) ctx.fillRect(0, y, cv.width, 1);
-    const sc = unit.cls === 'capital' ? 2 : (unit.cls === 'escort' ? 2 : 3);
-    drawPixelShip(ctx, cv.width / 2, cv.height / 2, unit, { scale: sc, flicker: 0.7 });
+    // 分層深空底色 + 中心聚光
+    const bg = ctx.createRadialGradient(W / 2, H / 2, 6, W / 2, H / 2, W * 0.65);
+    bg.addColorStop(0, '#10254a');
+    bg.addColorStop(0.55, '#071228');
+    bg.addColorStop(1, '#030712');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+    // 精密像素格線 + 十字準心
+    ctx.fillStyle = 'rgba(0,229,255,0.08)';
+    for (let x = 0; x < W; x += 8) ctx.fillRect(x, 0, 1, H);
+    for (let y = 0; y < H; y += 8) ctx.fillRect(0, y, W, 1);
+    ctx.fillStyle = 'rgba(0,229,255,0.18)';
+    ctx.fillRect(Math.floor(W / 2), 4, 1, H - 8);
+    ctx.fillRect(4, Math.floor(H / 2), W - 8, 1);
+    // 角落星點與掃描框角標
+    ctx.fillStyle = 'rgba(255,255,255,0.55)';
+    [[10,12],[26,70],[92,16],[100,66],[76,10],[18,52],[86,44]].forEach(([sx, sy]) => ctx.fillRect(sx, sy, 1, 1));
+    ctx.fillStyle = 'rgba(0,229,255,0.6)';
+    ctx.fillRect(2, 2, 6, 1); ctx.fillRect(2, 2, 1, 6);
+    ctx.fillRect(W - 8, 2, 6, 1); ctx.fillRect(W - 3, 2, 1, 6);
+    ctx.fillRect(2, H - 3, 6, 1); ctx.fillRect(2, H - 8, 1, 6);
+    ctx.fillRect(W - 8, H - 3, 6, 1); ctx.fillRect(W - 3, H - 8, 1, 6);
+    // 單位底部微光
+    const glow = ctx.createRadialGradient(W / 2, H / 2, 2, W / 2, H / 2, 34);
+    glow.addColorStop(0, unit.cls === 'capital' ? 'rgba(0,229,255,0.22)' : 'rgba(56,242,141,0.20)');
+    glow.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, W, H);
+    // 繪製精緻艦艇/機械人（微幅陰影襯底令像素更立體）
+    const sc = unit.cls === 'capital' ? 2.75 : (unit.cls === 'escort' ? 2.2 : 2.8);
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,0.85)';
+    ctx.shadowBlur = 4;
+    ctx.shadowOffsetY = 3;
+    drawPixelShip(ctx, W / 2, H / 2, unit, { scale: sc, flicker: 0.85 });
+    ctx.restore();
   }
 
   /* =========================================================
@@ -2582,7 +4257,12 @@
     lastTs: 0,
     elapsed: 0,
     shake: 0,
+    screenFlash: 0,
+    flashColor: '#00e5ff',
     stars: [],
+    bokeh: [],
+    debris: [],
+    shockwaves: [],
     allies: [],
     enemies: [],
     projectiles: [],
@@ -2606,12 +4286,30 @@
     bCanvas.width = Battle.width;
     bCanvas.height = Battle.height;
     bCtx.imageSmoothingEnabled = false;
-    Battle.stars = Array.from({ length: 75 }, () => ({
+    Battle.stars = Array.from({ length: 110 }, () => ({
       x: Math.random() * Battle.width,
       y: Math.random() * Battle.height,
-      s: Math.random() > 0.7 ? 2 : 1,
-      c: Math.random() > 0.8 ? '#00e5ff' : (Math.random() > 0.5 ? '#c7dbff' : '#536d99'),
-      v: 8 + Math.random() * 20
+      s: Math.random() > 0.82 ? 2 : 1,
+      c: Math.random() > 0.8 ? '#6ef2ff' : (Math.random() > 0.5 ? '#dbeafe' : '#637ea8'),
+      v: 6 + Math.random() * 28,
+      tw: Math.random() * Math.PI * 2
+    }));
+    // HD-2D 景深光暈微塵 (Bokeh)
+    Battle.bokeh = Array.from({ length: 22 }, () => ({
+      x: Math.random() * Battle.width,
+      y: Math.random() * Battle.height,
+      r: 8 + Math.random() * 20,
+      v: 4 + Math.random() * 11,
+      c: Math.random() > 0.55 ? 'rgba(0, 229, 255, 0.055)' : (Math.random() > 0.5 ? 'rgba(180, 108, 255, 0.06)' : 'rgba(255, 190, 59, 0.04)')
+    }));
+    // HD-2D 遠景小行星與殘骸視差剪影
+    Battle.debris = Array.from({ length: 9 }, () => ({
+      x: Math.random() * Battle.width,
+      y: Math.random() * Battle.height,
+      w: 14 + Math.random() * 22,
+      h: 8 + Math.random() * 12,
+      v: 2.5 + Math.random() * 5,
+      shade: Math.random() > 0.5 ? '#16203a' : '#211938'
     }));
   }
 
@@ -2657,6 +4355,8 @@
     Battle.beams = [];
     Battle.particles = [];
     Battle.floats = [];
+    Battle.shockwaves = [];
+    Battle.screenFlash = 0;
     Battle.elapsed = 0;
     Battle.cdSalvo = 0;
     Battle.cdShield = 0;
@@ -2667,26 +4367,31 @@
     const escs = sourceUnits.filter(u => u.cls === 'escort');
     const bots = sourceUnits.filter(u => u.cls === 'bot');
 
+    const spawnAlly = (u, x, y) => {
+      const ratio = Battle.useMaxPreset ? 1.0 : (u.hpRatio === undefined ? 1.0 : u.hpRatio);
+      if (ratio <= 0.005) return; // 0 血停擺單位暫時無法出擊
+      const st = computeUnitStats(u.cls, u.loadOut);
+      const f = makeFighter(u, st, 'ally', x, y);
+      f.hp = Math.max(1, Math.round(f.maxHp * ratio));
+      Battle.allies.push(f);
+    };
     caps.forEach((u, i) => {
-      const st = computeUnitStats('capital', u.loadOut);
       const y = H * (caps.length === 1 ? 0.5 : (i === 0 ? 0.34 : 0.66));
-      Battle.allies.push(makeFighter(u, st, 'ally', W * 0.14, y));
+      spawnAlly(u, W * 0.14, y);
     });
     escs.forEach((u, i) => {
-      const st = computeUnitStats('escort', u.loadOut);
       const col = i % 2;
       const row = Math.floor(i / 2);
       const rows = Math.ceil(escs.length / 2) || 1;
       const y = H * (0.14 + (row + 0.5) / rows * 0.72);
-      Battle.allies.push(makeFighter(u, st, 'ally', W * (0.24 + col * 0.07), y));
+      spawnAlly(u, W * (0.24 + col * 0.07), y);
     });
     bots.forEach((u, i) => {
-      const st = computeUnitStats('bot', u.loadOut);
       const col = i % 3;
       const row = Math.floor(i / 3);
       const rows = Math.ceil(bots.length / 3) || 1;
       const y = H * (0.08 + (row + 0.5) / rows * 0.84);
-      Battle.allies.push(makeFighter(u, st, 'ally', W * (0.35 + col * 0.045), y));
+      spawnAlly(u, W * (0.35 + col * 0.045), y);
     });
 
     // 右側敵方未知生物艦隊
@@ -2753,6 +4458,7 @@
       subType: st.subType || null,
       regen: st.regen || 0,
       hullColor: st.hullColor,
+      hullStyle: st.hullStyle || '',
       armorColor: st.armorColor,
       weaponColor: st.weaponColor || '#00e5ff',
       size: st.size || 1,
@@ -2788,13 +4494,27 @@
     Battle.rafId = requestAnimationFrame(battleLoop);
   }
 
+  function persistFleetDamage() {
+    if (Battle.useMaxPreset) return; // 滿編模擬測試不影響真實艦隊血量
+    const allUnits = [...State.fleet.capital, ...State.fleet.escort, ...State.fleet.bot];
+    for (const f of Battle.allies) {
+      const u = allUnits.find(x => x.id === f.id);
+      if (u) {
+        u.hpRatio = Math.max(0, Math.min(1, f.alive ? f.hp / (f.maxHp || 1) : 0));
+      }
+    }
+  }
+
   function closeBattle() {
+    persistFleetDamage();
     Battle.active = false;
     if (Battle.rafId) cancelAnimationFrame(Battle.rafId);
     bOverlay.classList.remove('active');
     document.getElementById('battle-result-modal').classList.remove('active');
     if (State.activeTab === 'battle') {
       switchTab('explore');
+    } else if (State.activeTab === 'hangar') {
+      renderHangar();
     }
   }
 
@@ -2857,7 +4577,14 @@
       target.alive = false;
       SFX.boom();
       spawnExplosion(target.x, target.y, target.hullColor, target.cls === 'capital' ? 28 : (target.cls === 'escort' ? 14 : 7));
-      if (target.cls === 'capital') Battle.shake = 7;
+      Battle.shockwaves.push({
+        x: target.x, y: target.y,
+        r: target.cls === 'capital' ? 6 : 3,
+        maxR: target.cls === 'capital' ? 62 : (target.cls === 'escort' ? 32 : 16),
+        color: target.team === 'enemy' ? '#ff5c9c' : '#00e5ff',
+        life: 0.42, maxLife: 0.42
+      });
+      if (target.cls === 'capital') { Battle.shake = 7; Battle.screenFlash = 0.28; Battle.flashColor = target.team === 'enemy' ? '#ffbe3b' : '#ff3b5c'; }
       else if (target.cls === 'escort') Battle.shake = 2.5;
     }
   }
@@ -2865,6 +4592,21 @@
   function stepBattle(dt) {
     Battle.elapsed += dt;
     if (Battle.shake > 0) Battle.shake = Math.max(0, Battle.shake - dt * 18);
+    if (Battle.screenFlash > 0) Battle.screenFlash = Math.max(0, Battle.screenFlash - dt * 1.4);
+    for (const bk of Battle.bokeh) {
+      bk.x -= bk.v * dt;
+      if (bk.x < -bk.r) { bk.x = Battle.width + bk.r; bk.y = Math.random() * Battle.height; }
+    }
+    for (const db of Battle.debris) {
+      db.x -= db.v * dt;
+      if (db.x < -db.w) { db.x = Battle.width + db.w; db.y = Math.random() * Battle.height; }
+    }
+    for (let i = Battle.shockwaves.length - 1; i >= 0; i--) {
+      const sw = Battle.shockwaves[i];
+      sw.life -= dt;
+      sw.r = sw.maxR * (1 - Math.max(0, sw.life / sw.maxLife));
+      if (sw.life <= 0) Battle.shockwaves.splice(i, 1);
+    }
     if (Battle.cdSalvo > 0) Battle.cdSalvo = Math.max(0, Battle.cdSalvo - dt);
     if (Battle.cdShield > 0) Battle.cdShield = Math.max(0, Battle.cdShield - dt);
 
@@ -3035,40 +4777,113 @@
       ctx.translate((Math.random() - 0.5) * Battle.shake * 2, (Math.random() - 0.5) * Battle.shake * 2);
     }
 
-    // 深空背景
-    ctx.fillStyle = '#030714';
+    // 1. HD-2D 深空大氣漸層背景（冷藍 ↔ 暮紫星雲）
+    const bgGrad = ctx.createLinearGradient(0, 0, W, H);
+    bgGrad.addColorStop(0, '#040a1d');
+    bgGrad.addColorStop(0.45, '#070c22');
+    bgGrad.addColorStop(1, '#190a2b');
+    ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, W, H);
-    // 遠景像素星雲帶
-    ctx.fillStyle = 'rgba(72, 34, 112, 0.16)';
-    ctx.fillRect(W * 0.55, 0, W * 0.45, H);
-    ctx.fillStyle = 'rgba(0, 120, 180, 0.12)';
-    ctx.fillRect(0, H * 0.25, W * 0.42, H * 0.5);
 
-    // 像素星點
+    // 雙側星雲柔光體積霧
+    const leftNeb = ctx.createRadialGradient(W * 0.16, H * 0.45, 10, W * 0.16, H * 0.45, W * 0.55);
+    leftNeb.addColorStop(0, 'rgba(0, 195, 255, 0.16)');
+    leftNeb.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = leftNeb; ctx.fillRect(0, 0, W, H);
+
+    const rightNeb = ctx.createRadialGradient(W * 0.86, H * 0.52, 10, W * 0.86, H * 0.52, W * 0.55);
+    rightNeb.addColorStop(0, 'rgba(180, 60, 255, 0.2)');
+    rightNeb.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = rightNeb; ctx.fillRect(0, 0, W, H);
+
+    // 2. 遠景視差小行星 / 殘骸剪影（帶微弱邊緣背光）
+    for (const db of Battle.debris) {
+      ctx.fillStyle = db.shade;
+      ctx.fillRect(Math.round(db.x), Math.round(db.y), Math.round(db.w), Math.round(db.h));
+      ctx.fillStyle = 'rgba(0, 229, 255, 0.12)';
+      ctx.fillRect(Math.round(db.x), Math.round(db.y), Math.round(db.w), 1);
+    }
+
+    // 3. 多層閃爍星點
     for (const st of Battle.stars) {
+      const a = 0.5 + 0.5 * Math.sin(Battle.elapsed * 3 + st.tw);
+      ctx.globalAlpha = a;
       ctx.fillStyle = st.c;
       ctx.fillRect(Math.round(st.x), Math.round(st.y), st.s, st.s);
+    }
+    ctx.globalAlpha = 1;
+
+    // 4. HD-2D 景深柔焦光斑 (Bokeh Motes)
+    for (const bk of Battle.bokeh) {
+      const g = ctx.createRadialGradient(bk.x, bk.y, 1, bk.x, bk.y, bk.r);
+      g.addColorStop(0, bk.c);
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(bk.x, bk.y, bk.r, 0, Math.PI * 2); ctx.fill();
     }
 
     const flicker = (Math.sin(Battle.elapsed * 22) + 1) * 0.5;
 
-    // 雷射光束
+    // 5. 體積光暈層 (Additive Bloom: 引擎尾光 + 異星生物能量場)
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (const u of Battle.allies) {
+      if (!u.alive) continue;
+      const gr = u.cls === 'capital' ? 28 : (u.cls === 'escort' ? 14 : 7);
+      const ex = u.x - (u.cls === 'capital' ? 14 : (u.cls === 'escort' ? 8 : 3));
+      const g = ctx.createRadialGradient(ex, u.y, 1, ex, u.y, gr);
+      g.addColorStop(0, u.shield > 0 ? 'rgba(0, 229, 255, 0.36)' : 'rgba(0, 229, 255, 0.22)');
+      g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(ex, u.y, gr, 0, Math.PI * 2); ctx.fill();
+    }
+    for (const u of Battle.enemies) {
+      if (!u.alive) continue;
+      const gr = u.cls === 'capital' ? 30 : (u.cls === 'escort' ? 14 : 7);
+      const g = ctx.createRadialGradient(u.x, u.y, 1, u.x, u.y, gr);
+      g.addColorStop(0, 'rgba(255, 59, 130, 0.24)');
+      g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(u.x, u.y, gr, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // 雷射光束 Bloom 外暈 + 白芯
     for (const b of Battle.beams) {
       ctx.strokeStyle = b.color;
-      ctx.lineWidth = b.width;
+      ctx.globalAlpha = 0.35;
+      ctx.lineWidth = b.width * 3.2;
       ctx.beginPath();
       ctx.moveTo(Math.round(b.x1), Math.round(b.y1));
       ctx.lineTo(Math.round(b.x2), Math.round(b.y2));
       ctx.stroke();
-      ctx.strokeStyle = 'rgba(255,255,255,0.65)';
-      ctx.lineWidth = Math.max(1, b.width * 0.4);
+
+      ctx.globalAlpha = 0.95;
+      ctx.lineWidth = b.width;
+      ctx.stroke();
+
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = Math.max(0.8, b.width * 0.4);
       ctx.stroke();
     }
+    ctx.globalAlpha = 1;
 
-    // 飛彈尾跡 & 實彈
+    // 爆炸衝擊波光環
+    for (const sw of Battle.shockwaves) {
+      const a = Math.max(0, sw.life / sw.maxLife);
+      ctx.strokeStyle = sw.color;
+      ctx.globalAlpha = a * 0.75;
+      ctx.lineWidth = 2 + a * 2;
+      ctx.beginPath();
+      ctx.arc(Math.round(sw.x), Math.round(sw.y), Math.round(sw.r), 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    ctx.restore();
+
+    // 6. 飛彈尾跡 & 實彈
     for (const p of Battle.projectiles) {
       if (p.homing && p.trail.length > 1) {
-        ctx.strokeStyle = 'rgba(255, 190, 59, 0.55)';
+        ctx.strokeStyle = 'rgba(255, 190, 59, 0.65)';
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.moveTo(p.trail[0].x, p.trail[0].y);
@@ -3077,29 +4892,30 @@
       }
       ctx.fillStyle = p.color;
       ctx.fillRect(Math.round(p.x - 2), Math.round(p.y - 2), p.homing ? 4 : 5, p.homing ? 4 : 2);
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(Math.round(p.x - 1), Math.round(p.y - 1), 2, 1);
     }
 
-    // 我方單位
+    // 7. 銳利像素主體 (我方艦隊 & 敵方異星)
+    ctx.imageSmoothingEnabled = false;
     for (const u of Battle.allies) {
       if (!u.alive) continue;
-      drawPixelShip(ctx, u.x, u.y, u, { scale: 1, flicker, shield: u.shield });
+      drawPixelShip(ctx, u.x, u.y, u, { scale: u.cls === 'capital' ? 1.8 : (u.cls === 'escort' ? 1.15 : 1.1), flicker, shield: u.shield });
       if (u.hp < u.maxHp || u.cls === 'capital') {
-        const bw = u.cls === 'capital' ? 30 : (u.cls === 'escort' ? 16 : 8);
-        const by = u.y - (u.cls === 'capital' ? 15 : (u.cls === 'escort' ? 10 : 6));
-        ctx.fillStyle = '#0a1426';
+        const bw = u.cls === 'capital' ? 32 : (u.cls === 'escort' ? 16 : 8);
+        const by = u.y - (u.cls === 'capital' ? 16 : (u.cls === 'escort' ? 11 : 6));
+        ctx.fillStyle = '#081122';
         ctx.fillRect(Math.round(u.x - bw / 2), Math.round(by), bw, 3);
         ctx.fillStyle = u.shield > 0 ? '#00e5ff' : '#38f28d';
         ctx.fillRect(Math.round(u.x - bw / 2), Math.round(by), Math.round(bw * (u.hp / u.maxHp)), 3);
       }
     }
-
-    // 敵方單位
     for (const u of Battle.enemies) {
       if (!u.alive) continue;
       drawPixelAlien(ctx, u.x, u.y, u, { flicker });
       if (u.hp < u.maxHp || u.cls === 'capital') {
-        const bw = u.cls === 'capital' ? 30 : (u.cls === 'escort' ? 16 : 8);
-        const by = u.y - (u.cls === 'capital' ? 15 : (u.cls === 'escort' ? 10 : 6));
+        const bw = u.cls === 'capital' ? 32 : (u.cls === 'escort' ? 16 : 8);
+        const by = u.y - (u.cls === 'capital' ? 16 : (u.cls === 'escort' ? 11 : 6));
         ctx.fillStyle = '#1b0b1f';
         ctx.fillRect(Math.round(u.x - bw / 2), Math.round(by), bw, 3);
         ctx.fillStyle = '#ff3b5c';
@@ -3107,20 +4923,50 @@
       }
     }
 
-    // 爆炸像素粒子
+    // 8. 發光爆炸像素火花
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
     for (const pt of Battle.particles) {
       ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
       ctx.fillStyle = pt.color;
       ctx.fillRect(Math.round(pt.x), Math.round(pt.y), pt.size, pt.size);
     }
-    ctx.globalAlpha = 1;
+    ctx.restore();
 
-    // 傷害跳字
+    // 9. 傷害跳字（加黑描邊更清晰）
     ctx.font = 'bold 10px monospace';
     ctx.textAlign = 'center';
     for (const fl of Battle.floats) {
+      ctx.fillStyle = '#02040a';
+      ctx.fillText(fl.txt, Math.round(fl.x) + 1, Math.round(fl.y) + 1);
       ctx.fillStyle = fl.color;
       ctx.fillText(fl.txt, Math.round(fl.x), Math.round(fl.y));
+    }
+
+    // 10. HD-2D Tilt-Shift 景深暗角與上下柔焦霧帶
+    const topBand = ctx.createLinearGradient(0, 0, 0, H * 0.14);
+    topBand.addColorStop(0, 'rgba(3, 6, 18, 0.72)');
+    topBand.addColorStop(1, 'rgba(3, 6, 18, 0)');
+    ctx.fillStyle = topBand; ctx.fillRect(0, 0, W, H * 0.14);
+
+    const botBand = ctx.createLinearGradient(0, H * 0.86, 0, H);
+    botBand.addColorStop(0, 'rgba(3, 6, 18, 0)');
+    botBand.addColorStop(1, 'rgba(3, 6, 18, 0.75)');
+    ctx.fillStyle = botBand; ctx.fillRect(0, H * 0.86, W, H * 0.14);
+
+    const vig = ctx.createRadialGradient(W * 0.5, H * 0.5, Math.min(W, H) * 0.34, W * 0.5, H * 0.5, Math.max(W, H) * 0.72);
+    vig.addColorStop(0, 'rgba(0,0,0,0)');
+    vig.addColorStop(1, 'rgba(2, 5, 14, 0.62)');
+    ctx.fillStyle = vig; ctx.fillRect(0, 0, W, H);
+
+    // 技能/主艦爆炸全畫面微閃
+    if (Battle.screenFlash > 0) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = Battle.screenFlash * 0.45;
+      ctx.fillStyle = Battle.flashColor;
+      ctx.fillRect(0, 0, W, H);
+      ctx.restore();
     }
 
     ctx.restore();
@@ -3168,6 +5014,8 @@
     Battle.cdSalvo = 8;
     SFX.salvo();
     Battle.shake = 6;
+    Battle.screenFlash = 0.32;
+    Battle.flashColor = '#ff5c7a';
     document.getElementById('battle-log').textContent = '指令：主砲齊射！全主力貫穿光束發射！';
 
     const shooters = Battle.allies.filter(u => u.alive && u.cls !== 'bot');
@@ -3193,6 +5041,8 @@
     if (Battle.cdShield > 0 || Battle.finished) return;
     Battle.cdShield = 10;
     SFX.shield();
+    Battle.screenFlash = 0.28;
+    Battle.flashColor = '#00e5ff';
     document.getElementById('battle-log').textContent = '指令：護盾超載！全艦隊裝甲回復與護盾展開！';
 
     for (const u of Battle.allies) {
@@ -3204,6 +5054,7 @@
   });
 
   function showBattleResult(victory) {
+    persistFleetDamage();
     const modal = document.getElementById('battle-result-modal');
     const title = document.getElementById('res-title');
     const sub = document.getElementById('res-subtitle');
@@ -3218,6 +5069,15 @@
       const energyGain = 40 + Battle.level * 30;
       State.metal += metalGain;
       State.energy += energyGain;
+      const expGain = Battle.useMaxPreset ? 0 : (30 + Battle.level * 15);
+      let rescuedCrew = null;
+      if (!Battle.useMaxPreset) {
+        State.missionStats.wins += 1;
+        addTechExp(expGain);
+        if (Math.random() < 0.03) {
+          rescuedCrew = addCrewCandidate('戰場營救');
+        }
+      }
 
       const drops = [];
       const dropCnt = Battle.useMaxPreset ? 2 : 1;
@@ -3237,13 +5097,15 @@
       list.innerHTML = `
         <div style="color:#9ad1ff">⬡ 金屬物資 +${metalGain}</div>
         <div style="color:var(--amber)">⚡ 能量補給 +${energyGain}</div>
+        ${expGain > 0 ? `<div style="color:#00e5ff">🔬 科技經驗 +${expGain} EXP</div>` : ''}
+        ${rescuedCrew ? `<div style="color:${CREW_RANK_META[rescuedCrew.rank].color}">👨‍🚀 營救人員：[${CREW_RANK_META[rescuedCrew.rank].label}] ${rescuedCrew.name}（已入候補名單）</div>` : ''}
         ${drops.map(p => `<div style="color:${RARITY_META[p.rarity].color}">📦 掉落部件：[${RARITY_META[p.rarity].label}] ${p.name}</div>`).join('')}
       `;
     } else {
       title.textContent = '艦隊受創撤離';
       title.style.color = 'var(--red)';
       sub.textContent = '建議前往「艦隊編組」強化部件或增加編制';
-      list.innerHTML = `<div style="color:var(--text-dim)">已啟動緊急躍遷脫離戰場，保留現有艦隊編制。</div>`;
+      list.innerHTML = `<div style="color:var(--text-dim)">已啟動緊急躍遷脫離戰場。受損單位需前往「補給站」維修，或等待隨時間自動修復（0→100% 約 30 分鐘）。</div>`;
     }
   }
 
@@ -3302,6 +5164,74 @@
     if (Battle.active) resizeBattleCanvas();
   });
 
+  // 能量隨時間自然回復（每 10 秒回復 1 ⚡，上限 300）
+  setInterval(() => {
+    if (State.energy < 300) {
+      State.energy += 1;
+      updateTopHUD();
+    }
+  }, 10000);
+
+  // 船塢開發倒數計時器（每秒推進）
+  setInterval(() => {
+    let finishedAny = false;
+    let buildingAny = false;
+    for (let i = State.buildQueue.length - 1; i >= 0; i--) {
+      const job = State.buildQueue[i];
+      if (job.stage === 'building') {
+        buildingAny = true;
+        job.timeLeft -= 1;
+        if (job.timeLeft <= 0) {
+          State.buildQueue.splice(i, 1);
+          if (State.fleet[job.cls].length < getFleetLimit(job.cls)) {
+            const newU = createUnit(job.cls, job.name, job.loadOut);
+            State.fleet[job.cls].push(newU);
+            const assigned = autoAssignIdleCrew(newU);
+            SFX.build();
+            toast(`🎉 開發完工！${job.name} 已編入艦隊${assigned ? `（指派 ${assigned.name}）` : '（⚠ 無閒置人員）'}`, assigned ? 'success' : 'loot');
+          }
+          finishedAny = true;
+        }
+      }
+    }
+    if (finishedAny) {
+      updateTopHUD();
+      if (State.activeTab === 'hangar') renderHangar();
+    } else if (buildingAny && State.activeTab === 'hangar' && State.hangarTab === 'build') {
+      updateQueueDom();
+    }
+  }, 1000);
+
+  // 人員自動招募倒數（每 10 分鐘 1 位，候補滿 6 人暫停）
+  setInterval(() => {
+    if (State.crewPool.length >= CREW_POOL_MAX) return;
+    State.recruitSecLeft -= 1;
+    if (State.recruitSecLeft <= 0) {
+      State.recruitSecLeft = RECRUIT_INTERVAL_SEC;
+      addCrewCandidate('定期招募');
+    } else if (State.activeTab === 'hangar' && State.hangarTab === 'crew') {
+      const tEl = document.getElementById('crew-recruit-timer');
+      if (tEl) tEl.textContent = fmtSec(State.recruitSecLeft);
+    }
+  }, 1000);
+
+  // 艦隊單位隨時間自然修復（0 血至滿血需時 30 分鐘 = 1800 秒）
+  setInterval(() => {
+    const repairMult = 1 + getTechLv('build_time') * (1 / 3);
+    const step = (1 / 1800) * repairMult;
+    let changed = false;
+    [...State.fleet.capital, ...State.fleet.escort, ...State.fleet.bot].forEach(u => {
+      const r = u.hpRatio === undefined ? 1 : u.hpRatio;
+      if (r < 1) {
+        u.hpRatio = Math.min(1, r + step);
+        changed = true;
+      }
+    });
+    if (changed && State.activeTab === 'hangar' && State.hangarTab === 'refit' && !State.refitUnitId) {
+      renderHangar();
+    }
+  }, 1000);
+
   window.onload = () => {
     initGameData();
     initDraftForClass('escort');
@@ -3310,8 +5240,422 @@
     resizeMapCanvas();
     initMapWorld();
     startMapLoop();
-    toast('歡迎艦長！點擊殘骸採集，或前往「艦隊編組」組裝副艦與機械人', 'success');
+    window.State = State; window.updateTopHUD = updateTopHUD; window.renderHangar = renderHangar; window.toast = toast;
+    toast('歡迎艦長！點擊黃色「廢墟」搜刮、綠色「補給站」回復能量', 'success');
   };
+})();
+</script>
+
+  <!-- Supabase 雲端存檔彈窗 -->
+  <div id="cloud-modal" style="display:none;position:fixed;inset:0;z-index:999;background:rgba(3,8,20,0.82);align-items:center;justify-content:center;padding:16px">
+    <div style="width:100%;max-width:340px;background:#0a162c;border:2px solid #00e5ff;padding:14px;box-shadow:0 0 24px rgba(0,229,255,0.28);display:flex;flex-direction:column;gap:8px;color:#e6f2ff;font-size:11px">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <b style="color:#00e5ff;font-size:13px">☁ 雲端存檔（Supabase）</b>
+        <button id="cloud-close-btn" class="px-btn" style="padding:2px 7px;font-size:10px">✕</button>
+      </div>
+      <div id="cloud-status" style="font-size:10px;color:#9ad1ff;background:#060e1f;border:1px solid #1e355a;padding:6px 8px">未登入（目前僅暫存於本機畫面）</div>
+      <div id="cloud-login-box" style="display:flex;flex-direction:column;gap:6px">
+        <input id="cloud-email" type="email" placeholder="輸入 Email（收取登入魔法連結）" style="background:#060e1f;border:1px solid #355078;color:#fff;padding:7px 8px;font-size:11px;font-family:inherit">
+        <button id="cloud-send-otp" class="px-btn primary" style="padding:7px;font-size:11px">📧 寄送免密碼登入連結</button>
+      </div>
+      <div id="cloud-authed-box" style="display:none;flex-direction:column;gap:6px">
+        <div style="display:flex;gap:6px">
+          <button id="cloud-save-now" class="px-btn primary" style="flex:1;padding:7px;font-size:11px">⬆ 立即上傳</button>
+          <button id="cloud-load-now" class="px-btn" style="flex:1;padding:7px;font-size:11px">⬇ 下載雲端</button>
+        </div>
+        <button id="cloud-logout-btn" class="px-btn" style="padding:6px;font-size:10px;color:#ff8ca0">登出帳號</button>
+      </div>
+      <div style="font-size:9px;color:#7c97be;line-height:1.35">登入後每次開新裝置都會自動計算離線期間嘅回血、回能量、建造完工同招募倒數。</div>
+    </div>
+  </div>
+
+<script>
+/**
+ * 《大宇宙探索：末日艦隊》Supabase 前端同步模組
+ *
+ * HTML 引入方式：
+ *   (loaded from jsDelivr CDN)
+ *   (embedded inline)
+ *
+ * 初始化：
+ *   FleetCloud.init('https://YOUR_PROJECT.supabase.co', 'YOUR_ANON_KEY');
+ */
+window.FleetCloud = (() => {
+  let sb = null;
+  let saveTimer = null;
+  let lastSavedAt = 0;
+
+  function init(supabaseUrl, supabaseAnonKey) {
+    if (!window.supabase) {
+      throw new Error('請先載入 @supabase/supabase-js@2 CDN');
+    }
+    sb = window.supabase.createClient(supabaseUrl, supabaseAnonKey);
+    return sb;
+  }
+
+  async function getUser() {
+    if (!sb) return null;
+    const { data } = await sb.auth.getUser();
+    return data?.user || null;
+  }
+
+  // 免密碼 Email 魔法連結登入（最啱手機）
+  async function signInWithEmail(email) {
+    if (!sb) throw new Error('Supabase 未初始化');
+    return sb.auth.signInWithOtp({
+      email,
+      options: { emailRedirectTo: window.location.href }
+    });
+  }
+
+  // Google 一鍵登入
+  async function signInWithGoogle() {
+    if (!sb) throw new Error('Supabase 未初始化');
+    return sb.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo: window.location.href }
+    });
+  }
+
+  async function signOut() {
+    if (!sb) return;
+    await sb.auth.signOut();
+  }
+
+  // 防抖自動存檔（建議每次建造、換裝、戰鬥結算、升科技後呼叫）
+  function scheduleSave(State, delayMs = 1500) {
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      saveGameState(State).catch(err => console.warn('[FleetCloud] save failed:', err));
+    }, delayMs);
+  }
+
+  async function saveGameState(State) {
+    const user = await getUser();
+    if (!user) return { saved: false, reason: 'not_signed_in' };
+    const pid = user.id;
+    const nowIso = new Date().toISOString();
+
+    // 1. 玩家資源、科技等級、招募到期時間
+    const recruitReadyAt = new Date(Date.now() + Math.max(0, State.recruitSecLeft || 0) * 1000).toISOString();
+    await sb.from('players').upsert({
+      id: pid,
+      metal: Math.round(State.metal || 0),
+      coins: Math.round(State.coins || 0),
+      energy: Math.round(State.energy || 0),
+      forge_steps: Math.round(State.forgeSteps || 0),
+      step_carry: State.stepCarry || 0,
+      tech_level: State.techLevel || 1,
+      tech_exp: State.techExp || 0,
+      tech_points: State.techPoints || 0,
+      mission_stats: State.missionStats || {},
+      recruit_ready_at: recruitReadyAt,
+      last_sync_at: nowIso,
+      updated_at: nowIso
+    });
+
+    // 2. 艦隊單位
+    const allUnits = [...State.fleet.capital, ...State.fleet.escort, ...State.fleet.bot];
+    await sb.from('fleet_units').delete().eq('player_id', pid);
+    if (allUnits.length > 0) {
+      await sb.from('fleet_units').insert(allUnits.map(u => ({
+        id: u.id,
+        player_id: pid,
+        cls: u.cls,
+        name: u.name,
+        hp_ratio: u.hpRatio === undefined ? 1 : u.hpRatio,
+        loadout: u.loadOut || {}
+      })));
+    }
+
+    // 3. 部件倉庫
+    const invRows = Object.entries(State.inventory || {})
+      .filter(([, qty]) => qty > 0)
+      .map(([part_id, qty]) => ({ player_id: pid, part_id, qty }));
+    await sb.from('inventory').delete().eq('player_id', pid);
+    if (invRows.length > 0) await sb.from('inventory').insert(invRows);
+
+    // 4. 在編人員與候補名單
+    await sb.from('crew').delete().eq('player_id', pid);
+    if ((State.crew || []).length > 0) {
+      await sb.from('crew').insert(State.crew.map(c => ({
+        id: c.id, player_id: pid, name: c.name, gender: c.gender || 'male',
+        rank: c.rank, role: c.role, hp: c.hp ?? 100,
+        atk: c.atk, def: c.def, spd: c.spd,
+        skill: c.skill, skill2: c.skill2 || null,
+        color: c.color, hair: c.hair, accent: c.accent,
+        assigned_unit_id: c.assignedUnitId || null
+      })));
+    }
+
+    await sb.from('crew_pool').delete().eq('player_id', pid);
+    if ((State.crewPool || []).length > 0) {
+      await sb.from('crew_pool').insert(State.crewPool.map(c => ({
+        id: c.id, player_id: pid, name: c.name, gender: c.gender || 'male',
+        rank: c.rank, role: c.role,
+        atk: c.atk, def: c.def, spd: c.spd,
+        skill: c.skill, skill2: c.skill2 || null,
+        color: c.color, hair: c.hair, accent: c.accent
+      })));
+    }
+
+    // 5. 建造佇列（以 finish_at 時間戳保存，閂機都會繼續倒數）
+    await sb.from('build_queue').delete().eq('player_id', pid);
+    if ((State.buildQueue || []).length > 0) {
+      await sb.from('build_queue').insert(State.buildQueue.map(j => ({
+        id: String(j.id),
+        player_id: pid,
+        cls: j.cls,
+        name: j.name,
+        loadout: j.loadOut || {},
+        stage: j.stage,
+        done_steps: j.done || 0,
+        need_steps: j.need || 0,
+        finish_at: j.stage === 'building'
+          ? new Date(Date.now() + Math.max(0, j.timeLeft || 0) * 1000).toISOString()
+          : null
+      })));
+    }
+
+    // 6. 科技樹進度
+    const techRows = Object.entries(State.tech || {}).map(([node_id, lv]) => ({
+      player_id: pid, node_id, lv: lv || 0
+    }));
+    if (techRows.length > 0) await sb.from('tech_progress').upsert(techRows);
+
+    // 7. 探索迷霧與補給站冷卻
+    const stationCooldowns = {};
+    (State.mapObjects || []).forEach(o => {
+      if (o.type === 'station' && o.lastUsedAt) stationCooldowns[o.id] = o.lastUsedAt;
+    });
+    await sb.from('world_progress').upsert({
+      player_id: pid,
+      player_lat: State.playerPos?.lat ?? 22.3027,
+      player_lng: State.playerPos?.lng ?? 114.1772,
+      explored_hexes: Array.from(State.exploredHexes || []),
+      station_cooldowns: stationCooldowns,
+      updated_at: nowIso
+    });
+
+    lastSavedAt = Date.now();
+    return { saved: true, at: lastSavedAt };
+  }
+
+  // 讀取存檔 + 自動計算「離線期間」嘅回血、回能量、建造倒數與自動招募
+  async function loadGameState(State, helpers = {}) {
+    const user = await getUser();
+    if (!user) return { loaded: false, reason: 'not_signed_in' };
+    const pid = user.id;
+
+    const [pRes, fRes, iRes, cRes, cpRes, qRes, tRes, wRes] = await Promise.all([
+      sb.from('players').select('*').eq('id', pid).maybeSingle(),
+      sb.from('fleet_units').select('*').eq('player_id', pid),
+      sb.from('inventory').select('*').eq('player_id', pid),
+      sb.from('crew').select('*').eq('player_id', pid),
+      sb.from('crew_pool').select('*').eq('player_id', pid),
+      sb.from('build_queue').select('*').eq('player_id', pid),
+      sb.from('tech_progress').select('*').eq('player_id', pid),
+      sb.from('world_progress').select('*').eq('player_id', pid).maybeSingle()
+    ]);
+
+    if (!pRes.data) return { loaded: false, reason: 'empty_profile' };
+    const p = pRes.data;
+    const nowMs = Date.now();
+    const lastMs = p.last_sync_at ? new Date(p.last_sync_at).getTime() : nowMs;
+    const offlineSec = Math.max(0, Math.floor((nowMs - lastMs) / 1000));
+
+    // 離線能量自然回復（每 10 秒 +1 ⚡，上限 300）
+    const offlineEnergy = Math.floor(offlineSec / 10);
+    State.metal = p.metal;
+    State.coins = p.coins;
+    State.energy = p.energy < 300 ? Math.min(300, p.energy + offlineEnergy) : p.energy;
+    State.forgeSteps = p.forge_steps;
+    State.stepCarry = Number(p.step_carry || 0);
+    State.techLevel = p.tech_level;
+    State.techExp = p.tech_exp;
+    State.techPoints = p.tech_points;
+    State.missionStats = p.mission_stats || State.missionStats;
+
+    // 科技樹
+    if (tRes.data?.length) {
+      tRes.data.forEach(r => { State.tech[r.node_id] = r.lv; });
+    }
+
+    // 艦隊 + 離線自然維修（0→100% 30分鐘，隨 build_time 科技加速）
+    if (fRes.data?.length) {
+      const repairMult = 1 + ((State.tech?.build_time || 0) * (1 / 3));
+      const offlineHeal = (offlineSec / 1800) * repairMult;
+      State.fleet.capital = [];
+      State.fleet.escort = [];
+      State.fleet.bot = [];
+      fRes.data.forEach(u => {
+        const healedRatio = Math.min(1, Number(u.hp_ratio ?? 1) + offlineHeal);
+        State.fleet[u.cls].push({
+          id: u.id, cls: u.cls, name: u.name,
+          hpRatio: healedRatio,
+          loadOut: u.loadout || {}
+        });
+      });
+    }
+
+    // 倉庫
+    State.inventory = {};
+    (iRes.data || []).forEach(r => { State.inventory[r.part_id] = r.qty; });
+
+    // 人員與候補名單
+    if (cRes.data?.length) {
+      State.crew = cRes.data.map(c => ({
+        id: c.id, name: c.name, gender: c.gender,
+        rank: c.rank, role: c.role, hp: c.hp,
+        atk: c.atk, def: c.def, spd: c.spd,
+        skill: c.skill, skill2: c.skill2,
+        color: c.color, hair: c.hair, accent: c.accent,
+        assignedUnitId: c.assigned_unit_id
+      }));
+    }
+    State.crewPool = (cpRes.data || []).map(c => ({
+      id: c.id, name: c.name, gender: c.gender,
+      rank: c.rank, role: c.role, hp: 100,
+      atk: c.atk, def: c.def, spd: c.spd,
+      skill: c.skill, skill2: c.skill2,
+      color: c.color, hair: c.hair, accent: c.accent,
+      assignedUnitId: null
+    }));
+
+    // 候補名單離線自動招募倒數結算
+    const recruitTargetMs = p.recruit_ready_at ? new Date(p.recruit_ready_at).getTime() : (nowMs + 600000);
+    if (State.crewPool.length < 6 && nowMs >= recruitTargetMs) {
+      const gained = Math.min(6 - State.crewPool.length, 1 + Math.floor((nowMs - recruitTargetMs) / 600000));
+      if (helpers.addCrewCandidate) {
+        for (let i = 0; i < gained; i++) helpers.addCrewCandidate('離線招募');
+      }
+      State.recruitSecLeft = 600;
+    } else {
+      State.recruitSecLeft = Math.max(0, Math.ceil((recruitTargetMs - nowMs) / 1000));
+    }
+
+    // 建造佇列離線倒數結算
+    State.buildQueue = [];
+    (qRes.data || []).forEach(j => {
+      if (j.stage === 'building' && j.finish_at) {
+        const leftSec = Math.ceil((new Date(j.finish_at).getTime() - nowMs) / 1000);
+        if (leftSec <= 0 && helpers.onJobFinished) {
+          helpers.onJobFinished(j);
+        } else {
+          State.buildQueue.push({
+            id: j.id, cls: j.cls, name: j.name, loadOut: j.loadout || {},
+            stage: 'building', done: j.done_steps, need: j.need_steps, timeLeft: Math.max(0, leftSec)
+          });
+        }
+      } else {
+        State.buildQueue.push({
+          id: j.id, cls: j.cls, name: j.name, loadOut: j.loadout || {},
+          stage: 'fueling', done: j.done_steps, need: j.need_steps, timeLeft: 0
+        });
+      }
+    });
+
+    // 地圖探索進度
+    if (wRes.data) {
+      State.playerPos = { lat: wRes.data.player_lat, lng: wRes.data.player_lng };
+      State.exploredHexes = new Set(wRes.data.explored_hexes || []);
+    }
+
+    return { loaded: true, offlineSec };
+  }
+
+  return { init, getUser, signInWithEmail, signInWithGoogle, signOut, scheduleSave, saveGameState, loadGameState };
+})();
+
+(function initCloudUI() {
+  const SB_URL = 'https://wwybhkxgfnrxvqsozifs.supabase.co';
+  const SB_KEY = 'sb_publishable_kSHCGy8zA2LER35DrIL8EQ_6zrcKZIi';
+  try {
+    if (window.supabase && window.FleetCloud) {
+      FleetCloud.init(SB_URL, SB_KEY);
+    }
+  } catch (e) {
+    console.warn('[FleetCloud] init skipped:', e);
+  }
+
+  const modal = document.getElementById('cloud-modal');
+  const statusEl = document.getElementById('cloud-status');
+  const loginBox = document.getElementById('cloud-login-box');
+  const authedBox = document.getElementById('cloud-authed-box');
+
+  async function refreshCloudUI(autoLoad = false) {
+    if (!window.FleetCloud) return;
+    const user = await FleetCloud.getUser().catch(() => null);
+    if (user) {
+      statusEl.innerHTML = '已登入：<b style="color:#38f28d">' + (user.email || '玩家') + '</b>';
+      loginBox.style.display = 'none';
+      authedBox.style.display = 'flex';
+      if (autoLoad && window.State) {
+        const res = await FleetCloud.loadGameState(window.State).catch(() => ({ loaded: false }));
+        if (res.loaded && window.updateTopHUD) {
+          window.updateTopHUD();
+          if (window.renderHangar && window.State.activeTab === 'hangar') window.renderHangar();
+          if (window.toast) window.toast('☁ 已同步雲端存檔（離線 ' + Math.floor((res.offlineSec || 0) / 60) + ' 分鐘）', 'success');
+        }
+      }
+    } else {
+      statusEl.textContent = '未登入（登入後自動同步雲端存檔）';
+      loginBox.style.display = 'flex';
+      authedBox.style.display = 'none';
+    }
+  }
+
+  document.getElementById('cloud-btn')?.addEventListener('click', () => {
+    modal.style.display = 'flex';
+    refreshCloudUI(false);
+  });
+  document.getElementById('cloud-close-btn')?.addEventListener('click', () => {
+    modal.style.display = 'none';
+  });
+  document.getElementById('cloud-send-otp')?.addEventListener('click', async () => {
+    const email = (document.getElementById('cloud-email')?.value || '').trim();
+    if (!email) { statusEl.textContent = '請先輸入有效嘅 Email 地址'; return; }
+    statusEl.textContent = '寄送中…';
+    const { error } = await FleetCloud.signInWithEmail(email);
+    statusEl.textContent = error ? ('寄送失敗：' + error.message) : '✓ 已寄出登入連結！請去 Email 信箱撳連結返嚟。';
+  });
+  document.getElementById('cloud-save-now')?.addEventListener('click', async () => {
+    statusEl.textContent = '上傳中…';
+    try {
+      await FleetCloud.saveGameState(window.State);
+      statusEl.textContent = '✓ 已成功上傳存檔至 Supabase！';
+    } catch (e) {
+      statusEl.textContent = '上傳失敗：' + e.message;
+    }
+  });
+  document.getElementById('cloud-load-now')?.addEventListener('click', async () => {
+    statusEl.textContent = '下載中…';
+    try {
+      const res = await FleetCloud.loadGameState(window.State);
+      if (res.loaded) {
+        window.updateTopHUD && window.updateTopHUD();
+        window.renderHangar && window.renderHangar();
+        statusEl.textContent = '✓ 已載入雲端存檔（離線 ' + Math.floor((res.offlineSec || 0) / 60) + ' 分鐘）';
+      } else {
+        statusEl.textContent = '雲端暫時未有存檔，請先按「立即上傳」。';
+      }
+    } catch (e) {
+      statusEl.textContent = '下載失敗：' + e.message;
+    }
+  });
+  document.getElementById('cloud-logout-btn')?.addEventListener('click', async () => {
+    await FleetCloud.signOut();
+    refreshCloudUI(false);
+  });
+
+  // 每 30 秒自動背景存檔（僅已登入時執行）
+  setInterval(() => {
+    if (window.FleetCloud && window.State) {
+      FleetCloud.scheduleSave(window.State, 100);
+    }
+  }, 30000);
+
+  window.addEventListener('load', () => setTimeout(() => refreshCloudUI(true), 600));
 })();
 </script>
 </body>
