@@ -28,7 +28,7 @@ export function allocJobId(): string {
 export const State: GameState = {
   metal: 420,
   coins: 150, // 贈送 150 初始金幣方便立刻體驗科技研發
-  tech: { build_cost: 0, forge_cap: 0, fleet_cap: 0, radar_amp: 0, build_time: 0, combat_core: 0, ruin_sensor: 0, step_overflow: 0 },
+  tech: { build_cost: 0, forge_cap: 0, fleet_cap: 0, radar_amp: 0, outpost_base: 0, build_time: 0, combat_core: 0, ruin_sensor: 0, step_overflow: 0 },
   techLevel: 1,
   techExp: 0,
   techPoints: 2, // 初始贈送 2 點科技點（每升 1 級 +2 點）
@@ -155,13 +155,12 @@ export function addTechExp(amount: number): void {
   }
 }
 
-export const OUTPOST_UNLOCK_TECH_LV = 5;
+export const OUTPOST_TECH_ID = 'outpost_base';
 const OUTPOST_LOCAL_KEY = 'df_outposts_v1';
 
 export function getOutpostLimit(): number {
-  if (State.techLevel < OUTPOST_UNLOCK_TECH_LV) return 0;
-  // Lv5 起解鎖第 1 個駐點；預留日後隨科技等級提升增加上限
-  return 1;
+  // 經科技樹 T2「星域駐點建設」解鎖：每級可建立 +1 個駐點（Lv1~Lv3 → 1~3 個）
+  return getTechLv(OUTPOST_TECH_ID);
 }
 
 export function saveOutpostsLocal(): void {

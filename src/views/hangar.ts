@@ -627,7 +627,7 @@ function renderHangarTech(container: HTMLElement): void {
     const reqText = td.reqAny2
       ? '需任兩條 T3 滿級'
       : `需滿級：${(td.req || []).map(rid => TECH_BY_ID[rid] ? TECH_BY_ID[rid].name : rid).join('、')}`;
-    const bColorMap: Record<string, string> = { '工業': '#ffbe3b', '軍事': '#ff5c7a', '探索': '#38f28d', '終極': '#c77dff' };
+    const bColorMap: Record<string, string> = { '工業': '#ffbe3b', '軍事': '#ff5c7a', '探索': '#38f28d', '基地': '#00e5ff', '終極': '#c77dff' };
     const bColor = bColorMap[td.branch] || 'var(--text-dim)';
     const btnText = isMax ? 'MAX' : (!unlocked ? '未解鎖' : '點亮 (-1點)');
     return `
@@ -682,7 +682,7 @@ function renderHangarTech(container: HTMLElement): void {
 
       <div class="ok-box" style="flex-shrink:0;font-size:9.5px;margin-bottom:2px;display:flex;justify-content:space-between;align-items:center;gap:6px">
         <div>
-          動能 <b>+${getTechLv('forge_cap') * 1500}</b> · 步數 <b>-${getTechLv('build_cost') * 10}%</b> · 傷害 <b>+${getTechLv('combat_core') * 12}%</b> · HP <b>+${getTechLv('combat_core') * 15}%</b> · 掃描 <b>${Math.max(8, 20 - getTechLv('radar_amp') * 4)}⚡</b>${getTechLv('step_overflow') > 0 ? ' · <b style="color:#c77dff">超頻轉化ON</b>' : ''}
+          動能 <b>+${getTechLv('forge_cap') * 1500}</b> · 步數 <b>-${getTechLv('build_cost') * 10}%</b> · 傷害 <b>+${getTechLv('combat_core') * 12}%</b> · HP <b>+${getTechLv('combat_core') * 15}%</b> · 掃描 <b>${Math.max(8, 20 - getTechLv('radar_amp') * 4)}⚡</b> · 駐點 <b>${getTechLv('outpost_base')}</b>${getTechLv('step_overflow') > 0 ? ' · <b style="color:#c77dff">超頻轉化ON</b>' : ''}
         </div>
         <button class="px-btn" id="btn-reset-tech" style="flex-shrink:0;padding:2px 6px;font-size:9px">↺ 重置</button>
       </div>
@@ -737,10 +737,6 @@ function renderHangarTech(container: HTMLElement): void {
       State.techPoints += 2;
       SFX.build();
       toast(`🔬 [測試] 科技等級升至 Lv.${State.techLevel}（+2 科技點）`, 'success');
-      if (State.techLevel === 5) {
-        toast('🏰 已解鎖「玩家駐點」！可前往星圖建立 2×2 專屬基地', 'loot');
-      }
-      Hooks.updateMapHUD();
       renderHangar();
     });
   }
@@ -762,6 +758,7 @@ function renderHangarTech(container: HTMLElement): void {
       SFX.pickup();
       toast(`↺ 已重置科技配點，退還 ${refund} 科技點`, 'success');
       updateTopHUD();
+      Hooks.updateMapHUD();
       renderHangar();
       Hooks.scheduleAutoSave('tech_reset');
     });
@@ -776,10 +773,6 @@ function renderHangarTech(container: HTMLElement): void {
       State.techPoints += 2;
       SFX.build();
       toast(`🔬 晉升成功！科技等級升至 Lv.${State.techLevel}，獲得 +2 科技點`, 'success');
-      if (State.techLevel === 5) {
-        toast('🏰 已解鎖「玩家駐點」！可前往星圖建立 2×2 專屬基地', 'loot');
-      }
-      Hooks.updateMapHUD();
       renderHangar();
       Hooks.scheduleAutoSave('tech_promote');
     });
@@ -805,9 +798,14 @@ function renderHangarTech(container: HTMLElement): void {
       State.techPoints -= 1;
       State.tech[td.id] = lv + 1;
       SFX.build();
-      const maxedMsg = (lv + 1 >= td.max) ? '（已滿級，可解鎖下一階段！）' : '';
-      toast(`🔬 ${td.name} 升至 Lv.${lv + 1}${maxedMsg}`, 'success');
+      if (td.id === 'outpost_base') {
+        toast(`🏰 星域駐點建設 Lv.${lv + 1}！駐點上限增至 ${lv + 1} 個，可前往星圖建立 2×2 專屬基地`, 'loot');
+      } else {
+        const maxedMsg = (lv + 1 >= td.max) ? '（已滿級，可解鎖下一階段！）' : '';
+        toast(`🔬 ${td.name} 升至 Lv.${lv + 1}${maxedMsg}`, 'success');
+      }
       updateTopHUD();
+      Hooks.updateMapHUD();
       renderHangar();
       Hooks.scheduleAutoSave('tech_upgrade');
     });

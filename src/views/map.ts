@@ -22,7 +22,6 @@ import {
 import { SFX } from '../systems/sfx';
 import {
   Hooks,
-  OUTPOST_UNLOCK_TECH_LV,
   State,
   addPart,
   addWalkingSteps,
@@ -353,7 +352,9 @@ function updateOutpostPlaceBar(curQ: number, curR: number): void {
   if (titleEl) {
     titleEl.textContent = isRelocate
       ? `🚚 遷址預覽（2×2 格 · 耗 ${OUTPOST_RELOCATE_COST.metal}金屬+${OUTPOST_RELOCATE_COST.coins}金幣）`
-      : '🏰 建立駐點預覽（2×2 格 · Lv5 首次免費）';
+      : (State.outposts.length === 0
+        ? '🏰 建立駐點預覽（2×2 格 · 首次免費）'
+        : `🏰 建立第 ${State.outposts.length + 1} 駐點預覽（2×2 格）`);
   }
   if (nameInput) {
     nameInput.style.display = isRelocate ? 'none' : '';
@@ -400,7 +401,7 @@ export function updateMapHUD(): void {
     const limit = getOutpostLimit();
     opBtn.classList.remove('outpost-btn-ready');
     if (limit <= 0) {
-      opBtn.textContent = `🔒 駐點 (Lv${OUTPOST_UNLOCK_TECH_LV})`;
+      opBtn.textContent = '🔒 駐點 (科技T2)';
     } else if (State.outposts.length === 0) {
       opBtn.textContent = '🏰 建立駐點';
       opBtn.classList.add('outpost-btn-ready');
@@ -1578,7 +1579,7 @@ export function initMapView(): void {
     const limit = getOutpostLimit();
     if (limit <= 0) {
       SFX.err();
-      toast(`科技等級達 Lv.${OUTPOST_UNLOCK_TECH_LV} 方可建立玩家駐點（目前 Lv.${State.techLevel}）`, 'danger');
+      toast('請先於「艦隊編組 → 科技」點亮 T2 科技【星域駐點建設】解鎖駐點！', 'danger');
       return;
     }
     SFX.click();

@@ -1042,8 +1042,8 @@ canvas.pixelated {
   z-index: 1;
   display: flex;
   justify-content: center;
-  gap: 8px;
-  margin-bottom: 26px;
+  gap: 5px;
+  margin-bottom: 24px;
 }
 .tech-tier:last-child { margin-bottom: 0; }
 .tech-node {
@@ -1052,7 +1052,7 @@ canvas.pixelated {
   min-width: 0;
   background: #0d1a33;
   border: 2px solid #2f466b;
-  padding: 6px 5px;
+  padding: 5px 4px;
   text-align: center;
   display: flex;
   flex-direction: column;
@@ -1064,12 +1064,12 @@ canvas.pixelated {
 .tech-node.maxed { border-color: #38f28d; background: #0d2b24; }
 .tech-node.locked { opacity: 0.62; filter: grayscale(0.45); }
 .tech-node-tier { font-size: 8px; color: var(--text-dim); letter-spacing: 0.5px; }
-.tech-node-name { font-size: 10.5px; font-weight: bold; color: #fff; line-height: 1.2; }
-.tech-node-lv { font-size: 9.5px; color: var(--amber); }
+.tech-node-name { font-size: 10px; font-weight: bold; color: #fff; line-height: 1.2; }
+.tech-node-lv { font-size: 9px; color: var(--amber); }
 .tech-node.maxed .tech-node-lv { color: #38f28d; }
-.tech-node-desc { font-size: 8.5px; color: #b7c9e6; line-height: 1.25; }
-.tech-node-req { font-size: 8px; color: #ff8ca0; }
-.tech-node .px-btn { padding: 3px 4px; font-size: 9.5px; margin-top: 2px; width: 100%; }
+.tech-node-desc { font-size: 8px; color: #b7c9e6; line-height: 1.25; }
+.tech-node-req { font-size: 7.5px; color: #ff8ca0; }
+.tech-node .px-btn { padding: 3px 3px; font-size: 9px; margin-top: 2px; width: 100%; }
 .tech-missions {
   flex-shrink: 0;
   display: flex;
