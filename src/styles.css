@@ -1416,3 +1416,6 @@ canvas.pixelated {
   padding: 0 2px;
 }
 
+
+/* HD-2D 地圖：HUD 與圖例需在高解析疊層畫布之上 */
+.map-hud-overlay, .map-legend { z-index: 5; }

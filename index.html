@@ -33,7 +33,7 @@
     <!-- 1. 星圖探索 -->
     <section id="explore-view" class="view active">
       <canvas id="map-canvas" class="pixelated"></canvas>
-      <canvas id="map-ship-overlay" class="pixelated" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2;"></canvas>
+      <canvas id="map-ship-overlay" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2;"></canvas>
       <div class="map-hud-overlay">
         <div class="map-chip">
           GPS: <b id="gps-readout">22.3027, 114.1772</b><br>
@@ -56,6 +56,9 @@
         <button id="zoom-in-btn" class="px-btn map-zoom-btn" title="放大地圖" aria-label="放大地圖">＋</button>
         <button id="zoom-reset-btn" class="px-btn map-zoom-readout" title="重設為 1.0×" aria-label="重設縮放">1.0×</button>
         <button id="zoom-out-btn" class="px-btn map-zoom-btn" title="縮小地圖" aria-label="縮小地圖">－</button>
+        <button id="tilt-up-btn" class="px-btn map-zoom-btn" title="增加傾斜角度" aria-label="增加傾斜角度">⤒</button>
+        <button id="tilt-readout" class="px-btn map-zoom-readout" title="重設傾斜角度" aria-label="重設傾斜角度">40°</button>
+        <button id="tilt-down-btn" class="px-btn map-zoom-btn" title="減少傾斜角度（俯視）" aria-label="減少傾斜角度">⤓</button>
         <button id="hitbox-toggle-btn" class="px-btn map-zoom-btn" title="調整事件可點擊範圍" aria-label="調整可點擊範圍">🎯</button>
       </div>
       <div id="map-hitbox-panel" class="hidden">
