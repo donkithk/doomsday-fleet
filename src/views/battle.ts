@@ -1,7 +1,7 @@
 import { RARITY_META, rollRandomPart } from '../data/parts';
 import { CREW_RANK_META, addCrewCandidate } from '../systems/crew';
+import { drawUnit3D } from '../systems/models3d';
 import { SFX } from '../systems/sfx';
-import { drawPixelAlien, drawPixelShip } from '../systems/sprites';
 import {
   Hooks,
   State,
@@ -72,7 +72,7 @@ export function resizeBattleCanvas(): void {
   Battle.height = Math.max(300, Math.floor(r.height));
   bCanvas.width = Battle.width;
   bCanvas.height = Battle.height;
-  bCtx.imageSmoothingEnabled = false;
+  bCtx.imageSmoothingEnabled = true;
   Battle.stars = Array.from({ length: 110 }, () => ({
     x: Math.random() * Battle.width,
     y: Math.random() * Battle.height,
@@ -151,7 +151,19 @@ interface FighterStatsInput {
   hullColor?: string;
   hullStyle?: string;
   armorColor?: string | null;
+  armorStyle?: string | null;
   weaponColor?: string;
+  weaponStyle?: string;
+  subWeaponColor?: string | null;
+  subWeaponStyle?: string | null;
+  engineColor?: string;
+  engineStyle?: string;
+  bridgeColor?: string;
+  bridgeStyle?: string;
+  coreColor?: string;
+  coreStyle?: string;
+  gadgetColor?: string | null;
+  gadgetStyle?: string | null;
   size?: number;
 }
 
@@ -163,6 +175,7 @@ function makeFighter(unit: { id: string; cls: UnitClass; name: string }, st: Fig
     team,
     x, y,
     homeX: x, homeY: y,
+    heading: team === 'ally' ? 0 : Math.PI,
     hp: st.hp,
     maxHp: st.hp,
     shield: 0,
@@ -182,7 +195,19 @@ function makeFighter(unit: { id: string; cls: UnitClass; name: string }, st: Fig
     hullColor: st.hullColor,
     hullStyle: st.hullStyle || '',
     armorColor: st.armorColor,
+    armorStyle: st.armorStyle,
     weaponColor: st.weaponColor || '#00e5ff',
+    weaponStyle: st.weaponStyle,
+    subWeaponColor: st.subWeaponColor,
+    subWeaponStyle: st.subWeaponStyle,
+    engineColor: st.engineColor,
+    engineStyle: st.engineStyle,
+    bridgeColor: st.bridgeColor,
+    bridgeStyle: st.bridgeStyle,
+    coreColor: st.coreColor,
+    coreStyle: st.coreStyle,
+    gadgetColor: st.gadgetColor,
+    gadgetStyle: st.gadgetStyle,
     size: st.size || 1,
     cdMain: Math.random() * 0.6,
     cdSub: 0.4 + Math.random() * 1.1,
@@ -442,6 +467,20 @@ function stepBattle(dt: number): void {
       const dist = Math.hypot(dx, dy) || 1;
       const desiredDist = u.range * 0.88;
 
+      // 平滑轉向目標（主艦保持穩重斜角，副艦與機械人靈活瞄準）
+      let aimAngle = Math.atan2(dy, dx);
+      if (u.cls === 'capital') {
+        const baseDir = u.team === 'ally' ? 0 : Math.PI;
+        let off = aimAngle - baseDir;
+        while (off > Math.PI) off -= Math.PI * 2;
+        while (off < -Math.PI) off += Math.PI * 2;
+        aimAngle = baseDir + Math.max(-0.42, Math.min(0.42, off));
+      }
+      let hDiff = aimAngle - u.heading;
+      while (hDiff > Math.PI) hDiff -= Math.PI * 2;
+      while (hDiff < -Math.PI) hDiff += Math.PI * 2;
+      u.heading += hDiff * Math.min(1, dt * (u.cls === 'capital' ? 3.5 : 7.5));
+
       // 陣型移動
       const moveSpd = u.speed * 0.9;
       if (dist > desiredDist) {
@@ -586,47 +625,124 @@ function renderBattle(): void {
   const ctx = bCtx;
   const W = Battle.width, H = Battle.height;
   ctx.save();
+  ctx.imageSmoothingEnabled = true;
   if (Battle.shake > 0) {
     ctx.translate((Math.random() - 0.5) * Battle.shake * 2, (Math.random() - 0.5) * Battle.shake * 2);
   }
 
-  // 1. HD-2D 深空大氣漸層背景（冷藍 ↔ 暮紫星雲）
-  const bgGrad = ctx.createLinearGradient(0, 0, W, H);
-  bgGrad.addColorStop(0, '#040a1d');
-  bgGrad.addColorStop(0.45, '#070c22');
-  bgGrad.addColorStop(1, '#190a2b');
+  // 45° 斜視戰場相機投影（與探索星圖統一視感）
+  const BATTLE_PITCH = 45;
+  const pitchRad = BATTLE_PITCH * Math.PI / 180;
+  const sinP = Math.sin(pitchRad);
+  const cosP = Math.cos(pitchRad);
+  const cx = W * 0.5;
+  const cy = H * 0.56;
+  const D = Math.max(360, H * 1.38);
+
+  const projBattle = (bx: number, by: number, bz = 0): { sx: number; sy: number; s: number } => {
+    const dx = (bx - W * 0.5) * 0.80;
+    const dy = (by - H * 0.5) * 0.96;
+    const denom = Math.max(0.45, 1 - (dy * sinP + bz * cosP) / D);
+    const s = 1 / denom;
+    return {
+      sx: cx + dx * s,
+      sy: cy + (dy * cosP - bz * sinP) * s,
+      s,
+    };
+  };
+
+  // 1. 深空星空與星雲漸層背景（上方留出星空地平線）
+  const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
+  bgGrad.addColorStop(0, '#02040d');
+  bgGrad.addColorStop(0.28, '#070f28');
+  bgGrad.addColorStop(0.65, '#0b1433');
+  bgGrad.addColorStop(1, '#140c29');
   ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, W, H);
 
-  // 雙側星雲柔光體積霧
-  const leftNeb = ctx.createRadialGradient(W * 0.16, H * 0.45, 10, W * 0.16, H * 0.45, W * 0.55);
-  leftNeb.addColorStop(0, 'rgba(0, 195, 255, 0.16)');
+  // 雙側星雲柔光體積霧（左我方青藍 ↔ 右敵方暮紫）
+  const leftNeb = ctx.createRadialGradient(W * 0.16, H * 0.34, 10, W * 0.16, H * 0.34, W * 0.55);
+  leftNeb.addColorStop(0, 'rgba(0, 195, 255, 0.20)');
   leftNeb.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = leftNeb; ctx.fillRect(0, 0, W, H);
 
-  const rightNeb = ctx.createRadialGradient(W * 0.86, H * 0.52, 10, W * 0.86, H * 0.52, W * 0.55);
-  rightNeb.addColorStop(0, 'rgba(180, 60, 255, 0.2)');
+  const rightNeb = ctx.createRadialGradient(W * 0.86, H * 0.38, 10, W * 0.86, H * 0.38, W * 0.55);
+  rightNeb.addColorStop(0, 'rgba(180, 60, 255, 0.24)');
   rightNeb.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = rightNeb; ctx.fillRect(0, 0, W, H);
 
-  // 2. 遠景視差小行星 / 殘骸剪影（帶微弱邊緣背光）
+  // 2. 遠景視差小行星 / 殘骸剪影
   for (const db of Battle.debris) {
     ctx.fillStyle = db.shade;
-    ctx.fillRect(Math.round(db.x), Math.round(db.y), Math.round(db.w), Math.round(db.h));
-    ctx.fillStyle = 'rgba(0, 229, 255, 0.12)';
-    ctx.fillRect(Math.round(db.x), Math.round(db.y), Math.round(db.w), 1);
+    ctx.fillRect(Math.round(db.x), Math.round(db.y * 0.35), Math.round(db.w), Math.round(db.h * 0.8));
+    ctx.fillStyle = 'rgba(0, 229, 255, 0.14)';
+    ctx.fillRect(Math.round(db.x), Math.round(db.y * 0.35), Math.round(db.w), 1);
   }
 
-  // 3. 多層閃爍星點
+  // 3. 多層閃爍星空
   for (const st of Battle.stars) {
-    const a = 0.5 + 0.5 * Math.sin(Battle.elapsed * 3 + st.tw);
+    const a = 0.45 + 0.55 * Math.sin(Battle.elapsed * 3 + st.tw);
     ctx.globalAlpha = a;
     ctx.fillStyle = st.c;
-    ctx.fillRect(Math.round(st.x), Math.round(st.y), st.s, st.s);
+    ctx.beginPath();
+    ctx.arc(st.x, st.y, st.s * 0.75, 0, Math.PI * 2);
+    ctx.fill();
   }
   ctx.globalAlpha = 1;
 
-  // 4. HD-2D 景深柔焦光斑 (Bokeh Motes)
+  // 4. HD-2D 45° 傾斜戰術全息格網地面（與探索星圖呼應）
+  const topLeft = projBattle(-W * 0.12, -H * 0.08, 0);
+  const horizonY = Math.max(24, topLeft.sy);
+  const floorGrad = ctx.createLinearGradient(0, horizonY, 0, H);
+  floorGrad.addColorStop(0, 'rgba(8, 20, 48, 0.12)');
+  floorGrad.addColorStop(0.25, 'rgba(10, 24, 58, 0.42)');
+  floorGrad.addColorStop(1, 'rgba(8, 16, 40, 0.68)');
+  ctx.fillStyle = floorGrad;
+  ctx.fillRect(0, horizonY, W, H - horizonY);
+
+  // 星空地平線微光帶
+  const hGlow = ctx.createLinearGradient(0, horizonY - 12, 0, horizonY + 26);
+  hGlow.addColorStop(0, 'rgba(0, 229, 255, 0)');
+  hGlow.addColorStop(0.45, 'rgba(0, 229, 255, 0.22)');
+  hGlow.addColorStop(1, 'rgba(0, 229, 255, 0)');
+  ctx.fillStyle = hGlow;
+  ctx.fillRect(0, horizonY - 12, W, 38);
+
+  // 透視經緯戰術線（隨星塵緩慢捲動增添太空巡航動感）
+  const scrollX = (Battle.elapsed * 22) % (W * 0.125);
+  ctx.save();
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = 'rgba(0, 229, 255, 0.14)';
+  ctx.beginPath();
+  for (let i = -1; i <= 9; i++) {
+    const gx = i * (W * 0.125) - scrollX;
+    const pTop = projBattle(gx, -H * 0.08, 0);
+    const pBot = projBattle(gx, H * 1.12, 0);
+    ctx.moveTo(pTop.sx, pTop.sy);
+    ctx.lineTo(pBot.sx, pBot.sy);
+  }
+  for (let j = 0; j <= 8; j++) {
+    const gy = -H * 0.06 + j * (H * 0.145);
+    const pL = projBattle(-W * 0.18, gy, 0);
+    const pR = projBattle(W * 1.18, gy, 0);
+    ctx.moveTo(pL.sx, pL.sy);
+    ctx.lineTo(pR.sx, pR.sy);
+  }
+  ctx.stroke();
+
+  // 中央交戰分界線（淡淡青紫光帶）
+  const midTop = projBattle(W * 0.5, -H * 0.06, 0);
+  const midBot = projBattle(W * 0.5, H * 1.1, 0);
+  ctx.strokeStyle = 'rgba(180, 108, 255, 0.22)';
+  ctx.setLineDash([5, 5]);
+  ctx.beginPath();
+  ctx.moveTo(midTop.sx, midTop.sy);
+  ctx.lineTo(midBot.sx, midBot.sy);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+
+  // 5. HD-2D 景深柔焦光斑 (Bokeh Motes)
   for (const bk of Battle.bokeh) {
     const g = ctx.createRadialGradient(bk.x, bk.y, 1, bk.x, bk.y, bk.r);
     g.addColorStop(0, bk.c);
@@ -635,141 +751,180 @@ function renderBattle(): void {
     ctx.beginPath(); ctx.arc(bk.x, bk.y, bk.r, 0, Math.PI * 2); ctx.fill();
   }
 
-  const flicker = (Math.sin(Battle.elapsed * 22) + 1) * 0.5;
-
-  // 5. 體積光暈層 (Additive Bloom: 引擎尾光 + 異星生物能量場)
+  // 6. 體積光暈底層（引擎尾光 + 異星生物能量場 + 45° 衝擊波）
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
   for (const u of Battle.allies) {
     if (!u.alive) continue;
-    const gr = u.cls === 'capital' ? 28 : (u.cls === 'escort' ? 14 : 7);
-    const ex = u.x - (u.cls === 'capital' ? 14 : (u.cls === 'escort' ? 8 : 3));
-    const g = ctx.createRadialGradient(ex, u.y, 1, ex, u.y, gr);
-    g.addColorStop(0, u.shield > 0 ? 'rgba(0, 229, 255, 0.36)' : 'rgba(0, 229, 255, 0.22)');
+    const p = projBattle(u.x, u.y, u.cls === 'capital' ? 10 : 8);
+    const gr = (u.cls === 'capital' ? 28 : (u.cls === 'escort' ? 15 : 8)) * p.s;
+    const g = ctx.createRadialGradient(p.sx, p.sy, 1, p.sx, p.sy, gr);
+    g.addColorStop(0, u.shield > 0 ? 'rgba(0, 229, 255, 0.34)' : 'rgba(0, 229, 255, 0.20)');
     g.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = g;
-    ctx.beginPath(); ctx.arc(ex, u.y, gr, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(p.sx, p.sy, gr, 0, Math.PI * 2); ctx.fill();
   }
   for (const u of Battle.enemies) {
     if (!u.alive) continue;
-    const gr = u.cls === 'capital' ? 30 : (u.cls === 'escort' ? 14 : 7);
-    const g = ctx.createRadialGradient(u.x, u.y, 1, u.x, u.y, gr);
+    const p = projBattle(u.x, u.y, u.cls === 'capital' ? 10 : 8);
+    const gr = (u.cls === 'capital' ? 30 : (u.cls === 'escort' ? 15 : 8)) * p.s;
+    const g = ctx.createRadialGradient(p.sx, p.sy, 1, p.sx, p.sy, gr);
     g.addColorStop(0, 'rgba(255, 59, 130, 0.24)');
     g.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = g;
-    ctx.beginPath(); ctx.arc(u.x, u.y, gr, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(p.sx, p.sy, gr, 0, Math.PI * 2); ctx.fill();
   }
 
-  // 雷射光束 Bloom 外暈 + 白芯
-  for (const b of Battle.beams) {
-    ctx.strokeStyle = b.color;
-    ctx.globalAlpha = 0.35;
-    ctx.lineWidth = b.width * 3.2;
+  // 45° 斜視爆炸衝擊波橢圓光環
+  for (const sw of Battle.shockwaves) {
+    const p = projBattle(sw.x, sw.y, 6);
+    const a = Math.max(0, sw.life / sw.maxLife);
+    ctx.strokeStyle = sw.color;
+    ctx.globalAlpha = a * 0.78;
+    ctx.lineWidth = (1.8 + a * 2) * p.s;
+    const rx = sw.r * p.s * 0.85;
+    const ry = rx * cosP;
     ctx.beginPath();
-    ctx.moveTo(Math.round(b.x1), Math.round(b.y1));
-    ctx.lineTo(Math.round(b.x2), Math.round(b.y2));
+    ctx.ellipse(p.sx, p.sy, rx, ry, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  ctx.restore();
+
+  // 7. 依深度（遠 → 近）繪製全部 3D 戰鬥單位（支援所有換裝部件造型）
+  const renderList: Fighter[] = [];
+  for (const u of Battle.allies) if (u.alive) renderList.push(u);
+  for (const u of Battle.enemies) if (u.alive) renderList.push(u);
+  renderList.sort((a, b) => a.y - b.y);
+
+  for (const u of renderList) {
+    const floorP = projBattle(u.x, u.y, 0);
+    const isAlly = u.team === 'ally';
+    const baseScale = u.cls === 'capital'
+      ? (isAlly ? 0.92 : 0.95)
+      : (u.cls === 'escort' ? 0.72 : (isAlly ? 0.50 : 0.58));
+    const unitScale = baseScale * floorP.s;
+    const hover = (u.cls === 'capital' ? 10 : (u.cls === 'escort' ? 8.5 : 7)) + Math.sin(Battle.elapsed * 2.6 + u.phase) * 1.4;
+    const detail = u.cls === 'capital' ? 'high' : (u.cls === 'escort' ? 'medium' : 'low');
+
+    drawUnit3D(ctx, floorP.sx, floorP.sy, u, u.team, {
+      pitch: BATTLE_PITCH,
+      yaw: 0,
+      heading: u.heading,
+      scale: unitScale,
+      perspectiveD: Math.max(220, 260 * floorP.s),
+      t: Battle.elapsed + u.phase,
+      hover,
+      showShadow: true,
+      shield: u.shield,
+      detail,
+      strokeWidth: u.cls === 'capital' ? 0.65 : 0.45,
+    });
+
+    // 血量條（浮於 3D 船體上方）
+    if (u.hp < u.maxHp || u.cls === 'capital') {
+      const topZ = u.cls === 'capital' ? 28 : (u.cls === 'escort' ? 21 : 19);
+      const barP = projBattle(u.x, u.y, topZ);
+      const bw = Math.round((u.cls === 'capital' ? 32 : (u.cls === 'escort' ? 18 : 10)) * floorP.s);
+      const bx = Math.round(barP.sx - bw / 2);
+      const by = Math.round(barP.sy - 4);
+      ctx.fillStyle = isAlly ? '#081122' : '#1b0b1f';
+      ctx.fillRect(bx, by, bw, 3);
+      ctx.fillStyle = isAlly ? (u.shield > 0 ? '#00e5ff' : '#38f28d') : '#ff3b5c';
+      ctx.fillRect(bx, by, Math.max(1, Math.round(bw * (u.hp / u.maxHp))), 3);
+    }
+  }
+
+  // 8. 3D 投影雷射光束 Bloom 外暈 + 白芯
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (const b of Battle.beams) {
+    const p1 = projBattle(b.x1, b.y1, 11);
+    const p2 = projBattle(b.x2, b.y2, 11);
+    const avgS = (p1.s + p2.s) * 0.5;
+    ctx.strokeStyle = b.color;
+    ctx.globalAlpha = 0.36;
+    ctx.lineWidth = b.width * 3.2 * avgS;
+    ctx.beginPath();
+    ctx.moveTo(p1.sx, p1.sy);
+    ctx.lineTo(p2.sx, p2.sy);
     ctx.stroke();
 
     ctx.globalAlpha = 0.95;
-    ctx.lineWidth = b.width;
+    ctx.lineWidth = b.width * avgS;
     ctx.stroke();
 
     ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = Math.max(0.8, b.width * 0.4);
-    ctx.stroke();
-  }
-  ctx.globalAlpha = 1;
-
-  // 爆炸衝擊波光環
-  for (const sw of Battle.shockwaves) {
-    const a = Math.max(0, sw.life / sw.maxLife);
-    ctx.strokeStyle = sw.color;
-    ctx.globalAlpha = a * 0.75;
-    ctx.lineWidth = 2 + a * 2;
-    ctx.beginPath();
-    ctx.arc(Math.round(sw.x), Math.round(sw.y), Math.round(sw.r), 0, Math.PI * 2);
+    ctx.lineWidth = Math.max(0.8, b.width * 0.4 * avgS);
     ctx.stroke();
   }
   ctx.globalAlpha = 1;
   ctx.restore();
 
-  // 6. 飛彈尾跡 & 實彈
+  // 9. 3D 投影飛彈弧線尾跡 & 實彈
   for (const p of Battle.projectiles) {
+    const alt = p.homing ? 17 : 11;
     if (p.homing && p.trail.length > 1) {
-      ctx.strokeStyle = 'rgba(255, 190, 59, 0.65)';
+      ctx.strokeStyle = 'rgba(255, 190, 59, 0.72)';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(p.trail[0].x, p.trail[0].y);
-      for (const tp of p.trail) ctx.lineTo(tp.x, tp.y);
+      const first = projBattle(p.trail[0].x, p.trail[0].y, alt - 2);
+      ctx.moveTo(first.sx, first.sy);
+      for (let k = 1; k < p.trail.length; k++) {
+        const tp = projBattle(p.trail[k].x, p.trail[k].y, alt);
+        ctx.lineTo(tp.sx, tp.sy);
+      }
       ctx.stroke();
     }
+    const pp = projBattle(p.x, p.y, alt);
+    const r = (p.homing ? 2.4 : 2.0) * pp.s;
     ctx.fillStyle = p.color;
-    ctx.fillRect(Math.round(p.x - 2), Math.round(p.y - 2), p.homing ? 4 : 5, p.homing ? 4 : 2);
+    ctx.beginPath();
+    ctx.arc(pp.sx, pp.sy, r, 0, Math.PI * 2);
+    ctx.fill();
     ctx.fillStyle = '#fff';
-    ctx.fillRect(Math.round(p.x - 1), Math.round(p.y - 1), 2, 1);
+    ctx.beginPath();
+    ctx.arc(pp.sx, pp.sy, r * 0.48, 0, Math.PI * 2);
+    ctx.fill();
   }
 
-  // 7. 銳利像素主體 (我方艦隊 & 敵方異星)
-  ctx.imageSmoothingEnabled = false;
-  for (const u of Battle.allies) {
-    if (!u.alive) continue;
-    drawPixelShip(ctx, u.x, u.y, u, { scale: u.cls === 'capital' ? 1.8 : (u.cls === 'escort' ? 1.15 : 1.1), flicker, shield: u.shield });
-    if (u.hp < u.maxHp || u.cls === 'capital') {
-      const bw = u.cls === 'capital' ? 32 : (u.cls === 'escort' ? 16 : 8);
-      const by = u.y - (u.cls === 'capital' ? 16 : (u.cls === 'escort' ? 11 : 6));
-      ctx.fillStyle = '#081122';
-      ctx.fillRect(Math.round(u.x - bw / 2), Math.round(by), bw, 3);
-      ctx.fillStyle = u.shield > 0 ? '#00e5ff' : '#38f28d';
-      ctx.fillRect(Math.round(u.x - bw / 2), Math.round(by), Math.round(bw * (u.hp / u.maxHp)), 3);
-    }
-  }
-  for (const u of Battle.enemies) {
-    if (!u.alive) continue;
-    drawPixelAlien(ctx, u.x, u.y, u, { flicker });
-    if (u.hp < u.maxHp || u.cls === 'capital') {
-      const bw = u.cls === 'capital' ? 32 : (u.cls === 'escort' ? 16 : 8);
-      const by = u.y - (u.cls === 'capital' ? 16 : (u.cls === 'escort' ? 11 : 6));
-      ctx.fillStyle = '#1b0b1f';
-      ctx.fillRect(Math.round(u.x - bw / 2), Math.round(by), bw, 3);
-      ctx.fillStyle = '#ff3b5c';
-      ctx.fillRect(Math.round(u.x - bw / 2), Math.round(by), Math.round(bw * (u.hp / u.maxHp)), 3);
-    }
-  }
-
-  // 8. 發光爆炸像素火花
+  // 10. 3D 投影發光爆炸火花
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
   for (const pt of Battle.particles) {
+    const pp = projBattle(pt.x, pt.y, 12);
+    const sz = Math.max(1.2, pt.size * pp.s);
     ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
     ctx.fillStyle = pt.color;
-    ctx.fillRect(Math.round(pt.x), Math.round(pt.y), pt.size, pt.size);
+    ctx.fillRect(pp.sx - sz * 0.5, pp.sy - sz * 0.5, sz, sz);
   }
   ctx.restore();
 
-  // 9. 傷害跳字（加黑描邊更清晰）
+  // 11. 傷害跳字（加黑描邊更清晰）
   ctx.font = 'bold 10px monospace';
   ctx.textAlign = 'center';
   for (const fl of Battle.floats) {
+    const fp = projBattle(fl.x, fl.y, 24);
     ctx.fillStyle = '#02040a';
-    ctx.fillText(fl.txt, Math.round(fl.x) + 1, Math.round(fl.y) + 1);
+    ctx.fillText(fl.txt, Math.round(fp.sx) + 1, Math.round(fp.sy) + 1);
     ctx.fillStyle = fl.color;
-    ctx.fillText(fl.txt, Math.round(fl.x), Math.round(fl.y));
+    ctx.fillText(fl.txt, Math.round(fp.sx), Math.round(fp.sy));
   }
 
-  // 10. HD-2D Tilt-Shift 景深暗角與上下柔焦霧帶
-  const topBand = ctx.createLinearGradient(0, 0, 0, H * 0.14);
-  topBand.addColorStop(0, 'rgba(3, 6, 18, 0.72)');
+  // 12. HD-2D Tilt-Shift 景深暗角與上下柔焦霧帶
+  const topBand = ctx.createLinearGradient(0, 0, 0, H * 0.12);
+  topBand.addColorStop(0, 'rgba(3, 6, 18, 0.65)');
   topBand.addColorStop(1, 'rgba(3, 6, 18, 0)');
-  ctx.fillStyle = topBand; ctx.fillRect(0, 0, W, H * 0.14);
+  ctx.fillStyle = topBand; ctx.fillRect(0, 0, W, H * 0.12);
 
-  const botBand = ctx.createLinearGradient(0, H * 0.86, 0, H);
+  const botBand = ctx.createLinearGradient(0, H * 0.88, 0, H);
   botBand.addColorStop(0, 'rgba(3, 6, 18, 0)');
-  botBand.addColorStop(1, 'rgba(3, 6, 18, 0.75)');
-  ctx.fillStyle = botBand; ctx.fillRect(0, H * 0.86, W, H * 0.14);
+  botBand.addColorStop(1, 'rgba(3, 6, 18, 0.72)');
+  ctx.fillStyle = botBand; ctx.fillRect(0, H * 0.88, W, H * 0.12);
 
   const vig = ctx.createRadialGradient(W * 0.5, H * 0.5, Math.min(W, H) * 0.34, W * 0.5, H * 0.5, Math.max(W, H) * 0.72);
   vig.addColorStop(0, 'rgba(0,0,0,0)');
-  vig.addColorStop(1, 'rgba(2, 5, 14, 0.62)');
+  vig.addColorStop(1, 'rgba(2, 5, 14, 0.58)');
   ctx.fillStyle = vig; ctx.fillRect(0, 0, W, H);
 
   // 技能/主艦爆炸全畫面微閃

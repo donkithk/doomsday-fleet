@@ -57,8 +57,9 @@
         <button id="zoom-reset-btn" class="px-btn map-zoom-readout" title="重設為 1.0×" aria-label="重設縮放">1.0×</button>
         <button id="zoom-out-btn" class="px-btn map-zoom-btn" title="縮小地圖" aria-label="縮小地圖">－</button>
         <button id="tilt-up-btn" class="px-btn map-zoom-btn" title="增加傾斜角度" aria-label="增加傾斜角度">⤒</button>
-        <button id="tilt-readout" class="px-btn map-zoom-readout" title="重設傾斜角度" aria-label="重設傾斜角度">40°</button>
+        <button id="tilt-readout" class="px-btn map-zoom-readout" title="重設傾斜角度" aria-label="重設傾斜角度">45°</button>
         <button id="tilt-down-btn" class="px-btn map-zoom-btn" title="減少傾斜角度（俯視）" aria-label="減少傾斜角度">⤓</button>
+        <button id="yaw-reset-btn" class="px-btn map-zoom-readout" title="兩指轉動旋轉地圖（Q/E）；按此回正北" aria-label="重設地圖方向">🧭0°</button>
         <button id="hitbox-toggle-btn" class="px-btn map-zoom-btn" title="調整事件可點擊範圍" aria-label="調整可點擊範圍">🎯</button>
       </div>
       <div id="map-hitbox-panel" class="hidden">
@@ -138,7 +139,7 @@
       </div>
 
       <div id="battle-canvas-wrap">
-        <canvas id="battle-canvas" class="pixelated"></canvas>
+        <canvas id="battle-canvas"></canvas>
         <div class="battle-mode-bar">
           <div class="battle-log" id="battle-log">自動索敵啟動 · 陣型推進中</div>
           <div class="battle-log" style="color:var(--amber)" id="battle-time">00:00</div>

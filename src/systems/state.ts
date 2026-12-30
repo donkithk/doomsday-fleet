@@ -200,7 +200,19 @@ export function computeUnitStats(cls: UnitClass, loadOut: LoadOut): UnitStats {
   let subDamage = 0, subRate = 0, subType: string | null = null, regen = 0, size = 1.0;
   let hullColor = isBot ? '#ffbe3b' : (cls === 'capital' ? '#6ea8fe' : '#7ee787');
   let armorColor: string | null = null;
+  let armorStyle: string | null = null;
   let weaponColor = '#00e5ff';
+  let weaponStyle = isBot ? 'mg' : 'beam';
+  let subWeaponColor: string | null = null;
+  let subWeaponStyle: string | null = null;
+  let engineColor = '#38b6ff';
+  let engineStyle = 'ion';
+  let bridgeColor = '#90e0ef';
+  let bridgeStyle = 'std';
+  let coreColor = '#ffbe3b';
+  let coreStyle = isBot ? 'cell' : 'fission';
+  let gadgetColor: string | null = null;
+  let gadgetStyle: string | null = null;
   let hullStyle = isBot ? 'drone' : (cls === 'capital' ? 'ark' : 'frigate');
   const missingRequired: string[] = [];
 
@@ -236,8 +248,13 @@ export function computeUnitStats(cls: UnitClass, loadOut: LoadOut): UnitStats {
       hullStyle = part.style;
       size = st.size || 1.0;
     }
-    if (s.key === 'armor') armorColor = part.color;
-    if (s.key === 'weapon1') weaponColor = part.color;
+    if (s.key === 'armor') { armorColor = part.color; armorStyle = part.style; }
+    if (s.key === 'weapon1') { weaponColor = part.color; weaponStyle = part.style; }
+    if (s.key === 'weapon2') { subWeaponColor = part.color; subWeaponStyle = part.style; }
+    if (s.key === 'engine') { engineColor = part.color; engineStyle = part.style; }
+    if (s.key === 'bridge') { bridgeColor = part.color; bridgeStyle = part.style; }
+    if (s.key === 'core') { coreColor = part.color; coreStyle = part.style; }
+    if (s.key === 'gadget') { gadgetColor = part.color; gadgetStyle = part.style; }
   }
 
   const hpTechMult = 1 + getTechLv('combat_core') * 0.15;
@@ -266,7 +283,19 @@ export function computeUnitStats(cls: UnitClass, loadOut: LoadOut): UnitStats {
     size,
     hullColor,
     armorColor,
+    armorStyle,
     weaponColor,
+    weaponStyle,
+    subWeaponColor,
+    subWeaponStyle,
+    engineColor,
+    engineStyle,
+    bridgeColor,
+    bridgeStyle,
+    coreColor,
+    coreStyle,
+    gadgetColor,
+    gadgetStyle,
     hullStyle,
     missingRequired
   };

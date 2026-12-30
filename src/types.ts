@@ -80,7 +80,19 @@ export interface UnitStats {
   size: number;
   hullColor: string;
   armorColor: string | null;
+  armorStyle: string | null;
   weaponColor: string;
+  weaponStyle: string;
+  subWeaponColor: string | null;
+  subWeaponStyle: string | null;
+  engineColor: string;
+  engineStyle: string;
+  bridgeColor: string;
+  bridgeStyle: string;
+  coreColor: string;
+  coreStyle: string;
+  gadgetColor: string | null;
+  gadgetStyle: string | null;
   hullStyle: string;
   missingRequired: string[];
 }
@@ -209,7 +221,19 @@ export interface SpriteUnitLike {
   hullColor?: string;
   hullStyle?: string;
   armorColor?: string | null;
+  armorStyle?: string | null;
   weaponColor?: string;
+  weaponStyle?: string;
+  subWeaponColor?: string | null;
+  subWeaponStyle?: string | null;
+  engineColor?: string;
+  engineStyle?: string;
+  bridgeColor?: string;
+  bridgeStyle?: string;
+  coreColor?: string;
+  coreStyle?: string;
+  gadgetColor?: string | null;
+  gadgetStyle?: string | null;
   size?: number;
 }
 
@@ -221,6 +245,7 @@ export interface Fighter extends SpriteUnitLike {
   y: number;
   homeX: number;
   homeY: number;
+  heading: number;
   hp: number;
   maxHp: number;
   shield: number;
