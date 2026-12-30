@@ -305,6 +305,94 @@ canvas.pixelated {
   vertical-align: middle;
 }
 
+/* 地圖縮放與事件可點擊範圍控制 */
+#map-canvas {
+  touch-action: none;
+}
+#map-zoom-controls {
+  position: absolute;
+  top: 52px;
+  left: 8px;
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.map-zoom-btn {
+  width: 30px;
+  height: 28px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 900;
+  background: rgba(6, 12, 26, 0.9);
+  border-color: var(--border-px);
+}
+.map-zoom-btn.active {
+  border-color: var(--cyan);
+  color: var(--cyan);
+  background: rgba(0, 229, 255, 0.16);
+}
+.map-zoom-readout {
+  width: 30px;
+  height: 20px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 8.5px;
+  font-weight: 700;
+  color: var(--cyan);
+  background: rgba(6, 12, 26, 0.9);
+  border-color: #243b63;
+}
+#map-hitbox-panel {
+  position: absolute;
+  top: 52px;
+  left: 44px;
+  z-index: 13;
+  width: 158px;
+  background: rgba(6, 12, 26, 0.94);
+  border: 1px solid var(--cyan);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.6);
+  padding: 7px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 10px;
+  color: var(--text);
+}
+#map-hitbox-panel.hidden {
+  display: none;
+}
+.hitbox-panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.hitbox-panel-head b {
+  color: var(--amber);
+}
+#hitbox-radius-slider {
+  width: 100%;
+  accent-color: var(--cyan);
+  cursor: pointer;
+}
+.hitbox-preview-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 9.5px;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+.hitbox-preview-row input[type="checkbox"] {
+  accent-color: var(--amber);
+  cursor: pointer;
+}
+
 /* 虛擬像素方向鍵 (左下角，僅模擬模式顯示) */
 #dpad-wrap {
   position: absolute;
