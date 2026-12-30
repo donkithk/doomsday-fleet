@@ -1,0 +1,952 @@
+import { RARITY_META, rollRandomPart } from '../data/parts';
+import { CREW_RANK_META, addCrewCandidate } from '../systems/crew';
+import { SFX } from '../systems/sfx';
+import { drawPixelAlien, drawPixelShip } from '../systems/sprites';
+import {
+  Hooks,
+  State,
+  addPart,
+  addTechExp,
+  computeUnitStats,
+  createUnit
+} from '../systems/state';
+import { updateTopHUD } from '../systems/ui';
+import type { BattleOptions, Fighter, FleetUnit, UnitClass } from '../types';
+
+/* =========================================================
+ * 8. 全螢幕 HTML5 2D Canvas 像素艦隊即時對戰引擎
+ * ========================================================= */
+interface Star { x: number; y: number; s: number; c: string; v: number; tw: number; }
+interface Bokeh { x: number; y: number; r: number; v: number; c: string; }
+interface Debris { x: number; y: number; w: number; h: number; v: number; shade: string; }
+interface Shockwave { x: number; y: number; r: number; maxR: number; color: string; life: number; maxLife: number; }
+interface Projectile {
+  x: number; y: number; vx: number; vy: number; color: string; damage: number;
+  team: 'ally' | 'enemy'; attacker: Fighter; target?: Fighter | null; homing: boolean;
+  life: number; trail: Array<{ x: number; y: number }>;
+}
+interface Beam { x1: number; y1: number; x2: number; y2: number; color: string; width: number; life: number; }
+interface Particle { x: number; y: number; vx: number; vy: number; life: number; maxLife: number; size: number; color: string; }
+interface FloatText { x: number; y: number; txt: string; color: string; life: number; }
+
+let bOverlay!: HTMLElement;
+let bCanvas!: HTMLCanvasElement;
+let bCtx!: CanvasRenderingContext2D;
+
+export const Battle = {
+  active: false,
+  mode: 'sim' as 'sim' | 'explore',
+  useMaxPreset: true,
+  sourceObjId: null as string | null,
+  level: 1,
+  rafId: null as number | null,
+  lastTs: 0,
+  elapsed: 0,
+  shake: 0,
+  screenFlash: 0,
+  flashColor: '#00e5ff',
+  stars: [] as Star[],
+  bokeh: [] as Bokeh[],
+  debris: [] as Debris[],
+  shockwaves: [] as Shockwave[],
+  allies: [] as Fighter[],
+  enemies: [] as Fighter[],
+  projectiles: [] as Projectile[],
+  beams: [] as Beam[],
+  particles: [] as Particle[],
+  floats: [] as FloatText[],
+  cdSalvo: 0,
+  cdShield: 0,
+  finished: false,
+  width: 360,
+  height: 460
+};
+
+export function resizeBattleCanvas(): void {
+  const wrap = document.getElementById('battle-canvas-wrap');
+  if (!wrap || !bCanvas || !bCtx) return;
+  const r = wrap.getBoundingClientRect();
+  if (!r.width || !r.height) return;
+  // 以清晰像素比率呈現銳利風格
+  Battle.width = Math.max(280, Math.floor(r.width));
+  Battle.height = Math.max(300, Math.floor(r.height));
+  bCanvas.width = Battle.width;
+  bCanvas.height = Battle.height;
+  bCtx.imageSmoothingEnabled = false;
+  Battle.stars = Array.from({ length: 110 }, () => ({
+    x: Math.random() * Battle.width,
+    y: Math.random() * Battle.height,
+    s: Math.random() > 0.82 ? 2 : 1,
+    c: Math.random() > 0.8 ? '#6ef2ff' : (Math.random() > 0.5 ? '#dbeafe' : '#637ea8'),
+    v: 6 + Math.random() * 28,
+    tw: Math.random() * Math.PI * 2
+  }));
+  // HD-2D 景深光暈微塵 (Bokeh)
+  Battle.bokeh = Array.from({ length: 22 }, () => ({
+    x: Math.random() * Battle.width,
+    y: Math.random() * Battle.height,
+    r: 8 + Math.random() * 20,
+    v: 4 + Math.random() * 11,
+    c: Math.random() > 0.55 ? 'rgba(0, 229, 255, 0.055)' : (Math.random() > 0.5 ? 'rgba(180, 108, 255, 0.06)' : 'rgba(255, 190, 59, 0.04)')
+  }));
+  // HD-2D 遠景小行星與殘骸視差剪影
+  Battle.debris = Array.from({ length: 9 }, () => ({
+    x: Math.random() * Battle.width,
+    y: Math.random() * Battle.height,
+    w: 14 + Math.random() * 22,
+    h: 8 + Math.random() * 12,
+    v: 2.5 + Math.random() * 5,
+    shade: Math.random() > 0.5 ? '#16203a' : '#211938'
+  }));
+}
+
+function buildMaxPresetFleet(): FleetUnit[] {
+  const units: FleetUnit[] = [];
+  for (let i = 0; i < 2; i++) {
+    units.push(createUnit('capital', `測試主艦 ${i + 1}`, {
+      hull: i === 0 ? 'sh_cap_std' : 'sh_cap_hvy',
+      core: 'sc_fus', engine: 'se_pls', bridge: 'sb_snp',
+      weapon1: i === 0 ? 'sw1_pls' : 'sw1_las',
+      armor: i === 0 ? 'sa_hvy' : 'sa_lgt',
+      weapon2: 'sw2_msl'
+    }));
+  }
+  for (let i = 0; i < 8; i++) {
+    units.push(createUnit('escort', `測試副艦 ${i + 1}`, {
+      hull: i % 3 === 0 ? 'sh_esc_epc' : (i % 2 === 0 ? 'sh_esc_int' : 'sh_esc_std'),
+      core: 'sc_sml', engine: 'se_pls', bridge: 'sb_std',
+      weapon1: i % 2 === 0 ? 'sw1_kin' : 'sw1_las',
+      armor: i % 2 === 0 ? 'sa_lgt' : '',
+      weapon2: i % 2 === 0 ? 'sw2_msl' : 'sw2_flk'
+    }));
+  }
+  for (let i = 0; i < 20; i++) {
+    units.push(createUnit('bot', `蜂群機 ${i + 1}`, {
+      hull: i % 4 === 0 ? 'bh_hvy' : (i % 2 === 0 ? 'bh_ass' : 'bh_std'),
+      core: 'bc_std',
+      weapon1: i % 3 === 0 ? 'bw1_swd' : (i % 2 === 0 ? 'bw1_lnc' : 'bw1_gun'),
+      armor: i % 3 === 0 ? 'ba_std' : '',
+      weapon2: i % 4 === 0 ? 'bw2_rkt' : '',
+      gadget: i % 5 === 0 ? 'bg_rep' : ''
+    }));
+  }
+  return units;
+}
+
+interface FighterStatsInput {
+  hp: number;
+  armor?: number;
+  damage?: number;
+  fireRate?: number;
+  range?: number;
+  speed?: number;
+  evade?: number;
+  accuracy?: number;
+  crit?: number;
+  weaponType?: string;
+  subDamage?: number;
+  subRate?: number;
+  subType?: string | null;
+  regen?: number;
+  hullColor?: string;
+  hullStyle?: string;
+  armorColor?: string | null;
+  weaponColor?: string;
+  size?: number;
+}
+
+function makeFighter(unit: { id: string; cls: UnitClass; name: string }, st: FighterStatsInput, team: 'ally' | 'enemy', x: number, y: number): Fighter {
+  return {
+    id: unit.id,
+    cls: unit.cls,
+    name: unit.name,
+    team,
+    x, y,
+    homeX: x, homeY: y,
+    hp: st.hp,
+    maxHp: st.hp,
+    shield: 0,
+    armor: st.armor || 0,
+    damage: st.damage || 8,
+    fireRate: st.fireRate || 1,
+    range: st.range || 160,
+    speed: Math.max(12, st.speed || 25),
+    evade: st.evade || 0,
+    accuracy: st.accuracy || 75,
+    crit: st.crit || 8,
+    weaponType: st.weaponType || 'laser',
+    subDamage: st.subDamage || 0,
+    subRate: st.subRate || 0,
+    subType: st.subType || null,
+    regen: st.regen || 0,
+    hullColor: st.hullColor,
+    hullStyle: st.hullStyle || '',
+    armorColor: st.armorColor,
+    weaponColor: st.weaponColor || '#00e5ff',
+    size: st.size || 1,
+    cdMain: Math.random() * 0.6,
+    cdSub: 0.4 + Math.random() * 1.1,
+    target: null,
+    phase: Math.random() * Math.PI * 2,
+    alive: true
+  };
+}
+
+function spawnBattleEntities(sourceUnits: FleetUnit[], enemyLevel: number): void {
+  const W = Battle.width;
+  const H = Battle.height;
+  Battle.allies = [];
+  Battle.enemies = [];
+  Battle.projectiles = [];
+  Battle.beams = [];
+  Battle.particles = [];
+  Battle.floats = [];
+  Battle.shockwaves = [];
+  Battle.screenFlash = 0;
+  Battle.elapsed = 0;
+  Battle.cdSalvo = 0;
+  Battle.cdShield = 0;
+  Battle.finished = false;
+
+  // 左側我方陣型佈置
+  const caps = sourceUnits.filter(u => u.cls === 'capital');
+  const escs = sourceUnits.filter(u => u.cls === 'escort');
+  const bots = sourceUnits.filter(u => u.cls === 'bot');
+
+  const spawnAlly = (u: FleetUnit, x: number, y: number) => {
+    const ratio = Battle.useMaxPreset ? 1.0 : (u.hpRatio === undefined ? 1.0 : u.hpRatio);
+    if (ratio <= 0.005) return; // 0 血停擺單位暫時無法出擊
+    const st = computeUnitStats(u.cls, u.loadOut);
+    const f = makeFighter(u, st, 'ally', x, y);
+    f.hp = Math.max(1, Math.round(f.maxHp * ratio));
+    Battle.allies.push(f);
+  };
+  caps.forEach((u, i) => {
+    const y = H * (caps.length === 1 ? 0.5 : (i === 0 ? 0.34 : 0.66));
+    spawnAlly(u, W * 0.14, y);
+  });
+  escs.forEach((u, i) => {
+    const col = i % 2;
+    const row = Math.floor(i / 2);
+    const rows = Math.ceil(escs.length / 2) || 1;
+    const y = H * (0.14 + (row + 0.5) / rows * 0.72);
+    spawnAlly(u, W * (0.24 + col * 0.07), y);
+  });
+  bots.forEach((u, i) => {
+    const col = i % 3;
+    const row = Math.floor(i / 3);
+    const rows = Math.ceil(bots.length / 3) || 1;
+    const y = H * (0.08 + (row + 0.5) / rows * 0.84);
+    spawnAlly(u, W * (0.35 + col * 0.045), y);
+  });
+
+  // 右側敵方未知生物艦隊
+  const scaleMult = 0.85 + (enemyLevel - 1) * 0.22;
+  const isMax = Battle.useMaxPreset;
+  const eCaps = isMax ? 2 : Math.min(2, Math.max(1, Math.floor(caps.length + (enemyLevel >= 3 ? 1 : 0))));
+  const eEscs = isMax ? 7 : Math.min(8, Math.max(2, Math.round(escs.length * 0.8 + enemyLevel)));
+  const eBots = isMax ? 16 : Math.min(18, Math.max(4, Math.round(bots.length * 0.7 + enemyLevel * 2)));
+
+  for (let i = 0; i < eCaps; i++) {
+    const y = H * (eCaps === 1 ? 0.5 : (i === 0 ? 0.34 : 0.66));
+    Battle.enemies.push(makeFighter(
+      { id: 'ec' + i, cls: 'capital', name: '異星母艦' },
+      { hp: Math.round(620 * scaleMult), armor: 10, damage: Math.round(30 * scaleMult), fireRate: 0.75, range: 230, speed: 18, evade: 6, accuracy: 76, crit: 10, weaponType: 'heavyLaser', subDamage: 14, subRate: 0.4, subType: 'missile', hullColor: '#9b2fc9', weaponColor: '#ff3b5c', size: 1 },
+      'enemy', W * 0.86, y
+    ));
+  }
+  for (let i = 0; i < eEscs; i++) {
+    const col = i % 2;
+    const row = Math.floor(i / 2);
+    const rows = Math.ceil(eEscs / 2) || 1;
+    const y = H * (0.14 + (row + 0.5) / rows * 0.72);
+    Battle.enemies.push(makeFighter(
+      { id: 'ee' + i, cls: 'escort', name: '異星巡洋' },
+      { hp: Math.round(150 * scaleMult), armor: 4, damage: Math.round(16 * scaleMult), fireRate: 0.9, range: 195, speed: 30, evade: 12, accuracy: 74, crit: 8, weaponType: 'laser', subDamage: 0, subRate: 0, hullColor: '#c43e7b', weaponColor: '#ff9e00', size: 1 },
+      'enemy', W * (0.76 - col * 0.065), y
+    ));
+  }
+  for (let i = 0; i < eBots; i++) {
+    const col = i % 3;
+    const row = Math.floor(i / 3);
+    const rows = Math.ceil(eBots / 3) || 1;
+    const y = H * (0.09 + (row + 0.5) / rows * 0.82);
+    Battle.enemies.push(makeFighter(
+      { id: 'eb' + i, cls: 'bot', name: '孢子蜂群' },
+      { hp: Math.round(42 * scaleMult), armor: 0, damage: Math.round(7 * scaleMult), fireRate: 1.35, range: 115, speed: 54, evade: 16, accuracy: 72, crit: 6, weaponType: 'kinetic', subDamage: 0, subRate: 0, hullColor: '#ff4d6d', weaponColor: '#ffbe3b', size: 1 },
+      'enemy', W * (0.65 - col * 0.04), y
+    ));
+  }
+}
+
+export function startBattle(opts: BattleOptions = {}): void {
+  Battle.mode = opts.mode || 'sim';
+  Battle.sourceObjId = opts.sourceObjId || null;
+  Battle.level = opts.level || 1;
+  Battle.useMaxPreset = opts.useMaxPreset !== undefined ? opts.useMaxPreset : (Battle.mode === 'sim');
+
+  bOverlay?.classList.add('active');
+  document.getElementById('battle-result-modal')?.classList.remove('active');
+  resizeBattleCanvas();
+
+  const myUnits = [...State.fleet.capital, ...State.fleet.escort, ...State.fleet.bot];
+  const sourceUnits = Battle.useMaxPreset ? buildMaxPresetFleet() : (myUnits.length ? myUnits : buildMaxPresetFleet());
+  spawnBattleEntities(sourceUnits, Battle.level);
+
+  document.getElementById('b-preset-my')?.classList.toggle('primary', !Battle.useMaxPreset);
+  document.getElementById('b-preset-max')?.classList.toggle('primary', Battle.useMaxPreset);
+  const titleEl = document.getElementById('battle-title');
+  if (titleEl) {
+    titleEl.textContent = Battle.mode === 'explore' ? `⚔ 遭遇未知生物 Lv.${Battle.level}` : '⚔ 像素艦隊即時對戰';
+  }
+
+  Battle.active = true;
+  Battle.lastTs = performance.now();
+  if (Battle.rafId !== null) cancelAnimationFrame(Battle.rafId);
+  Battle.rafId = requestAnimationFrame(battleLoop);
+}
+
+function persistFleetDamage(): void {
+  if (Battle.useMaxPreset) return; // 滿編模擬測試不影響真實艦隊血量
+  const allUnits = [...State.fleet.capital, ...State.fleet.escort, ...State.fleet.bot];
+  for (const f of Battle.allies) {
+    const u = allUnits.find(x => x.id === f.id);
+    if (u) {
+      u.hpRatio = Math.max(0, Math.min(1, f.alive ? f.hp / (f.maxHp || 1) : 0));
+    }
+  }
+}
+
+export function closeBattle(): void {
+  persistFleetDamage();
+  Battle.active = false;
+  if (Battle.rafId !== null) cancelAnimationFrame(Battle.rafId);
+  bOverlay?.classList.remove('active');
+  document.getElementById('battle-result-modal')?.classList.remove('active');
+  if (State.activeTab === 'battle') {
+    Hooks.switchTab('explore');
+  } else if (State.activeTab === 'hangar') {
+    Hooks.renderHangar();
+  }
+}
+
+function findTarget(u: { x: number; y: number }, list: Fighter[]): Fighter | null {
+  let best: Fighter | null = null;
+  let bestD = Infinity;
+  for (const e of list) {
+    if (!e.alive) continue;
+    const d = Math.hypot(e.x - u.x, e.y - u.y);
+    if (d < bestD) { bestD = d; best = e; }
+  }
+  return best;
+}
+
+function spawnExplosion(x: number, y: number, color = '#ffbe3b', count = 10): void {
+  for (let i = 0; i < count; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const spd = 25 + Math.random() * 85;
+    Battle.particles.push({
+      x, y,
+      vx: Math.cos(a) * spd,
+      vy: Math.sin(a) * spd,
+      life: 0.25 + Math.random() * 0.35,
+      maxLife: 0.6,
+      size: Math.random() > 0.5 ? 3 : 2,
+      color: i % 3 === 0 ? '#ffffff' : (i % 2 === 0 ? color : '#ff3b5c')
+    });
+  }
+}
+
+function applyDamage(target: Fighter, rawDmg: number, attacker: Fighter | null): void {
+  if (!target.alive) return;
+  // 命中與閃避判定
+  const hitChance = Math.max(25, Math.min(98, (attacker ? attacker.accuracy : 95) - target.evade * 0.45));
+  if (Math.random() * 100 > hitChance) {
+    Battle.floats.push({ x: target.x, y: target.y - 8, txt: 'MISS', color: '#9fb3c8', life: 0.45 });
+    return;
+  }
+  const isCrit = !!(attacker && Math.random() * 100 < attacker.crit);
+  let dmg = rawDmg * (isCrit ? 1.65 : 1.0);
+  // 裝甲減傷
+  const reduce = target.armor / (target.armor + 45);
+  dmg = Math.max(2, Math.round(dmg * (1 - reduce)));
+
+  if (target.shield > 0) {
+    const absorbed = Math.min(target.shield, dmg);
+    target.shield -= absorbed;
+    dmg -= absorbed;
+  }
+  target.hp -= dmg;
+  Battle.floats.push({
+    x: target.x + (Math.random() - 0.5) * 6,
+    y: target.y - 10,
+    txt: isCrit ? `${dmg}!` : `${dmg}`,
+    color: isCrit ? '#ffbe3b' : (target.team === 'enemy' ? '#ffffff' : '#ff8ea3'),
+    life: 0.45
+  });
+
+  if (target.hp <= 0) {
+    target.hp = 0;
+    target.alive = false;
+    SFX.boom();
+    spawnExplosion(target.x, target.y, target.hullColor, target.cls === 'capital' ? 28 : (target.cls === 'escort' ? 14 : 7));
+    Battle.shockwaves.push({
+      x: target.x, y: target.y,
+      r: target.cls === 'capital' ? 6 : 3,
+      maxR: target.cls === 'capital' ? 62 : (target.cls === 'escort' ? 32 : 16),
+      color: target.team === 'enemy' ? '#ff5c9c' : '#00e5ff',
+      life: 0.42, maxLife: 0.42
+    });
+    if (target.cls === 'capital') { Battle.shake = 7; Battle.screenFlash = 0.28; Battle.flashColor = target.team === 'enemy' ? '#ffbe3b' : '#ff3b5c'; }
+    else if (target.cls === 'escort') Battle.shake = 2.5;
+  }
+}
+
+function stepBattle(dt: number): void {
+  Battle.elapsed += dt;
+  if (Battle.shake > 0) Battle.shake = Math.max(0, Battle.shake - dt * 18);
+  if (Battle.screenFlash > 0) Battle.screenFlash = Math.max(0, Battle.screenFlash - dt * 1.4);
+  for (const bk of Battle.bokeh) {
+    bk.x -= bk.v * dt;
+    if (bk.x < -bk.r) { bk.x = Battle.width + bk.r; bk.y = Math.random() * Battle.height; }
+  }
+  for (const db of Battle.debris) {
+    db.x -= db.v * dt;
+    if (db.x < -db.w) { db.x = Battle.width + db.w; db.y = Math.random() * Battle.height; }
+  }
+  for (let i = Battle.shockwaves.length - 1; i >= 0; i--) {
+    const sw = Battle.shockwaves[i];
+    sw.life -= dt;
+    sw.r = sw.maxR * (1 - Math.max(0, sw.life / sw.maxLife));
+    if (sw.life <= 0) Battle.shockwaves.splice(i, 1);
+  }
+  if (Battle.cdSalvo > 0) Battle.cdSalvo = Math.max(0, Battle.cdSalvo - dt);
+  if (Battle.cdShield > 0) Battle.cdShield = Math.max(0, Battle.cdShield - dt);
+
+  // 星塵捲動
+  for (const st of Battle.stars) {
+    st.x -= st.v * dt;
+    if (st.x < 0) { st.x = Battle.width; st.y = Math.random() * Battle.height; }
+  }
+
+  const updateTeam = (team: Fighter[], foes: Fighter[]) => {
+    for (const u of team) {
+      if (!u.alive) continue;
+      if (u.regen > 0 && u.hp < u.maxHp) u.hp = Math.min(u.maxHp, u.hp + u.regen * dt);
+      if (!u.target || !u.target.alive) u.target = findTarget(u, foes);
+      const t = u.target;
+      if (!t) continue;
+
+      const dx = t.x - u.x;
+      const dy = t.y - u.y;
+      const dist = Math.hypot(dx, dy) || 1;
+      const desiredDist = u.range * 0.88;
+
+      // 陣型移動
+      const moveSpd = u.speed * 0.9;
+      if (dist > desiredDist) {
+        u.x += (dx / dist) * moveSpd * dt;
+        u.y += (dy / dist) * moveSpd * dt;
+      } else if (dist < desiredDist * 0.6 && u.cls !== 'bot') {
+        u.x -= (dx / dist) * moveSpd * 0.45 * dt;
+      }
+      // 微幅擺動避免重疊僵直
+      u.y += Math.sin(Battle.elapsed * 2.2 + u.phase) * 10 * dt;
+      u.x = Math.max(18, Math.min(Battle.width - 18, u.x));
+      u.y = Math.max(30, Math.min(Battle.height - 20, u.y));
+
+      // 主武器開火
+      u.cdMain -= dt;
+      if (u.cdMain <= 0 && dist <= u.range * 1.15) {
+        u.cdMain = Math.max(0.28, 1 / u.fireRate);
+        if (u.weaponType === 'laser' || u.weaponType === 'heavyLaser' || u.weaponType === 'melee') {
+          Battle.beams.push({
+            x1: u.x, y1: u.y, x2: t.x, y2: t.y,
+            color: u.weaponColor || '#00e5ff',
+            width: u.weaponType === 'heavyLaser' ? 3 : (u.weaponType === 'melee' ? 2 : 1.5),
+            life: 0.14
+          });
+          applyDamage(t, u.damage, u);
+          if (Math.random() < 0.35) SFX.laser();
+        } else {
+          const spd = 280;
+          Battle.projectiles.push({
+            x: u.x, y: u.y,
+            vx: (dx / dist) * spd,
+            vy: (dy / dist) * spd,
+            color: u.weaponColor || '#00e5ff',
+            damage: u.damage,
+            team: u.team,
+            attacker: u,
+            homing: false,
+            life: 1.6,
+            trail: []
+          });
+        }
+      }
+
+      // 副武器 (追蹤飛彈 / 防空)
+      if (u.subDamage > 0 && u.subRate > 0) {
+        u.cdSub -= dt;
+        if (u.cdSub <= 0 && dist <= u.range * 1.35) {
+          u.cdSub = 1 / u.subRate;
+          if (u.subType === 'missile') {
+            if (Math.random() < 0.3) SFX.missile();
+            Battle.projectiles.push({
+              x: u.x, y: u.y,
+              vx: (u.team === 'ally' ? 90 : -90),
+              vy: (Math.random() - 0.5) * 140,
+              color: '#ffbe3b',
+              damage: u.subDamage,
+              team: u.team,
+              attacker: u,
+              target: t,
+              homing: true,
+              life: 2.6,
+              trail: []
+            });
+          } else {
+            Battle.beams.push({ x1: u.x, y1: u.y, x2: t.x, y2: t.y, color: '#a8dadc', width: 1, life: 0.08 });
+            applyDamage(t, u.subDamage, u);
+          }
+        }
+      }
+    }
+  };
+
+  updateTeam(Battle.allies, Battle.enemies);
+  updateTeam(Battle.enemies, Battle.allies);
+
+  // 投射物與飛彈尾跡
+  for (let i = Battle.projectiles.length - 1; i >= 0; i--) {
+    const p = Battle.projectiles[i];
+    p.life -= dt;
+    if (p.homing) {
+      if (!p.target || !p.target.alive) {
+        p.target = findTarget(p, p.team === 'ally' ? Battle.enemies : Battle.allies);
+      }
+      if (p.target) {
+        const dx = p.target.x - p.x;
+        const dy = p.target.y - p.y;
+        const d = Math.hypot(dx, dy) || 1;
+        const spd = 210;
+        p.vx += ((dx / d) * spd - p.vx) * 5 * dt;
+        p.vy += ((dy / d) * spd - p.vy) * 5 * dt;
+      }
+      p.trail.push({ x: p.x, y: p.y });
+      if (p.trail.length > 7) p.trail.shift();
+    }
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+
+    let hit = false;
+    const foes = p.team === 'ally' ? Battle.enemies : Battle.allies;
+    for (const f of foes) {
+      if (!f.alive) continue;
+      const r = f.cls === 'capital' ? 17 : (f.cls === 'escort' ? 10 : 6);
+      if (Math.hypot(p.x - f.x, p.y - f.y) <= r) {
+        applyDamage(f, p.damage, p.attacker);
+        spawnExplosion(p.x, p.y, p.color, p.homing ? 6 : 3);
+        hit = true;
+        break;
+      }
+    }
+    if (hit || p.life <= 0 || p.x < -10 || p.x > Battle.width + 10) {
+      Battle.projectiles.splice(i, 1);
+    }
+  }
+
+  for (let i = Battle.beams.length - 1; i >= 0; i--) {
+    Battle.beams[i].life -= dt;
+    if (Battle.beams[i].life <= 0) Battle.beams.splice(i, 1);
+  }
+  for (let i = Battle.particles.length - 1; i >= 0; i--) {
+    const pt = Battle.particles[i];
+    pt.x += pt.vx * dt; pt.y += pt.vy * dt;
+    pt.vx *= 0.94; pt.vy *= 0.94;
+    pt.life -= dt;
+    if (pt.life <= 0) Battle.particles.splice(i, 1);
+  }
+  for (let i = Battle.floats.length - 1; i >= 0; i--) {
+    Battle.floats[i].y -= 24 * dt;
+    Battle.floats[i].life -= dt;
+    if (Battle.floats[i].life <= 0) Battle.floats.splice(i, 1);
+  }
+
+  // 勝負判定
+  const aAlive = Battle.allies.filter(u => u.alive).length;
+  const eAlive = Battle.enemies.filter(u => u.alive).length;
+  if (!Battle.finished && (aAlive === 0 || eAlive === 0)) {
+    Battle.finished = true;
+    showBattleResult(aAlive > 0);
+  }
+}
+
+function renderBattle(): void {
+  const ctx = bCtx;
+  const W = Battle.width, H = Battle.height;
+  ctx.save();
+  if (Battle.shake > 0) {
+    ctx.translate((Math.random() - 0.5) * Battle.shake * 2, (Math.random() - 0.5) * Battle.shake * 2);
+  }
+
+  // 1. HD-2D 深空大氣漸層背景（冷藍 ↔ 暮紫星雲）
+  const bgGrad = ctx.createLinearGradient(0, 0, W, H);
+  bgGrad.addColorStop(0, '#040a1d');
+  bgGrad.addColorStop(0.45, '#070c22');
+  bgGrad.addColorStop(1, '#190a2b');
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, W, H);
+
+  // 雙側星雲柔光體積霧
+  const leftNeb = ctx.createRadialGradient(W * 0.16, H * 0.45, 10, W * 0.16, H * 0.45, W * 0.55);
+  leftNeb.addColorStop(0, 'rgba(0, 195, 255, 0.16)');
+  leftNeb.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = leftNeb; ctx.fillRect(0, 0, W, H);
+
+  const rightNeb = ctx.createRadialGradient(W * 0.86, H * 0.52, 10, W * 0.86, H * 0.52, W * 0.55);
+  rightNeb.addColorStop(0, 'rgba(180, 60, 255, 0.2)');
+  rightNeb.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = rightNeb; ctx.fillRect(0, 0, W, H);
+
+  // 2. 遠景視差小行星 / 殘骸剪影（帶微弱邊緣背光）
+  for (const db of Battle.debris) {
+    ctx.fillStyle = db.shade;
+    ctx.fillRect(Math.round(db.x), Math.round(db.y), Math.round(db.w), Math.round(db.h));
+    ctx.fillStyle = 'rgba(0, 229, 255, 0.12)';
+    ctx.fillRect(Math.round(db.x), Math.round(db.y), Math.round(db.w), 1);
+  }
+
+  // 3. 多層閃爍星點
+  for (const st of Battle.stars) {
+    const a = 0.5 + 0.5 * Math.sin(Battle.elapsed * 3 + st.tw);
+    ctx.globalAlpha = a;
+    ctx.fillStyle = st.c;
+    ctx.fillRect(Math.round(st.x), Math.round(st.y), st.s, st.s);
+  }
+  ctx.globalAlpha = 1;
+
+  // 4. HD-2D 景深柔焦光斑 (Bokeh Motes)
+  for (const bk of Battle.bokeh) {
+    const g = ctx.createRadialGradient(bk.x, bk.y, 1, bk.x, bk.y, bk.r);
+    g.addColorStop(0, bk.c);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(bk.x, bk.y, bk.r, 0, Math.PI * 2); ctx.fill();
+  }
+
+  const flicker = (Math.sin(Battle.elapsed * 22) + 1) * 0.5;
+
+  // 5. 體積光暈層 (Additive Bloom: 引擎尾光 + 異星生物能量場)
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (const u of Battle.allies) {
+    if (!u.alive) continue;
+    const gr = u.cls === 'capital' ? 28 : (u.cls === 'escort' ? 14 : 7);
+    const ex = u.x - (u.cls === 'capital' ? 14 : (u.cls === 'escort' ? 8 : 3));
+    const g = ctx.createRadialGradient(ex, u.y, 1, ex, u.y, gr);
+    g.addColorStop(0, u.shield > 0 ? 'rgba(0, 229, 255, 0.36)' : 'rgba(0, 229, 255, 0.22)');
+    g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(ex, u.y, gr, 0, Math.PI * 2); ctx.fill();
+  }
+  for (const u of Battle.enemies) {
+    if (!u.alive) continue;
+    const gr = u.cls === 'capital' ? 30 : (u.cls === 'escort' ? 14 : 7);
+    const g = ctx.createRadialGradient(u.x, u.y, 1, u.x, u.y, gr);
+    g.addColorStop(0, 'rgba(255, 59, 130, 0.24)');
+    g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(u.x, u.y, gr, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // 雷射光束 Bloom 外暈 + 白芯
+  for (const b of Battle.beams) {
+    ctx.strokeStyle = b.color;
+    ctx.globalAlpha = 0.35;
+    ctx.lineWidth = b.width * 3.2;
+    ctx.beginPath();
+    ctx.moveTo(Math.round(b.x1), Math.round(b.y1));
+    ctx.lineTo(Math.round(b.x2), Math.round(b.y2));
+    ctx.stroke();
+
+    ctx.globalAlpha = 0.95;
+    ctx.lineWidth = b.width;
+    ctx.stroke();
+
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = Math.max(0.8, b.width * 0.4);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+
+  // 爆炸衝擊波光環
+  for (const sw of Battle.shockwaves) {
+    const a = Math.max(0, sw.life / sw.maxLife);
+    ctx.strokeStyle = sw.color;
+    ctx.globalAlpha = a * 0.75;
+    ctx.lineWidth = 2 + a * 2;
+    ctx.beginPath();
+    ctx.arc(Math.round(sw.x), Math.round(sw.y), Math.round(sw.r), 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  ctx.restore();
+
+  // 6. 飛彈尾跡 & 實彈
+  for (const p of Battle.projectiles) {
+    if (p.homing && p.trail.length > 1) {
+      ctx.strokeStyle = 'rgba(255, 190, 59, 0.65)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(p.trail[0].x, p.trail[0].y);
+      for (const tp of p.trail) ctx.lineTo(tp.x, tp.y);
+      ctx.stroke();
+    }
+    ctx.fillStyle = p.color;
+    ctx.fillRect(Math.round(p.x - 2), Math.round(p.y - 2), p.homing ? 4 : 5, p.homing ? 4 : 2);
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(Math.round(p.x - 1), Math.round(p.y - 1), 2, 1);
+  }
+
+  // 7. 銳利像素主體 (我方艦隊 & 敵方異星)
+  ctx.imageSmoothingEnabled = false;
+  for (const u of Battle.allies) {
+    if (!u.alive) continue;
+    drawPixelShip(ctx, u.x, u.y, u, { scale: u.cls === 'capital' ? 1.8 : (u.cls === 'escort' ? 1.15 : 1.1), flicker, shield: u.shield });
+    if (u.hp < u.maxHp || u.cls === 'capital') {
+      const bw = u.cls === 'capital' ? 32 : (u.cls === 'escort' ? 16 : 8);
+      const by = u.y - (u.cls === 'capital' ? 16 : (u.cls === 'escort' ? 11 : 6));
+      ctx.fillStyle = '#081122';
+      ctx.fillRect(Math.round(u.x - bw / 2), Math.round(by), bw, 3);
+      ctx.fillStyle = u.shield > 0 ? '#00e5ff' : '#38f28d';
+      ctx.fillRect(Math.round(u.x - bw / 2), Math.round(by), Math.round(bw * (u.hp / u.maxHp)), 3);
+    }
+  }
+  for (const u of Battle.enemies) {
+    if (!u.alive) continue;
+    drawPixelAlien(ctx, u.x, u.y, u, { flicker });
+    if (u.hp < u.maxHp || u.cls === 'capital') {
+      const bw = u.cls === 'capital' ? 32 : (u.cls === 'escort' ? 16 : 8);
+      const by = u.y - (u.cls === 'capital' ? 16 : (u.cls === 'escort' ? 11 : 6));
+      ctx.fillStyle = '#1b0b1f';
+      ctx.fillRect(Math.round(u.x - bw / 2), Math.round(by), bw, 3);
+      ctx.fillStyle = '#ff3b5c';
+      ctx.fillRect(Math.round(u.x - bw / 2), Math.round(by), Math.round(bw * (u.hp / u.maxHp)), 3);
+    }
+  }
+
+  // 8. 發光爆炸像素火花
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (const pt of Battle.particles) {
+    ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+    ctx.fillStyle = pt.color;
+    ctx.fillRect(Math.round(pt.x), Math.round(pt.y), pt.size, pt.size);
+  }
+  ctx.restore();
+
+  // 9. 傷害跳字（加黑描邊更清晰）
+  ctx.font = 'bold 10px monospace';
+  ctx.textAlign = 'center';
+  for (const fl of Battle.floats) {
+    ctx.fillStyle = '#02040a';
+    ctx.fillText(fl.txt, Math.round(fl.x) + 1, Math.round(fl.y) + 1);
+    ctx.fillStyle = fl.color;
+    ctx.fillText(fl.txt, Math.round(fl.x), Math.round(fl.y));
+  }
+
+  // 10. HD-2D Tilt-Shift 景深暗角與上下柔焦霧帶
+  const topBand = ctx.createLinearGradient(0, 0, 0, H * 0.14);
+  topBand.addColorStop(0, 'rgba(3, 6, 18, 0.72)');
+  topBand.addColorStop(1, 'rgba(3, 6, 18, 0)');
+  ctx.fillStyle = topBand; ctx.fillRect(0, 0, W, H * 0.14);
+
+  const botBand = ctx.createLinearGradient(0, H * 0.86, 0, H);
+  botBand.addColorStop(0, 'rgba(3, 6, 18, 0)');
+  botBand.addColorStop(1, 'rgba(3, 6, 18, 0.75)');
+  ctx.fillStyle = botBand; ctx.fillRect(0, H * 0.86, W, H * 0.14);
+
+  const vig = ctx.createRadialGradient(W * 0.5, H * 0.5, Math.min(W, H) * 0.34, W * 0.5, H * 0.5, Math.max(W, H) * 0.72);
+  vig.addColorStop(0, 'rgba(0,0,0,0)');
+  vig.addColorStop(1, 'rgba(2, 5, 14, 0.62)');
+  ctx.fillStyle = vig; ctx.fillRect(0, 0, W, H);
+
+  // 技能/主艦爆炸全畫面微閃
+  if (Battle.screenFlash > 0) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = Battle.screenFlash * 0.45;
+    ctx.fillStyle = Battle.flashColor;
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+  }
+
+  ctx.restore();
+
+  // 更新戰鬥 HUD
+  const aAlive = Battle.allies.filter(u => u.alive);
+  const eAlive = Battle.enemies.filter(u => u.alive);
+  const aHp = aAlive.reduce((s, u) => s + u.hp, 0);
+  const aMax = Battle.allies.reduce((s, u) => s + u.maxHp, 0) || 1;
+  const eHp = eAlive.reduce((s, u) => s + u.hp, 0);
+  const eMax = Battle.enemies.reduce((s, u) => s + u.maxHp, 0) || 1;
+
+  const setTxt = (id: string, txt: string) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
+  const setW = (id: string, w: string) => { const el = document.getElementById(id); if (el) el.style.width = w; };
+
+  setTxt('b-ally-cnt', String(aAlive.length));
+  setTxt('b-enemy-cnt', String(eAlive.length));
+  setW('b-ally-hp', `${Math.round(aHp / aMax * 100)}%`);
+  setW('b-enemy-hp', `${Math.round(eHp / eMax * 100)}%`);
+  setTxt('b-ally-hp-txt', `${Math.round(aHp / aMax * 100)}%`);
+  setTxt('b-enemy-hp-txt', `${Math.round(eHp / eMax * 100)}%`);
+
+  const sec = Math.floor(Battle.elapsed);
+  setTxt('battle-time', `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`);
+
+  document.getElementById('skill-salvo')?.classList.toggle('cooling', Battle.cdSalvo > 0);
+  document.getElementById('skill-shield')?.classList.toggle('cooling', Battle.cdShield > 0);
+  setTxt('cd-salvo', `${Math.ceil(Battle.cdSalvo)}s`);
+  setTxt('cd-shield', `${Math.ceil(Battle.cdShield)}s`);
+}
+
+function battleLoop(ts: number): void {
+  if (!Battle.active) return;
+  const dt = Math.min(0.05, (ts - Battle.lastTs) / 1000);
+  Battle.lastTs = ts;
+  stepBattle(dt);
+  renderBattle();
+  Battle.rafId = requestAnimationFrame(battleLoop);
+}
+
+function showBattleResult(victory: boolean): void {
+  persistFleetDamage();
+  const modal = document.getElementById('battle-result-modal');
+  const title = document.getElementById('res-title');
+  const sub = document.getElementById('res-subtitle');
+  const list = document.getElementById('res-loot-list');
+  modal?.classList.add('active');
+  if (!title || !sub || !list) return;
+
+  if (victory) {
+    title.textContent = '戰鬥勝利！';
+    title.style.color = 'var(--green)';
+    sub.textContent = '異星艦隊已全數清除，戰利品已回收';
+    const metalGain = 60 + Battle.level * 45;
+    const energyGain = 40 + Battle.level * 30;
+    State.metal += metalGain;
+    State.energy += energyGain;
+    const expGain = Battle.useMaxPreset ? 0 : (30 + Battle.level * 15);
+    let rescuedCrew = null;
+    if (!Battle.useMaxPreset) {
+      State.missionStats.wins += 1;
+      addTechExp(expGain);
+      if (Math.random() < 0.03) {
+        rescuedCrew = addCrewCandidate('戰場營救');
+      }
+    }
+
+    const drops = [];
+    const dropCnt = Battle.useMaxPreset ? 2 : 1;
+    for (let i = 0; i < dropCnt; i++) {
+      const p = rollRandomPart(true);
+      addPart(p.id, 1);
+      drops.push(p);
+    }
+
+    if (Battle.sourceObjId) {
+      State.mapObjects = State.mapObjects.filter(o => o.id !== Battle.sourceObjId);
+      Battle.sourceObjId = null;
+    }
+    updateTopHUD();
+    Hooks.updateMapHUD();
+
+    list.innerHTML = `
+        <div style="color:#9ad1ff">⬡ 金屬物資 +${metalGain}</div>
+        <div style="color:var(--amber)">⚡ 能量補給 +${energyGain}</div>
+        ${expGain > 0 ? `<div style="color:#00e5ff">🔬 科技經驗 +${expGain} EXP</div>` : ''}
+        ${rescuedCrew ? `<div style="color:${CREW_RANK_META[rescuedCrew.rank].color}">👨‍🚀 營救人員：[${CREW_RANK_META[rescuedCrew.rank].label}] ${rescuedCrew.name}（已入候補名單）</div>` : ''}
+        ${drops.map(p => `<div style="color:${RARITY_META[p.rarity].color}">📦 掉落部件：[${RARITY_META[p.rarity].label}] ${p.name}</div>`).join('')}
+      `;
+  } else {
+    title.textContent = '艦隊受創撤離';
+    title.style.color = 'var(--red)';
+    sub.textContent = '建議前往「艦隊編組」強化部件或增加編制';
+    list.innerHTML = `<div style="color:var(--text-dim)">已啟動緊急躍遷脫離戰場。受損單位需前往「補給站」維修，或等待隨時間自動修復（0→100% 約 30 分鐘）。</div>`;
+  }
+}
+
+export function initBattleView(): void {
+  const ov = document.getElementById('battle-overlay');
+  const cv = document.getElementById('battle-canvas') as HTMLCanvasElement | null;
+  if (!ov || !cv) return;
+  const ctx = cv.getContext('2d');
+  if (!ctx) return;
+  bOverlay = ov;
+  bCanvas = cv;
+  bCtx = ctx;
+
+  // 艦長手動技能 1：主砲齊射
+  document.getElementById('skill-salvo')?.addEventListener('click', () => {
+    SFX.unlock();
+    if (Battle.cdSalvo > 0 || Battle.finished) return;
+    Battle.cdSalvo = 8;
+    SFX.salvo();
+    Battle.shake = 6;
+    Battle.screenFlash = 0.32;
+    Battle.flashColor = '#ff5c7a';
+    const logEl = document.getElementById('battle-log');
+    if (logEl) logEl.textContent = '指令：主砲齊射！全主力貫穿光束發射！';
+
+    const shooters = Battle.allies.filter(u => u.alive && u.cls !== 'bot');
+    const list = shooters.length ? shooters : Battle.allies.filter(u => u.alive).slice(0, 4);
+    list.forEach(u => {
+      const target = findTarget(u, Battle.enemies);
+      if (!target) return;
+      Battle.beams.push({ x1: u.x, y1: u.y, x2: target.x, y2: target.y, color: '#ff3b5c', width: u.cls === 'capital' ? 6 : 3, life: 0.32 });
+      applyDamage(target, u.damage * 2.4 + 45, u);
+      spawnExplosion(target.x, target.y, '#00e5ff', 10);
+      // 附帶齊射追蹤飛彈
+      Battle.projectiles.push({
+        x: u.x, y: u.y, vx: 120, vy: (Math.random() - 0.5) * 160,
+        color: '#ffbe3b', damage: 32, team: 'ally', attacker: u, target,
+        homing: true, life: 2.5, trail: []
+      });
+    });
+  });
+
+  // 艦長手動技能 2：護盾超載 / 緊急維修
+  document.getElementById('skill-shield')?.addEventListener('click', () => {
+    SFX.unlock();
+    if (Battle.cdShield > 0 || Battle.finished) return;
+    Battle.cdShield = 10;
+    SFX.shield();
+    Battle.screenFlash = 0.28;
+    Battle.flashColor = '#00e5ff';
+    const logEl = document.getElementById('battle-log');
+    if (logEl) logEl.textContent = '指令：護盾超載！全艦隊裝甲回復與護盾展開！';
+
+    for (const u of Battle.allies) {
+      if (!u.alive) continue;
+      u.shield += Math.round(u.maxHp * 0.38);
+      u.hp = Math.min(u.maxHp, u.hp + Math.round(u.maxHp * 0.22));
+      spawnExplosion(u.x, u.y, '#38f28d', 4);
+    }
+  });
+
+  document.getElementById('b-preset-my')?.addEventListener('click', () => {
+    SFX.unlock();
+    startBattle({ mode: Battle.mode, useMaxPreset: false, sourceObjId: Battle.sourceObjId, level: Battle.level });
+  });
+  document.getElementById('b-preset-max')?.addEventListener('click', () => {
+    SFX.unlock();
+    startBattle({ mode: Battle.mode, useMaxPreset: true, sourceObjId: Battle.sourceObjId, level: Battle.level });
+  });
+  document.getElementById('b-exit-btn')?.addEventListener('click', () => { SFX.unlock(); closeBattle(); });
+  document.getElementById('res-replay-btn')?.addEventListener('click', () => {
+    SFX.unlock();
+    startBattle({ mode: Battle.mode, useMaxPreset: Battle.useMaxPreset, level: Battle.level });
+  });
+  document.getElementById('res-return-btn')?.addEventListener('click', () => { SFX.unlock(); closeBattle(); });
+}

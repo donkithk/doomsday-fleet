@@ -1,0 +1,265 @@
+export type Rarity = 'common' | 'uncommon' | 'rare' | 'epic';
+export type UnitClass = 'capital' | 'escort' | 'bot';
+export type PartCategory = 'ship' | 'bot';
+export type SlotKey = 'hull' | 'core' | 'engine' | 'bridge' | 'weapon1' | 'armor' | 'weapon2' | 'gadget';
+export type CrewRank = 'common' | 'rare' | 'epic' | 'legendary';
+export type CrewRole = 'captain' | 'crew' | 'pilot';
+export type ActiveTab = 'explore' | 'hangar' | 'battle';
+export type HangarTab = 'build' | 'refit' | 'inv' | 'tech' | 'crew';
+
+export interface RarityMeta {
+  label: string;
+  color: string;
+  mult: number;
+  weight: number;
+}
+
+export interface SlotDef {
+  key: SlotKey;
+  label: string;
+  required: boolean;
+}
+
+export interface PartStats {
+  hp?: number;
+  armor?: number;
+  energyCap?: number;
+  speed?: number;
+  evade?: number;
+  accuracy?: number;
+  crit?: number;
+  lockSpeed?: number;
+  ecm?: number;
+  damage?: number;
+  fireRate?: number;
+  range?: number;
+  weaponType?: string;
+  subDamage?: number;
+  subRate?: number;
+  subType?: string;
+  regen?: number;
+  slots?: number;
+  size?: number;
+}
+
+export interface Part {
+  id: string;
+  name: string;
+  category: PartCategory;
+  shipClass?: 'capital' | 'escort';
+  slot: SlotKey;
+  rarity: Rarity;
+  powerDelta: number;
+  stats: PartStats;
+  color: string;
+  style: string;
+}
+
+export type LoadOut = Partial<Record<SlotKey, string>>;
+
+export interface UnitStats {
+  hp: number;
+  armor: number;
+  energyCap: number;
+  energyUse: number;
+  powerOver: boolean;
+  speed: number;
+  evade: number;
+  accuracy: number;
+  crit: number;
+  lockSpeed: number;
+  ecm: number;
+  damage: number;
+  fireRate: number;
+  range: number;
+  weaponType: string;
+  subDamage: number;
+  subRate: number;
+  subType: string | null;
+  regen: number;
+  size: number;
+  hullColor: string;
+  armorColor: string | null;
+  weaponColor: string;
+  hullStyle: string;
+  missingRequired: string[];
+}
+
+export interface FleetUnit {
+  id: string;
+  cls: UnitClass;
+  name: string;
+  loadOut: LoadOut;
+  hpRatio: number;
+}
+
+export interface BuildJob {
+  id: string;
+  cls: UnitClass;
+  name: string;
+  loadOut: LoadOut;
+  stage: 'fueling' | 'building';
+  done: number;
+  need: number;
+  totalTime?: number;
+  timeLeft: number;
+}
+
+export interface CrewSkill {
+  name: string;
+  desc: string;
+}
+
+export interface CrewMember {
+  id: string;
+  name: string;
+  gender: 'male' | 'female';
+  rank: CrewRank;
+  role: CrewRole;
+  hp: number;
+  atk: number;
+  def: number;
+  spd: number;
+  skill: CrewSkill;
+  skill2?: CrewSkill | null;
+  color: string;
+  hair: string;
+  accent: string;
+  assignedUnitId: string | null;
+}
+
+export interface TechDef {
+  id: string;
+  branch: string;
+  name: string;
+  tier: number;
+  max: number;
+  req?: string[];
+  reqAny2?: string[];
+  desc: string;
+}
+
+export interface MissionStats {
+  battleExp: number;
+  explored: number;
+  ruins: number;
+  wins: number;
+  stations: number;
+}
+
+export interface LevelUpTask {
+  name: string;
+  stat: keyof MissionStats;
+  target: number;
+}
+
+export interface MapObject {
+  id: string;
+  type: 'enemy' | 'ruin' | 'station';
+  q: number;
+  r: number;
+  lat: number;
+  lng: number;
+  level?: number;
+  metal?: number;
+  energy?: number;
+  lastUsedAt?: number;
+}
+
+export interface GameState {
+  metal: number;
+  coins: number;
+  tech: Record<string, number>;
+  techLevel: number;
+  techExp: number;
+  techPoints: number;
+  missionStats: MissionStats;
+  energy: number;
+  forgeSteps: number;
+  stepCarry: number;
+  buildQueue: BuildJob[];
+  crew: CrewMember[];
+  crewPool: CrewMember[];
+  recruitSecLeft: number;
+  fleet: Record<UnitClass, FleetUnit[]>;
+  inventory: Record<string, number>;
+  playerPos: { lat: number; lng: number };
+  exploredHexes: Set<string>;
+  mapObjects: MapObject[];
+  simMode: boolean;
+  gpsWatchId: number | null;
+  playerHeading: number;
+  targetHeading: number;
+  radarPulse: number;
+  activeTab: ActiveTab;
+  hangarTab: HangarTab;
+  buildClass: UnitClass;
+  buildDraft: LoadOut;
+  refitUnitId: string | null;
+  refitPreview: { slot: SlotKey; partId: string } | null;
+  invFilter: string;
+  invSlotFilter: string;
+  invSort: string;
+  crewRoleFilter: string;
+  crewSort: string;
+}
+
+export interface SpriteUnitLike {
+  cls: UnitClass;
+  hullColor?: string;
+  hullStyle?: string;
+  armorColor?: string | null;
+  weaponColor?: string;
+  size?: number;
+}
+
+export interface Fighter extends SpriteUnitLike {
+  id: string;
+  name: string;
+  team: 'ally' | 'enemy';
+  x: number;
+  y: number;
+  homeX: number;
+  homeY: number;
+  hp: number;
+  maxHp: number;
+  shield: number;
+  armor: number;
+  damage: number;
+  fireRate: number;
+  range: number;
+  speed: number;
+  evade: number;
+  accuracy: number;
+  crit: number;
+  weaponType: string;
+  subDamage: number;
+  subRate: number;
+  subType: string | null;
+  regen: number;
+  cdMain: number;
+  cdSub: number;
+  target: Fighter | null;
+  phase: number;
+  alive: boolean;
+}
+
+export interface BattleOptions {
+  mode?: 'sim' | 'explore';
+  useMaxPreset?: boolean;
+  sourceObjId?: string | null;
+  level?: number;
+}
+
+export interface WindowDebugExtensions {
+  State?: GameState;
+  FleetCloud?: unknown;
+  updateTopHUD?: () => void;
+  renderHangar?: () => void;
+  toast?: (msg: string, type?: string) => void;
+  supabase?: unknown;
+}
+
+declare global {
+  interface Window extends WindowDebugExtensions {}
+}
