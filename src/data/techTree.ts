@@ -46,3 +46,9 @@ export function getLevelUpTasks(lv: number): LevelUpTask[] {
     { name: '擊敗異星敵訊', stat: 'wins',      target: lv }
   ];
 }
+
+export function getNextTechExpTarget(lv: number): number {
+  const tasks = getLevelUpTasks(lv);
+  const expTask = tasks.find(t => t.stat === 'battleExp');
+  return expTask ? expTask.target : Math.max(60, lv * 120);
+}
