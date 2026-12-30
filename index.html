@@ -49,6 +49,7 @@
         <div><i style="background:#ffbe3b"></i>廢墟 (零件/幣/能)</div>
         <div><i style="background:#38f28d"></i>補給站 (20分)</div>
         <div><i style="background:#ff3b5c"></i>未知生物</div>
+        <div><i style="background:#f5c542;border:1px solid #00e5ff"></i>玩家駐點 (30分)</div>
       </div>
 
       <!-- 地圖縮放與事件可點擊範圍控制 -->
@@ -74,6 +75,17 @@
         </label>
       </div>
 
+      <!-- 駐點 2×2 選址預覽控制列 -->
+      <div id="outpost-place-bar" class="hidden">
+        <div class="outpost-place-title" id="outpost-place-title">🏰 駐點選址預覽（2×2 格）</div>
+        <div class="outpost-place-status" id="outpost-place-status">移動位置即可預覽 4 格佔地</div>
+        <input id="outpost-place-name" type="text" maxlength="16" placeholder="輸入駐點名稱（預設：指揮官前哨站）" class="acct-input" style="padding:5px 8px;font-size:11px">
+        <div class="outpost-place-btns">
+          <button id="outpost-place-confirm" class="px-btn primary" style="flex:1;padding:6px 8px;font-size:11px">✓ 確認建立</button>
+          <button id="outpost-place-cancel" class="px-btn" style="padding:6px 10px;font-size:11px">✕ 取消</button>
+        </div>
+      </div>
+
       <!-- 虛擬像素方向鍵 -->
       <div id="dpad-wrap">
         <div></div>
@@ -91,6 +103,7 @@
       <div id="map-actions">
         <button id="pedometer-btn" class="px-btn">🏃 計步感應: 關</button>
         <button id="mode-toggle-btn" class="px-btn amber">🕹 模擬模式</button>
+        <button id="outpost-btn" class="px-btn">🔒 駐點 (Lv5)</button>
         <button id="scan-btn" class="px-btn primary">📡 超頻廣域掃描</button>
         <button id="quick-battle-btn" class="px-btn danger">⚔ 模擬對戰測試</button>
       </div>
@@ -231,6 +244,17 @@
     </div>
 
     <div class="acct-footnote">登入後每次開新裝置都會自動計算離線期間嘅回血、回能量、建造完工同招募倒數。</div>
+  </div>
+</div>
+
+<!-- 玩家駐點管理彈窗（支援多駐點與未來科研／設施擴展） -->
+<div id="outpost-modal" class="acct-modal-backdrop" style="display:none">
+  <div class="acct-modal-card outpost-modal-card">
+    <div class="acct-modal-header">
+      <b id="outpost-modal-title">🏰 玩家駐點管理</b>
+      <button id="outpost-close-btn" class="px-btn" style="padding:2px 7px;font-size:10px">✕</button>
+    </div>
+    <div id="outpost-modal-body" class="outpost-modal-body"></div>
   </div>
 </div>
 

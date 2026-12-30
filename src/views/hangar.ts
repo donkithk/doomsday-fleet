@@ -737,6 +737,10 @@ function renderHangarTech(container: HTMLElement): void {
       State.techPoints += 2;
       SFX.build();
       toast(`🔬 [測試] 科技等級升至 Lv.${State.techLevel}（+2 科技點）`, 'success');
+      if (State.techLevel === 5) {
+        toast('🏰 已解鎖「玩家駐點」！可前往星圖建立 2×2 專屬基地', 'loot');
+      }
+      Hooks.updateMapHUD();
       renderHangar();
     });
   }
@@ -772,6 +776,10 @@ function renderHangarTech(container: HTMLElement): void {
       State.techPoints += 2;
       SFX.build();
       toast(`🔬 晉升成功！科技等級升至 Lv.${State.techLevel}，獲得 +2 科技點`, 'success');
+      if (State.techLevel === 5) {
+        toast('🏰 已解鎖「玩家駐點」！可前往星圖建立 2×2 專屬基地', 'loot');
+      }
+      Hooks.updateMapHUD();
       renderHangar();
       Hooks.scheduleAutoSave('tech_promote');
     });

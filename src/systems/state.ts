@@ -56,6 +56,7 @@ export const State: GameState = {
   playerPos: { lat: 22.3027, lng: 114.1772 }, // 預設九龍維多利亞港星域
   exploredHexes: new Set<string>(),
   mapObjects: [],
+  outposts: [],
   simMode: true, // true: 顯示虛擬方向鍵測試；false: 真實 GPS 定位
   gpsWatchId: null,
   playerHeading: -Math.PI / 2, // 目前船頭朝向（弧度，-PI/2 為朝北）
@@ -152,6 +153,32 @@ export function addTechExp(amount: number): void {
   if (isTechLevelUpReady()) {
     Hooks.toast(`🔬 Lv.${State.techLevel + 1} 升級任務全部完成！可前往「科技樹」晉升`, 'success');
   }
+}
+
+export const OUTPOST_UNLOCK_TECH_LV = 5;
+const OUTPOST_LOCAL_KEY = 'df_outposts_v1';
+
+export function getOutpostLimit(): number {
+  if (State.techLevel < OUTPOST_UNLOCK_TECH_LV) return 0;
+  // Lv5 起解鎖第 1 個駐點；預留日後隨科技等級提升增加上限
+  return 1;
+}
+
+export function saveOutpostsLocal(): void {
+  try {
+    window.localStorage.setItem(OUTPOST_LOCAL_KEY, JSON.stringify(State.outposts || []));
+  } catch (_) {}
+}
+
+export function loadOutpostsLocal(): void {
+  try {
+    const raw = window.localStorage.getItem(OUTPOST_LOCAL_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      State.outposts = parsed;
+    }
+  } catch (_) {}
 }
 
 export function getFleetLimit(cls: UnitClass): number {

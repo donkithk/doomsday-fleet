@@ -178,6 +178,25 @@ export interface MapObject {
   lastUsedAt?: number;
 }
 
+export interface OutpostModuleState {
+  lv: number;
+  data?: Record<string, unknown>;
+}
+
+export interface OutpostState {
+  id: string;
+  name: string;
+  q: number;              // 2×2 斜向平行四邊形錨點：(q,r), (q+1,r), (q,r+1), (q+1,r+1)
+  r: number;
+  lat: number;
+  lng: number;
+  level: number;
+  createdAt: number;
+  lastMovedAt: number;
+  lastRepairAt: number;
+  modules: Record<string, OutpostModuleState>;
+}
+
 export interface GameState {
   metal: number;
   coins: number;
@@ -198,6 +217,7 @@ export interface GameState {
   playerPos: { lat: number; lng: number };
   exploredHexes: Set<string>;
   mapObjects: MapObject[];
+  outposts: OutpostState[];
   simMode: boolean;
   gpsWatchId: number | null;
   playerHeading: number;
