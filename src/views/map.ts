@@ -151,7 +151,25 @@ let mapCanvas!: HTMLCanvasElement;
 let mapCtx!: CanvasRenderingContext2D;
 let screenObjectsCache: ScreenObject[] = [];
 let screenOutpostsCache: ScreenOutpost[] = [];
-let outpostPlaceMode: { active: boolean; relocateId: string | null } = { active: false, relocateId: null };
+let outpostPlaceMode: {
+  active: boolean;
+  relocateId: string | null;
+  anchorQ: number;
+  anchorR: number;
+  dragging: boolean;
+  dragPointerId: number | null;
+  dragOffsetQ: number;
+  dragOffsetR: number;
+} = {
+  active: false,
+  relocateId: null,
+  anchorQ: 0,
+  anchorR: 0,
+  dragging: false,
+  dragPointerId: null,
+  dragOffsetQ: 0.5,
+  dragOffsetR: 0.5
+};
 let selectedOutpostModalId: string | null = null;
 let outpostModalTimer: ReturnType<typeof setInterval> | null = null;
 let mapW = 120;
@@ -335,7 +353,102 @@ export function initMapWorld(): void {
   updateMapHUD();
 }
 
-function updateOutpostPlaceBar(curQ: number, curR: number): void {
+function isAnchorInPlaceRange(curQ: number, curR: number, anchorQ: number, anchorR: number): boolean {
+  let minD = Infinity;
+  let maxD = 0;
+  for (const cell of getOutpostFootprint(anchorQ, anchorR)) {
+    const d = hexDistance(curQ, curR, cell.q, cell.r);
+    if (d < minD) minD = d;
+    if (d > maxD) maxD = d;
+  }
+  return minD <= INTERACT_HEX_RANGE && maxD <= OUTPOST_INTERACT_HEX_RANGE;
+}
+
+function clampAnchorToPlaceRange(curQ: number, curR: number, targetQ: number, targetR: number): { q: number; r: number } {
+  if (isAnchorInPlaceRange(curQ, curR, targetQ, targetR)) {
+    return { q: targetQ, r: targetR };
+  }
+  let bestQ = curQ;
+  let bestR = curR;
+  let bestDist = Infinity;
+  for (let dr = -OUTPOST_INTERACT_HEX_RANGE; dr <= OUTPOST_INTERACT_HEX_RANGE; dr++) {
+    for (let dq = -OUTPOST_INTERACT_HEX_RANGE; dq <= OUTPOST_INTERACT_HEX_RANGE; dq++) {
+      const cq = curQ + dq;
+      const cr = curR + dr;
+      if (!isAnchorInPlaceRange(curQ, curR, cq, cr)) continue;
+      const d = Math.hypot(cq - targetQ, cr - targetR);
+      if (d < bestDist) {
+        bestDist = d;
+        bestQ = cq;
+        bestR = cr;
+      }
+    }
+  }
+  return { q: bestQ, r: bestR };
+}
+
+function findBestInitialAnchor(curQ: number, curR: number, excludeOutpostId?: string): { q: number; r: number } {
+  if (validateOutpostPlacement(curQ, curR, excludeOutpostId).ok) {
+    return { q: curQ, r: curR };
+  }
+  let bestQ = curQ;
+  let bestR = curR;
+  let bestScore = Infinity;
+  for (let dr = -OUTPOST_INTERACT_HEX_RANGE; dr <= OUTPOST_INTERACT_HEX_RANGE; dr++) {
+    for (let dq = -OUTPOST_INTERACT_HEX_RANGE; dq <= OUTPOST_INTERACT_HEX_RANGE; dq++) {
+      const cq = curQ + dq;
+      const cr = curR + dr;
+      if (!isAnchorInPlaceRange(curQ, curR, cq, cr)) continue;
+      if (!validateOutpostPlacement(cq, cr, excludeOutpostId).ok) continue;
+      const score = Math.hypot(dq + 0.5, dr + 0.5);
+      if (score < bestScore) {
+        bestScore = score;
+        bestQ = cq;
+        bestR = cr;
+      }
+    }
+  }
+  return { q: bestQ, r: bestR };
+}
+
+function screenCssToAxial(cssX: number, cssY: number): { qf: number; rf: number } | null {
+  const ov = document.getElementById('map-ship-overlay') as HTMLCanvasElement | null;
+  const rect = mapCanvas.getBoundingClientRect();
+  const W = (ov && ov.width) ? ov.width : rect.width;
+  const H = (ov && ov.height) ? ov.height : rect.height;
+  if (!W || !H) return null;
+
+  const pitchRad = mapPitch * Math.PI / 180;
+  const sinP = Math.sin(pitchRad);
+  const cosP = Math.cos(pitchRad);
+  const D = H * 0.9;
+  const cx = W / 2;
+  const cy = H / 2 + H * 0.1 * sinP;
+
+  const uy = cssY - cy;
+  const denomY = cosP + (uy * sinP) / D;
+  if (denomY < 0.15) return null;
+  const dy = uy / denomY;
+  const denom = 1 - (dy * sinP) / D;
+  if (denom < 0.35 || denom > 3.6) return null;
+  const dx = (cssX - cx) * denom;
+
+  const yawC = Math.cos(mapYaw);
+  const yawS = Math.sin(mapYaw);
+  const ddx = dx * yawC + dy * yawS;
+  const ddy = -dx * yawS + dy * yawC;
+
+  const px = (State.playerPos.lng - ORIGIN_LNG) * WORLD_SCALE_LNG;
+  const py = (ORIGIN_LAT - State.playerPos.lat) * WORLD_SCALE_LAT;
+  const wx = px + ddx / mapZoom;
+  const wy = py + ddy / mapZoom;
+
+  const qf = (Math.sqrt(3) / 3 * wx - wy / 3) / HEX_SIZE;
+  const rf = (2 / 3 * wy) / HEX_SIZE;
+  return { qf, rf };
+}
+
+function updateOutpostPlaceBar(anchorQ: number, anchorR: number): void {
   const bar = document.getElementById('outpost-place-bar');
   if (!bar) return;
   if (!outpostPlaceMode.active) {
@@ -360,17 +473,17 @@ function updateOutpostPlaceBar(curQ: number, curR: number): void {
     nameInput.style.display = isRelocate ? 'none' : '';
   }
 
-  const check = validateOutpostPlacement(curQ, curR, outpostPlaceMode.relocateId || undefined);
+  const check = validateOutpostPlacement(anchorQ, anchorR, outpostPlaceMode.relocateId || undefined);
   const canAfford = !isRelocate || (State.metal >= OUTPOST_RELOCATE_COST.metal && State.coins >= OUTPOST_RELOCATE_COST.coins);
   if (statusEl) {
     if (!check.ok) {
-      statusEl.textContent = `⚠ 無法設於此處：${check.reason}`;
+      statusEl.textContent = `⚠ 無法設於此處：${check.reason}（可拖拉綠色四格改位）`;
       statusEl.classList.add('invalid');
     } else if (!canAfford) {
       statusEl.textContent = `⚠ 資源不足（需 ${OUTPOST_RELOCATE_COST.metal} 金屬 + ${OUTPOST_RELOCATE_COST.coins} 金幣）`;
       statusEl.classList.add('invalid');
     } else {
-      statusEl.textContent = `✓ 2×2 格區域清空可用（錨點 ${curQ}, ${curR}）`;
+      statusEl.textContent = `✓ 可建立（錨點 ${anchorQ}, ${anchorR}）· 拖拉或點擊範圍內格仔微調位置`;
       statusEl.classList.remove('invalid');
     }
   }
@@ -416,7 +529,10 @@ export function updateMapHUD(): void {
     }
   }
   if (outpostPlaceMode.active) {
-    updateOutpostPlaceBar(cur.q, cur.r);
+    const clamped = clampAnchorToPlaceRange(cur.q, cur.r, outpostPlaceMode.anchorQ, outpostPlaceMode.anchorR);
+    outpostPlaceMode.anchorQ = clamped.q;
+    outpostPlaceMode.anchorR = clamped.r;
+    updateOutpostPlaceBar(outpostPlaceMode.anchorQ, outpostPlaceMode.anchorR);
   }
 }
 
@@ -928,17 +1044,56 @@ function renderMapFrame(ts: number): void {
   }
 
   if (outpostPlaceMode.active) {
-    const previewCheck = validateOutpostPlacement(curHex.q, curHex.r, outpostPlaceMode.relocateId || undefined);
+    // 淡淡標示可選範圍（3 格內）令玩家一眼睇清可拖拉區域
+    for (let dr = -OUTPOST_INTERACT_HEX_RANGE; dr <= OUTPOST_INTERACT_HEX_RANGE; dr++) {
+      for (let dq = -OUTPOST_INTERACT_HEX_RANGE; dq <= OUTPOST_INTERACT_HEX_RANGE; dq++) {
+        const hq = curHex.q + dq;
+        const hr = curHex.r + dr;
+        const d = hexDistance(curHex.q, curHex.r, hq, hr);
+        if (d > OUTPOST_INTERACT_HEX_RANGE) continue;
+        drawProjectedHex(
+          hq,
+          hr,
+          'rgba(56, 242, 141, 0.04)',
+          d === OUTPOST_INTERACT_HEX_RANGE ? 'rgba(56, 242, 141, 0.36)' : 'rgba(56, 242, 141, 0.14)',
+          d === OUTPOST_INTERACT_HEX_RANGE ? 1.4 : 0.8
+        );
+      }
+    }
+
+    const aq = outpostPlaceMode.anchorQ;
+    const ar = outpostPlaceMode.anchorR;
+    const previewCheck = validateOutpostPlacement(aq, ar, outpostPlaceMode.relocateId || undefined);
     const pulse = 0.5 + 0.5 * Math.sin(t * 5);
-    for (const cell of getOutpostFootprint(curHex.q, curHex.r)) {
+    for (const cell of getOutpostFootprint(aq, ar)) {
       const blocked = previewCheck.blockedKeys.has(`${cell.q},${cell.r}`);
       drawProjectedHex(
         cell.q,
         cell.r,
-        blocked ? `rgba(255, 59, 92, ${0.26 + pulse * 0.18})` : `rgba(56, 242, 141, ${0.22 + pulse * 0.16})`,
+        blocked ? `rgba(255, 59, 92, ${0.28 + pulse * 0.18})` : `rgba(56, 242, 141, ${0.24 + pulse * 0.18})`,
         blocked ? '#ff3b5c' : '#38f28d',
-        2.2
+        2.4
       );
+    }
+
+    // 2×2 中心顯示拖拉提示標記
+    const pCenter = getOutpostCenterWorld(aq, ar, HEX_SIZE);
+    const pc = proj(pCenter.wx, pCenter.wy);
+    if (pc) {
+      const lbl = outpostPlaceMode.dragging ? '✥ 拖拉中…' : '✥ 拖拉選位';
+      c.save();
+      c.font = 'bold 10px monospace';
+      const tw = c.measureText(lbl).width;
+      c.fillStyle = 'rgba(4, 14, 30, 0.86)';
+      c.strokeStyle = previewCheck.ok ? '#38f28d' : '#ff3b5c';
+      c.lineWidth = 1.2;
+      c.fillRect(pc.x - tw / 2 - 6, pc.y - 10, tw + 12, 20);
+      c.strokeRect(pc.x - tw / 2 - 6, pc.y - 10, tw + 12, 20);
+      c.fillStyle = previewCheck.ok ? '#b8ffd6' : '#ffb4c2';
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText(lbl, pc.x, pc.y + 0.5);
+      c.restore();
     }
   }
 
@@ -1371,6 +1526,8 @@ export function initMapView(): void {
   mapCanvas.addEventListener('touchstart', (e) => {
     if (e.touches.length === 2) {
       isPinching = true;
+      outpostPlaceMode.dragging = false;
+      outpostPlaceMode.dragPointerId = null;
       const [t0, t1] = [e.touches[0], e.touches[1]];
       lastPinchDist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
       lastPinchAngle = Math.atan2(t1.clientY - t0.clientY, t1.clientX - t0.clientX);
@@ -1403,14 +1560,63 @@ export function initMapView(): void {
     }
   }, { passive: true });
 
-  // 地圖點擊採集 / 進入戰鬥 / 開啟駐點（以 CSS 像素半徑判定，重疊時優先選最近嘅物件）
+  // 駐點 2×2 選址拖拉移動（單指拖拉／點擊可選範圍內格仔）
+  mapCanvas.addEventListener('pointermove', (e) => {
+    if (!outpostPlaceMode.active || !outpostPlaceMode.dragging || isPinching) return;
+    if (outpostPlaceMode.dragPointerId !== null && e.pointerId !== outpostPlaceMode.dragPointerId) return;
+    const rect = mapCanvas.getBoundingClientRect();
+    const axial = screenCssToAxial(e.clientX - rect.left, e.clientY - rect.top);
+    if (!axial) return;
+    const curHex = worldToHex(State.playerPos.lat, State.playerPos.lng);
+    const desired = axialRound(axial.qf - outpostPlaceMode.dragOffsetQ, axial.rf - outpostPlaceMode.dragOffsetR);
+    const clamped = clampAnchorToPlaceRange(curHex.q, curHex.r, desired.q, desired.r);
+    if (clamped.q !== outpostPlaceMode.anchorQ || clamped.r !== outpostPlaceMode.anchorR) {
+      outpostPlaceMode.anchorQ = clamped.q;
+      outpostPlaceMode.anchorR = clamped.r;
+      updateOutpostPlaceBar(clamped.q, clamped.r);
+    }
+  });
+  const endOutpostDrag = (e: PointerEvent) => {
+    if (outpostPlaceMode.dragPointerId !== null && e.pointerId !== outpostPlaceMode.dragPointerId) return;
+    outpostPlaceMode.dragging = false;
+    outpostPlaceMode.dragPointerId = null;
+  };
+  mapCanvas.addEventListener('pointerup', endOutpostDrag);
+  mapCanvas.addEventListener('pointercancel', endOutpostDrag);
+
+  // 地圖點擊採集 / 進入戰鬥 / 開啟駐點 / 駐點拖拉選址
   mapCanvas.addEventListener('pointerdown', (e) => {
-    if (isPinching || Date.now() < suppressClickUntil || outpostPlaceMode.active) return;
+    if (isPinching || Date.now() < suppressClickUntil) return;
     SFX.unlock();
     const rect = mapCanvas.getBoundingClientRect();
     const clickX = e.clientX - rect.left;
     const clickY = e.clientY - rect.top;
     const curHex = worldToHex(State.playerPos.lat, State.playerPos.lng);
+
+    // 駐點選址模式：支援拖拉綠色四格或點擊範圍內任意格仔
+    if (outpostPlaceMode.active) {
+      const axial = screenCssToAxial(clickX, clickY);
+      if (!axial) return;
+      const tappedHex = axialRound(axial.qf, axial.rf);
+      const onFootprint = getOutpostFootprint(outpostPlaceMode.anchorQ, outpostPlaceMode.anchorR)
+        .some(c => c.q === tappedHex.q && c.r === tappedHex.r);
+      if (onFootprint) {
+        outpostPlaceMode.dragOffsetQ = axial.qf - outpostPlaceMode.anchorQ;
+        outpostPlaceMode.dragOffsetR = axial.rf - outpostPlaceMode.anchorR;
+      } else {
+        outpostPlaceMode.dragOffsetQ = 0.5;
+        outpostPlaceMode.dragOffsetR = 0.5;
+        const desired = axialRound(axial.qf - 0.5, axial.rf - 0.5);
+        const clamped = clampAnchorToPlaceRange(curHex.q, curHex.r, desired.q, desired.r);
+        outpostPlaceMode.anchorQ = clamped.q;
+        outpostPlaceMode.anchorR = clamped.r;
+        updateOutpostPlaceBar(clamped.q, clamped.r);
+      }
+      outpostPlaceMode.dragging = true;
+      outpostPlaceMode.dragPointerId = e.pointerId;
+      try { mapCanvas.setPointerCapture(e.pointerId); } catch (_) {}
+      return;
+    }
 
     // 優先檢查是否點到玩家駐點（3 格 ≈ 150m 範圍內可開啟）
     let hitOp: ScreenOutpost | null = null;
@@ -1599,30 +1805,37 @@ export function initMapView(): void {
   document.getElementById('outpost-place-confirm')?.addEventListener('click', () => {
     SFX.unlock();
     const cur = worldToHex(State.playerPos.lat, State.playerPos.lng);
-    const center = hexToWorld(cur.q, cur.r);
+    const aq = outpostPlaceMode.anchorQ;
+    const ar = outpostPlaceMode.anchorR;
+    if (!isAnchorInPlaceRange(cur.q, cur.r, aq, ar)) {
+      SFX.err();
+      toast('所選位置超出可建立範圍，請拖拉回範圍內', 'danger');
+      return;
+    }
+    const center = hexToWorld(aq, ar);
     if (outpostPlaceMode.relocateId) {
-      const res = relocateOutpost(outpostPlaceMode.relocateId, cur.q, cur.r, center.lat, center.lng);
+      const res = relocateOutpost(outpostPlaceMode.relocateId, aq, ar, center.lat, center.lng);
       if (!res.ok) {
         SFX.err();
         toast(res.error || '遷址失敗', 'danger');
         return;
       }
-      revealOutpostArea(cur.q, cur.r);
+      revealOutpostArea(aq, ar);
       SFX.build();
       State.radarPulse = 1.0;
       toast(`🚚 駐點已遷至新星域（消耗 ${OUTPOST_RELOCATE_COST.metal}金屬 + ${OUTPOST_RELOCATE_COST.coins}金幣）`, 'success');
       exitOutpostPlaceMode();
       updateMapHUD();
     } else {
-      const check = validateOutpostPlacement(cur.q, cur.r);
+      const check = validateOutpostPlacement(aq, ar);
       if (!check.ok) {
         SFX.err();
         toast(check.reason || '此處無法建立駐點', 'danger');
         return;
       }
       const nameInput = document.getElementById('outpost-place-name') as HTMLInputElement | null;
-      const op = createOutpost(cur.q, cur.r, center.lat, center.lng, nameInput?.value || '');
-      revealOutpostArea(cur.q, cur.r);
+      const op = createOutpost(aq, ar, center.lat, center.lng, nameInput?.value || '');
+      revealOutpostArea(aq, ar);
       SFX.build();
       State.radarPulse = 1.0;
       toast(`🏰 駐點「${op.name}」落成！進入 ${OUTPOST_INTERACT_HEX_RANGE} 格（${OUTPOST_INTERACT_HEX_RANGE * HEX_METERS}m）內即可每 30 分鐘免費全艦隊修復`, 'loot');
@@ -1644,15 +1857,28 @@ export function initMapView(): void {
 
 function enterOutpostPlaceMode(relocateId: string | null): void {
   closeOutpostModal();
-  outpostPlaceMode = { active: true, relocateId };
+  const cur = worldToHex(State.playerPos.lat, State.playerPos.lng);
+  const initAnchor = findBestInitialAnchor(cur.q, cur.r, relocateId || undefined);
+  outpostPlaceMode = {
+    active: true,
+    relocateId,
+    anchorQ: initAnchor.q,
+    anchorR: initAnchor.r,
+    dragging: false,
+    dragPointerId: null,
+    dragOffsetQ: 0.5,
+    dragOffsetR: 0.5
+  };
   const nameInput = document.getElementById('outpost-place-name') as HTMLInputElement | null;
   if (nameInput && !relocateId) nameInput.value = '';
-  const cur = worldToHex(State.playerPos.lat, State.playerPos.lng);
-  updateOutpostPlaceBar(cur.q, cur.r);
+  updateOutpostPlaceBar(outpostPlaceMode.anchorQ, outpostPlaceMode.anchorR);
 }
 
 function exitOutpostPlaceMode(): void {
-  outpostPlaceMode = { active: false, relocateId: null };
+  outpostPlaceMode.active = false;
+  outpostPlaceMode.relocateId = null;
+  outpostPlaceMode.dragging = false;
+  outpostPlaceMode.dragPointerId = null;
   document.getElementById('outpost-place-bar')?.classList.add('hidden');
 }
 
