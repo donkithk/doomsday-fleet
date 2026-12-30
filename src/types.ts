@@ -55,7 +55,36 @@ export interface Part {
   style: string;
 }
 
+export interface CrystalStats {
+  hpPct?: number;
+  damagePct?: number;
+  armorFlat?: number;
+  speedFlat?: number;
+  evadeFlat?: number;
+  accuracyFlat?: number;
+  critFlat?: number;
+  powerDeltaFlat?: number;
+  regenFlat?: number;
+}
+
+export interface TechCrystal {
+  id: string;
+  name: string;
+  color: string;
+  rarity: Rarity;
+  stats: CrystalStats;
+  desc: string;
+}
+
+export interface PartInstance {
+  uid: string;
+  partId: string;
+  sockets: 0 | 1 | 2;
+  crystals: Array<string | null>;
+}
+
 export type LoadOut = Partial<Record<SlotKey, string>>;
+export type LoadOutMeta = Partial<Record<SlotKey, PartInstance>>;
 
 export interface UnitStats {
   hp: number;
@@ -102,6 +131,7 @@ export interface FleetUnit {
   cls: UnitClass;
   name: string;
   loadOut: LoadOut;
+  loadOutMeta?: LoadOutMeta;
   hpRatio: number;
 }
 
@@ -110,6 +140,7 @@ export interface BuildJob {
   cls: UnitClass;
   name: string;
   loadOut: LoadOut;
+  loadOutMeta?: LoadOutMeta;
   stage: 'fueling' | 'building';
   done: number;
   need: number;
@@ -214,6 +245,8 @@ export interface GameState {
   recruitSecLeft: number;
   fleet: Record<UnitClass, FleetUnit[]>;
   inventory: Record<string, number>;
+  partInstances: PartInstance[];
+  crystals: Record<string, number>;
   playerPos: { lat: number; lng: number };
   exploredHexes: Set<string>;
   mapObjects: MapObject[];
@@ -227,8 +260,9 @@ export interface GameState {
   hangarTab: HangarTab;
   buildClass: UnitClass;
   buildDraft: LoadOut;
+  buildDraftUids: Partial<Record<SlotKey, string>>;
   refitUnitId: string | null;
-  refitPreview: { slot: SlotKey; partId: string } | null;
+  refitPreview: { slot: SlotKey; partId: string; partUid?: string } | null;
   invFilter: string;
   invSlotFilter: string;
   invSort: string;

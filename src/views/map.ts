@@ -1,3 +1,4 @@
+import { formatSocketText } from '../data/crystals';
 import { RARITY_META, rollRandomPart } from '../data/parts';
 import { addCrewCandidate, renderCrewPortraits } from '../systems/crew';
 import { buildUnitVisualFromLoadOut, drawUnit3D } from '../systems/models3d';
@@ -243,7 +244,7 @@ function getPassiveRadarRadius(): number {
   // 依據主艦艦橋鎖定/雷達性能決定自動掃描半徑（預設 1 格鄰域）
   const cap = State.fleet.capital[0];
   if (!cap) return 0;
-  const st = computeUnitStats('capital', cap.loadOut);
+  const st = computeUnitStats('capital', cap.loadOut, cap.loadOutMeta);
   return st.ecm >= 30 ? 2 : 1;
 }
 
@@ -295,8 +296,9 @@ export function revealHex(q: number, r: number, quiet = false): boolean {
     // 探索新迷霧格機率掉落部件
     if (Math.random() < 0.28) {
       const part = rollRandomPart(false);
-      addPart(part.id, 1);
-      toast(`迷霧解鎖掉落：【${RARITY_META[part.rarity].label}】${part.name}`, 'loot');
+      const [inst] = addPart(part.id, 1);
+      const sock = formatSocketText(inst);
+      toast(`迷霧解鎖掉落：【${RARITY_META[part.rarity].label}】${part.name}${sock ? ` ${sock}` : ''}`, 'loot');
     } else {
       State.metal += 10;
       State.energy += 8;
@@ -1673,14 +1675,16 @@ export function initMapView(): void {
             const dropped: string[] = [];
             for (let k = 0; k < 2; k++) {
               const p = rollRandomPart(false);
-              addPart(p.id, 1);
-              dropped.push(`[${RARITY_META[p.rarity].label}]${p.name}`);
+              const [inst] = addPart(p.id, 1);
+              const sk = formatSocketText(inst);
+              dropped.push(`[${RARITY_META[p.rarity].label}]${p.name}${sk ? ` ${sk}` : ''}`);
             }
             msg = `探索廢墟（大獎！2 件零件）：${dropped.join('、')}`;
           } else if (dropRoll < 0.40 + sensorLv * 0.05) {
             const p = rollRandomPart(false);
-            addPart(p.id, 1);
-            msg = `探索廢墟（1 件零件）：[${RARITY_META[p.rarity].label}]${p.name}`;
+            const [inst] = addPart(p.id, 1);
+            const sk = formatSocketText(inst);
+            msg = `探索廢墟（1 件零件）：[${RARITY_META[p.rarity].label}]${p.name}${sk ? ` ${sk}` : ''}`;
           } else if (dropRoll < 0.70) {
             const coinGain = 50 + Math.floor(Math.random() * 80);
             State.coins += coinGain;

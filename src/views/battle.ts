@@ -1,3 +1,4 @@
+import { renderSocketPipsHtml } from '../data/crystals';
 import { RARITY_META, rollRandomPart } from '../data/parts';
 import { CREW_RANK_META, addCrewCandidate } from '../systems/crew';
 import { drawUnit3D } from '../systems/models3d';
@@ -241,7 +242,7 @@ function spawnBattleEntities(sourceUnits: FleetUnit[], enemyLevel: number): void
   const spawnAlly = (u: FleetUnit, x: number, y: number) => {
     const ratio = Battle.useMaxPreset ? 1.0 : (u.hpRatio === undefined ? 1.0 : u.hpRatio);
     if (ratio <= 0.005) return; // 0 血停擺單位暫時無法出擊
-    const st = computeUnitStats(u.cls, u.loadOut);
+    const st = computeUnitStats(u.cls, u.loadOut, u.loadOutMeta);
     const f = makeFighter(u, st, 'ally', x, y);
     f.hp = Math.max(1, Math.round(f.maxHp * ratio));
     Battle.allies.push(f);
@@ -1002,12 +1003,12 @@ function showBattleResult(victory: boolean): void {
       }
     }
 
-    const drops = [];
+    const drops: Array<{ part: ReturnType<typeof rollRandomPart>; inst?: ReturnType<typeof addPart>[number] }> = [];
     const dropCnt = Battle.useMaxPreset ? 2 : 1;
     for (let i = 0; i < dropCnt; i++) {
       const p = rollRandomPart(true);
-      addPart(p.id, 1);
-      drops.push(p);
+      const [inst] = addPart(p.id, 1);
+      drops.push({ part: p, inst });
     }
 
     if (Battle.sourceObjId) {
@@ -1023,7 +1024,7 @@ function showBattleResult(victory: boolean): void {
         <div style="color:var(--amber)">⚡ 能量補給 +${energyGain}</div>
         ${expGain > 0 ? `<div style="color:#00e5ff">🔬 科技經驗 +${expGain} EXP</div>` : ''}
         ${rescuedCrew ? `<div style="color:${CREW_RANK_META[rescuedCrew.rank].color}">👨‍🚀 營救人員：[${CREW_RANK_META[rescuedCrew.rank].label}] ${rescuedCrew.name}（已入候補名單）</div>` : ''}
-        ${drops.map(p => `<div style="color:${RARITY_META[p.rarity].color}">📦 掉落部件：[${RARITY_META[p.rarity].label}] ${p.name}</div>`).join('')}
+        ${drops.map(({ part: p, inst }) => `<div style="color:${RARITY_META[p.rarity].color}">📦 掉落部件：[${RARITY_META[p.rarity].label}] ${p.name} ${renderSocketPipsHtml(inst)}</div>`).join('')}
       `;
   } else {
     Hooks.scheduleAutoSave('battle_defeat');

@@ -1,9 +1,13 @@
+import { CRYSTAL_BY_ID, CRYSTAL_UNSOCKET_COST, rollPartSockets } from '../data/crystals';
 import { PART_BY_ID, getPartForgeCapBonus, getSlotsForClass } from '../data/parts';
 import { TECH_BY_ID, getLevelUpTasks } from '../data/techTree';
 import type {
   FleetUnit,
   GameState,
   LoadOut,
+  LoadOutMeta,
+  PartInstance,
+  SlotKey,
   TechDef,
   UnitClass,
   UnitStats
@@ -19,6 +23,7 @@ export const BASE_FORGE_CAP = 1500;
 
 let nextUnitId = 1;
 let nextJobId = 1;
+let nextPartUidSeq = 1;
 let lastCapWarnAt = 0;
 
 export function allocJobId(): string {
@@ -50,8 +55,12 @@ export const State: GameState = {
     escort: [],
     bot: []
   },
-  // 部件倉庫 (partId -> 數量)
+  // 部件倉庫 (partId -> 數量，由 partInstances 自動同步)
   inventory: {},
+  // 部件獨立實例清單（每件隨機 0-2 凹槽 + 鑲嵌晶石）
+  partInstances: [],
+  // 技術晶石庫存 (crystalId -> 數量)
+  crystals: {},
   // 地圖與探索
   playerPos: { lat: 22.3027, lng: 114.1772 }, // 預設九龍維多利亞港星域
   exploredHexes: new Set<string>(),
@@ -67,8 +76,9 @@ export const State: GameState = {
   hangarTab: 'build',
   buildClass: 'escort', // 'capital' | 'escort' | 'bot'
   buildDraft: {},
+  buildDraftUids: {},
   refitUnitId: null,
-  refitPreview: null, // { slot, partId }
+  refitPreview: null, // { slot, partId, partUid }
   invFilter: 'all',
   invSlotFilter: 'all',
   invSort: 'rarity_desc',
@@ -110,16 +120,180 @@ export function fmtSec(sec: number): string {
   return `${mm}:${ss}`;
 }
 
-export function addPart(partId: string, qty = 1): void {
-  if (!PART_BY_ID[partId]) return;
-  State.inventory[partId] = (State.inventory[partId] || 0) + qty;
+const SOCKETS_LOCAL_KEY = 'df_part_sockets_v1';
+
+export function createPartInstance(partId: string, forcedSockets?: 0 | 1 | 2): PartInstance {
+  const part = PART_BY_ID[partId];
+  const sockets: 0 | 1 | 2 = forcedSockets !== undefined
+    ? forcedSockets
+    : (part ? rollPartSockets(part.rarity) : 0);
+  const uid = `pi_${Date.now().toString(36)}_${(nextPartUidSeq++).toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+  return {
+    uid,
+    partId,
+    sockets,
+    crystals: Array.from({ length: sockets }, () => null)
+  };
 }
 
-export function consumePart(partId: string, qty = 1): boolean {
-  if ((State.inventory[partId] || 0) < qty) return false;
-  State.inventory[partId] -= qty;
-  if (State.inventory[partId] <= 0) delete State.inventory[partId];
-  return true;
+export function normalizePartInstance(raw: Partial<PartInstance> | null | undefined, fallbackPartId: string): PartInstance {
+  const partId = raw?.partId || fallbackPartId;
+  const part = PART_BY_ID[partId];
+  const maxSockets: 0 | 1 | 2 = part?.rarity === 'epic' ? 2 : 1;
+  let sockets: 0 | 1 | 2;
+  if (raw && typeof raw.sockets === 'number' && raw.sockets >= 0 && raw.sockets <= maxSockets) {
+    sockets = raw.sockets as 0 | 1 | 2;
+  } else {
+    sockets = part ? rollPartSockets(part.rarity) : 0;
+  }
+  const crystals: Array<string | null> = Array.from({ length: sockets }, (_, i) => {
+    const cid = Array.isArray(raw?.crystals) ? raw!.crystals[i] : null;
+    return (typeof cid === 'string' && CRYSTAL_BY_ID[cid]) ? cid : null;
+  });
+  return {
+    uid: (raw?.uid && typeof raw.uid === 'string')
+      ? raw.uid
+      : `pi_${Date.now().toString(36)}_${(nextPartUidSeq++).toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+    partId,
+    sockets,
+    crystals
+  };
+}
+
+export function syncInventoryFromInstances(): void {
+  const next: Record<string, number> = {};
+  for (const inst of State.partInstances) {
+    if (!PART_BY_ID[inst.partId]) continue;
+    next[inst.partId] = (next[inst.partId] || 0) + 1;
+  }
+  State.inventory = next;
+}
+
+export function saveSocketsLocal(): void {
+  try {
+    window.localStorage.setItem(SOCKETS_LOCAL_KEY, JSON.stringify({
+      partInstances: State.partInstances || [],
+      crystals: State.crystals || {}
+    }));
+  } catch (_) {}
+}
+
+export function ensureLoadOutMeta(loadOut: LoadOut, existing?: LoadOutMeta): LoadOutMeta {
+  const meta: LoadOutMeta = {};
+  for (const [k, pid] of Object.entries(loadOut)) {
+    if (!pid || !PART_BY_ID[pid]) continue;
+    const slot = k as SlotKey;
+    const prev = existing?.[slot];
+    if (prev && prev.partId === pid) {
+      meta[slot] = normalizePartInstance(prev, pid);
+    } else {
+      meta[slot] = createPartInstance(pid);
+    }
+  }
+  return meta;
+}
+
+export function migrateLegacyInventoryAndFleet(): void {
+  // 若有舊版 inventory 但尚未實例化，依新機率補擲凹槽
+  if (State.partInstances.length === 0 && Object.keys(State.inventory).length > 0) {
+    for (const [pid, qty] of Object.entries(State.inventory)) {
+      if (!PART_BY_ID[pid] || qty <= 0) continue;
+      for (let i = 0; i < qty; i++) {
+        State.partInstances.push(createPartInstance(pid));
+      }
+    }
+  }
+  syncInventoryFromInstances();
+  const allUnits = [...State.fleet.capital, ...State.fleet.escort, ...State.fleet.bot];
+  for (const u of allUnits) {
+    u.loadOutMeta = ensureLoadOutMeta(u.loadOut, u.loadOutMeta);
+  }
+  for (const j of State.buildQueue) {
+    j.loadOutMeta = ensureLoadOutMeta(j.loadOut, j.loadOutMeta);
+  }
+}
+
+export function addPart(partId: string, qty = 1): PartInstance[] {
+  if (!PART_BY_ID[partId] || qty <= 0) return [];
+  const created: PartInstance[] = [];
+  for (let i = 0; i < qty; i++) {
+    const inst = createPartInstance(partId);
+    State.partInstances.push(inst);
+    created.push(inst);
+  }
+  syncInventoryFromInstances();
+  saveSocketsLocal();
+  return created;
+}
+
+export function addPartInstance(inst: PartInstance): void {
+  if (!PART_BY_ID[inst.partId]) return;
+  State.partInstances.push(normalizePartInstance(inst, inst.partId));
+  syncInventoryFromInstances();
+  saveSocketsLocal();
+}
+
+export function consumePartInstanceByUid(uid: string): PartInstance | null {
+  const idx = State.partInstances.findIndex(x => x.uid === uid);
+  if (idx === -1) return null;
+  const [removed] = State.partInstances.splice(idx, 1);
+  syncInventoryFromInstances();
+  saveSocketsLocal();
+  return removed;
+}
+
+export function consumePart(partId: string, qty = 1): PartInstance[] | null {
+  const matching = State.partInstances.filter(x => x.partId === partId);
+  if (matching.length < qty) return null;
+  // 批次消耗時優先消耗「無晶石、較少凹槽」嘅實例，避免誤消耗稀有多槽部件
+  matching.sort((a, b) => {
+    const ca = a.crystals.filter(Boolean).length;
+    const cb = b.crystals.filter(Boolean).length;
+    if (ca !== cb) return ca - cb;
+    return a.sockets - b.sockets;
+  });
+  const picked = matching.slice(0, qty);
+  const pickedUids = new Set(picked.map(x => x.uid));
+  State.partInstances = State.partInstances.filter(x => !pickedUids.has(x.uid));
+  syncInventoryFromInstances();
+  saveSocketsLocal();
+  return picked;
+}
+
+export function addCrystal(crystalId: string, qty = 1): void {
+  if (!CRYSTAL_BY_ID[crystalId] || qty <= 0) return;
+  State.crystals[crystalId] = (State.crystals[crystalId] || 0) + qty;
+  saveSocketsLocal();
+}
+
+export function socketCrystal(inst: PartInstance, slotIdx: number, crystalId: string): { ok: boolean; error?: string } {
+  if (slotIdx < 0 || slotIdx >= inst.sockets) return { ok: false, error: '無效的凹槽位置' };
+  if (inst.crystals[slotIdx]) return { ok: false, error: '該凹槽已有晶石，請先卸下' };
+  if (!CRYSTAL_BY_ID[crystalId] || (State.crystals[crystalId] || 0) < 1) {
+    return { ok: false, error: '技術晶石庫存不足' };
+  }
+  State.crystals[crystalId] -= 1;
+  if (State.crystals[crystalId] <= 0) delete State.crystals[crystalId];
+  inst.crystals[slotIdx] = crystalId;
+  saveSocketsLocal();
+  Hooks.scheduleAutoSave('crystal_socket');
+  return { ok: true };
+}
+
+export function unsocketCrystal(inst: PartInstance, slotIdx: number): { ok: boolean; crystalId?: string; error?: string } {
+  if (slotIdx < 0 || slotIdx >= inst.sockets) return { ok: false, error: '無效的凹槽位置' };
+  const cid = inst.crystals[slotIdx];
+  if (!cid) return { ok: false, error: '該凹槽為空' };
+  if (State.coins < CRYSTAL_UNSOCKET_COST) {
+    return { ok: false, error: `金幣不足（卸下晶石需 ${CRYSTAL_UNSOCKET_COST} 金幣）` };
+  }
+  State.coins -= CRYSTAL_UNSOCKET_COST;
+  inst.crystals[slotIdx] = null;
+  State.crystals[cid] = (State.crystals[cid] || 0) + 1;
+  saveSocketsLocal();
+  Hooks.updateTopHUD();
+  Hooks.scheduleAutoSave('crystal_unsocket');
+  return { ok: true, crystalId: cid };
 }
 
 export function getTechLv(id: string): number {
@@ -217,7 +391,7 @@ export function getForgeStepCap(): number {
   return cap;
 }
 
-export function computeUnitStats(cls: UnitClass, loadOut: LoadOut): UnitStats {
+export function computeUnitStats(cls: UnitClass, loadOut: LoadOut, loadOutMeta?: LoadOutMeta): UnitStats {
   const isBot = cls === 'bot';
   const slots = getSlotsForClass(cls);
   let hp = 0, armor = 0, energyCap = 0, energyUse = 0;
@@ -242,6 +416,9 @@ export function computeUnitStats(cls: UnitClass, loadOut: LoadOut): UnitStats {
   let gadgetStyle: string | null = null;
   let hullStyle = isBot ? 'drone' : (cls === 'capital' ? 'ark' : 'frigate');
   const missingRequired: string[] = [];
+
+  let cryHpPct = 0;
+  let cryDmgPct = 0;
 
   for (const s of slots) {
     const pid = loadOut[s.key];
@@ -282,10 +459,29 @@ export function computeUnitStats(cls: UnitClass, loadOut: LoadOut): UnitStats {
     if (s.key === 'bridge') { bridgeColor = part.color; bridgeStyle = part.style; }
     if (s.key === 'core') { coreColor = part.color; coreStyle = part.style; }
     if (s.key === 'gadget') { gadgetColor = part.color; gadgetStyle = part.style; }
+
+    // 累加該部件凹槽內鑲嵌嘅技術晶石加成
+    const inst = loadOutMeta?.[s.key];
+    if (inst && Array.isArray(inst.crystals)) {
+      for (const cid of inst.crystals) {
+        const cry = cid ? CRYSTAL_BY_ID[cid] : null;
+        if (!cry) continue;
+        const cs = cry.stats;
+        if (cs.hpPct) cryHpPct += cs.hpPct;
+        if (cs.damagePct) cryDmgPct += cs.damagePct;
+        if (cs.armorFlat) armor += cs.armorFlat;
+        if (cs.speedFlat) speed += cs.speedFlat;
+        if (cs.evadeFlat) evade += cs.evadeFlat;
+        if (cs.accuracyFlat) accuracy += cs.accuracyFlat;
+        if (cs.critFlat) crit += cs.critFlat;
+        if (cs.regenFlat) regen += cs.regenFlat;
+        if (cs.powerDeltaFlat) energyUse = Math.max(1, energyUse + cs.powerDeltaFlat);
+      }
+    }
   }
 
-  const hpTechMult = 1 + getTechLv('combat_core') * 0.15;
-  const atkTechMult = 1 + getTechLv('combat_core') * 0.12;
+  const hpTechMult = (1 + getTechLv('combat_core') * 0.15) * (1 + cryHpPct);
+  const atkTechMult = (1 + getTechLv('combat_core') * 0.12) * (1 + cryDmgPct);
   const powerOver = energyUse > energyCap;
   return {
     hp: Math.max(10, Math.round(hp * hpTechMult)),
@@ -328,12 +524,13 @@ export function computeUnitStats(cls: UnitClass, loadOut: LoadOut): UnitStats {
   };
 }
 
-export function createUnit(cls: UnitClass, name: string, loadOut: LoadOut): FleetUnit {
+export function createUnit(cls: UnitClass, name: string, loadOut: LoadOut, loadOutMeta?: LoadOutMeta): FleetUnit {
   return {
     id: 'u' + (nextUnitId++),
     cls,
     name,
     loadOut: { ...loadOut },
+    loadOutMeta: ensureLoadOutMeta(loadOut, loadOutMeta),
     hpRatio: 1.0 // 0.0~1.0，戰鬥損耗持久保存，0→100% 需 30 分鐘或去補給站瞬修
   };
 }

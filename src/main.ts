@@ -119,7 +119,7 @@ function startBackgroundTimers(): void {
         if (job.timeLeft <= 0) {
           State.buildQueue.splice(i, 1);
           if (State.fleet[job.cls].length < getFleetLimit(job.cls)) {
-            const newU = createUnit(job.cls, job.name, job.loadOut);
+            const newU = createUnit(job.cls, job.name, job.loadOut, job.loadOutMeta);
             State.fleet[job.cls].push(newU);
             const assigned = autoAssignIdleCrew(newU);
             SFX.build();
