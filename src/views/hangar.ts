@@ -1,4 +1,12 @@
 import {
+  CRYSTAL_BY_ID,
+  CRYSTAL_CATALOG,
+  CRYSTAL_UNSOCKET_COST,
+  formatSocketText,
+  renderSocketPipsHtml,
+  rollRandomCrystal
+} from '../data/crystals';
+import {
   PART_BY_ID,
   PART_CATALOG,
   RARITY_META,
@@ -24,14 +32,17 @@ import { SFX } from '../systems/sfx';
 import {
   FORGE_COST_STEPS,
   Hooks,
-  REFIT_COST_STEPS,
   State,
+  addCrystal,
   addPart,
+  addPartInstance,
   addWalkingSteps,
   allocJobId,
   computeUnitStats,
   consumePart,
+  consumePartInstanceByUid,
   createUnit,
+  ensureLoadOutMeta,
   fmtSec,
   getBuildTimeSec,
   getFleetLimit,
@@ -40,33 +51,129 @@ import {
   getRefitCostSteps,
   getTechLv,
   isTechLevelUpReady,
-  isTechUnlocked
+  isTechUnlocked,
+  socketCrystal,
+  unsocketCrystal
 } from '../systems/state';
 import { getUnitStatCaps, renderStatBar, toast, updateTopHUD } from '../systems/ui';
-import type { LoadOut, SlotKey, SpriteUnitLike, UnitClass } from '../types';
+import type { LoadOut, LoadOutMeta, Part, PartInstance, SlotKey, SpriteUnitLike, UnitClass } from '../types';
 
 /* =========================================================
  * 7. 船塢 / 機庫模組化組裝介面 (Shipyard & Hangar)
  * ========================================================= */
+const RARITY_ORDER: Record<string, number> = { epic: 0, rare: 1, uncommon: 2, common: 3 };
+
+function matchesSlotForClass(p: Part, cls: UnitClass, slot: SlotKey): boolean {
+  if (cls === 'bot') return p.category === 'bot' && p.slot === slot;
+  if (slot === 'hull') return p.category === 'ship' && p.slot === 'hull' && p.shipClass === cls;
+  return p.category === 'ship' && p.slot === slot;
+}
+
+function describeInstanceCrystals(inst?: PartInstance | null): string {
+  if (!inst || inst.sockets <= 0) return '';
+  const items: string[] = [];
+  for (const cid of inst.crystals) {
+    const cry = cid ? CRYSTAL_BY_ID[cid] : null;
+    if (cry) {
+      items.push(`<span style="color:${cry.color}">◆${cry.name}(${cry.desc})</span>`);
+    }
+  }
+  return items.join(' · ');
+}
+
+interface SelectInstanceOption {
+  uid: string;
+  part: Part;
+  inst: PartInstance;
+  count: number;
+}
+
+function buildSelectOptionsForSlot(
+  cls: UnitClass,
+  slot: SlotKey,
+  filterFn?: (inst: PartInstance, part: Part) => boolean
+): SelectInstanceOption[] {
+  const zeroGroups = new Map<string, SelectInstanceOption>();
+  const socketedList: SelectInstanceOption[] = [];
+
+  for (const inst of State.partInstances) {
+    const part = PART_BY_ID[inst.partId];
+    if (!part || !matchesSlotForClass(part, cls, slot)) continue;
+    if (filterFn && !filterFn(inst, part)) continue;
+    if (inst.sockets > 0) {
+      socketedList.push({ uid: inst.uid, part, inst, count: 1 });
+    } else {
+      const existing = zeroGroups.get(inst.partId);
+      if (existing) existing.count += 1;
+      else zeroGroups.set(inst.partId, { uid: inst.uid, part, inst, count: 1 });
+    }
+  }
+
+  const combined = [...socketedList, ...Array.from(zeroGroups.values())];
+  combined.sort((a, b) => {
+    if (b.inst.sockets !== a.inst.sockets) return b.inst.sockets - a.inst.sockets;
+    const fb = b.inst.crystals.filter(Boolean).length;
+    const fa = a.inst.crystals.filter(Boolean).length;
+    if (fb !== fa) return fb - fa;
+    const ro = (RARITY_ORDER[a.part.rarity] ?? 9) - (RARITY_ORDER[b.part.rarity] ?? 9);
+    if (ro !== 0) return ro;
+    return a.part.name.localeCompare(b.part.name);
+  });
+  return combined;
+}
+
+function formatSelectOptionLabel(opt: SelectInstanceOption): string {
+  const rMeta = RARITY_META[opt.part.rarity];
+  const pwr = opt.part.powerDelta >= 0 ? `+${opt.part.powerDelta}⚡` : `${opt.part.powerDelta}⚡`;
+  const sk = formatSocketText(opt.inst);
+  const qtyTxt = opt.inst.sockets > 0 ? '' : ` ×${opt.count}`;
+  return `[${rMeta.label}] ${opt.part.name}${sk ? ` ${sk}` : ''} (${pwr})${qtyTxt}`;
+}
+
+function getDraftLoadOutMeta(cls: UnitClass): LoadOutMeta {
+  const slots = getSlotsForClass(cls);
+  const meta: LoadOutMeta = {};
+  for (const s of slots) {
+    const pid = State.buildDraft[s.key];
+    if (!pid) continue;
+    const uid = State.buildDraftUids[s.key];
+    let inst = uid ? State.partInstances.find(x => x.uid === uid && x.partId === pid) : undefined;
+    if (!inst) {
+      inst = State.partInstances.find(x => x.partId === pid);
+      if (inst) State.buildDraftUids[s.key] = inst.uid;
+    }
+    if (inst) meta[s.key] = inst;
+  }
+  return meta;
+}
+
 export function initDraftForClass(cls: UnitClass): void {
   State.buildClass = cls;
   const slots = getSlotsForClass(cls);
   const draft: LoadOut = {};
+  const draftUids: Partial<Record<SlotKey, string>> = {};
   for (const s of slots) {
-    // 自動預選倉庫內第一個可用的必須部件
-    const candidates = PART_CATALOG.filter(p => {
-      if (cls === 'bot') return p.category === 'bot' && p.slot === s.key;
-      if (s.key === 'hull') return p.category === 'ship' && p.slot === 'hull' && p.shipClass === cls;
-      return p.category === 'ship' && p.slot === s.key;
-    }).filter(p => (State.inventory[p.id] || 0) > 0);
-    draft[s.key] = (s.required && candidates.length) ? candidates[0].id : '';
+    // 自動預選倉庫內第一個可用的必須部件（保留實例 UID）
+    const candidates = PART_CATALOG.filter(p => matchesSlotForClass(p, cls, s.key))
+      .filter(p => (State.inventory[p.id] || 0) > 0);
+    if (s.required && candidates.length) {
+      const pickedPart = candidates[0];
+      // 預選優先取 0 槽實例，避免自動消耗多槽稀有機件（玩家可自行在下拉選單挑選多槽件）
+      const inst = State.partInstances.find(x => x.partId === pickedPart.id && x.sockets === 0)
+        || State.partInstances.find(x => x.partId === pickedPart.id);
+      draft[s.key] = pickedPart.id;
+      if (inst) draftUids[s.key] = inst.uid;
+    } else {
+      draft[s.key] = '';
+    }
   }
   State.buildDraft = draft;
+  State.buildDraftUids = draftUids;
 }
 
 function calcMaxBatchBuildable(cls: UnitClass, draft: LoadOut): number {
   const slots = getSlotsForClass(cls);
-  const stats = computeUnitStats(cls, draft);
+  const stats = computeUnitStats(cls, draft, getDraftLoadOutMeta(cls));
   if (stats.missingRequired.length > 0 || stats.powerOver) return 0;
   const queued = State.buildQueue.filter(j => j.cls === cls).length;
   const room = getFleetLimit(cls) - State.fleet[cls].length - queued;
@@ -157,7 +264,7 @@ export function updateQueueDom(): void {
       if (idx === -1) return;
       const job = State.buildQueue.splice(idx, 1)[0];
       if (State.fleet[job.cls].length < getFleetLimit(job.cls)) {
-        State.fleet[job.cls].push(createUnit(job.cls, job.name, job.loadOut));
+        State.fleet[job.cls].push(createUnit(job.cls, job.name, job.loadOut, job.loadOutMeta));
         SFX.build();
         toast(`🎉 測試瞬完！${job.name} 已編入艦隊`, 'success');
       }
@@ -185,7 +292,8 @@ export function renderHangar(): void {
 function renderHangarBuild(container: HTMLElement): void {
   const cls = State.buildClass;
   const slots = getSlotsForClass(cls);
-  const stats = computeUnitStats(cls, State.buildDraft);
+  const draftMeta = getDraftLoadOutMeta(cls);
+  const stats = computeUnitStats(cls, State.buildDraft, draftMeta);
   const queuedCnt = State.buildQueue.filter(j => j.cls === cls).length;
   const limitReached = (State.fleet[cls].length + queuedCnt) >= getFleetLimit(cls);
   const stepCost = getForgeCostSteps(cls);
@@ -201,34 +309,31 @@ function renderHangarBuild(container: HTMLElement): void {
   else if (stats.powerOver) warnMsg = `總耗電（${stats.energyUse}）超過動力核心上限（${stats.energyCap}）！`;
 
   const slotsHtml = slots.map(s => {
-    const opts = PART_CATALOG.filter(p => {
-      if (cls === 'bot') return p.category === 'bot' && p.slot === s.key;
-      if (s.key === 'hull') return p.category === 'ship' && p.slot === 'hull' && p.shipClass === cls;
-      return p.category === 'ship' && p.slot === s.key;
-    }).filter(p => (State.inventory[p.id] || 0) > 0);
-
+    const opts = buildSelectOptionsForSlot(cls, s.key);
     const curPid = State.buildDraft[s.key] || '';
     const curPart = curPid ? PART_BY_ID[curPid] : null;
+    const curInst = draftMeta[s.key] || null;
+    const curVal = curInst
+      ? (opts.find(o => o.uid === curInst.uid)?.uid || opts.find(o => o.part.id === curPid && o.inst.sockets === 0)?.uid || '')
+      : '';
     const missing = s.required && !curPart;
 
     const optionsHtml = `<option value="">${s.required ? '— 請選擇必須部件 —' : '（不裝配）'}</option>` +
-      opts.map(p => {
-        const rMeta = RARITY_META[p.rarity];
-        const pwr = p.powerDelta >= 0 ? `+${p.powerDelta}⚡` : `${p.powerDelta}⚡`;
-        return `<option value="${p.id}" ${p.id === curPid ? 'selected' : ''}>[${rMeta.label}] ${p.name} (${pwr}) ×${State.inventory[p.id]}</option>`;
-      }).join('');
+      opts.map(opt => `<option value="${opt.uid}" ${opt.uid === curVal ? 'selected' : ''}>${formatSelectOptionLabel(opt)}</option>`).join('');
 
+    const cryDesc = describeInstanceCrystals(curInst);
     return `
         <div class="slot-row ${missing ? 'req-missing' : ''}">
           <div class="slot-head">
-            <span>${s.label}</span>
+            <span>${s.label} ${renderSocketPipsHtml(curInst)}</span>
             <span class="badge ${s.required ? 'badge-req' : 'badge-opt'}">${s.required ? '必須 REQ' : '選配 OPT'}</span>
           </div>
           <select class="slot-select" data-slot="${s.key}">${optionsHtml}</select>
           <div class="slot-hint">
-            <span>${opts.length ? `倉庫可用：${opts.length} 種` : '倉庫暫無此類部件（請探索掉落）'}</span>
+            <span>${opts.length ? `倉庫可用：${opts.length} 項` : '倉庫暫無此類部件（請探索掉落）'}</span>
             <span style="color:${curPart ? RARITY_META[curPart.rarity].color : '#7c97be'}">${curPart ? describePartShort(curPart) : ''}</span>
           </div>
+          ${cryDesc ? `<div style="font-size:9.5px;margin-top:2px">${cryDesc}</div>` : ''}
         </div>`;
   }).join('');
 
@@ -309,7 +414,10 @@ function renderHangarBuild(container: HTMLElement): void {
   container.querySelectorAll<HTMLSelectElement>('.slot-select').forEach(sel => {
     sel.addEventListener('change', () => {
       const slot = sel.dataset.slot as SlotKey;
-      State.buildDraft[slot] = sel.value;
+      const inst = sel.value ? State.partInstances.find(x => x.uid === sel.value) : undefined;
+      State.buildDraft[slot] = inst ? inst.partId : '';
+      if (inst) State.buildDraftUids[slot] = inst.uid;
+      else delete State.buildDraftUids[slot];
       renderHangar();
     });
   });
@@ -349,8 +457,9 @@ function performBuild(cls: UnitClass, draft: LoadOut, qty: number): number {
   let built = 0;
   const prefix = cls === 'capital' ? '曙光號' : (cls === 'escort' ? '護衛艦' : '蜂群機');
   for (let i = 0; i < qty; i++) {
-    if (State.fleet[cls].length >= getFleetLimit(cls)) break;
-    const stats = computeUnitStats(cls, draft);
+    const queuedNow = State.buildQueue.filter(j => j.cls === cls).length;
+    if (State.fleet[cls].length + queuedNow >= getFleetLimit(cls)) break;
+    const stats = computeUnitStats(cls, draft, i === 0 ? getDraftLoadOutMeta(cls) : undefined);
     if (stats.missingRequired.length || stats.powerOver) break;
     const slots = getSlotsForClass(cls);
     // 驗證庫存足夠
@@ -360,9 +469,20 @@ function performBuild(cls: UnitClass, draft: LoadOut, qty: number): number {
       if (pid && (State.inventory[pid] || 0) < 1) { ok = false; break; }
     }
     if (!ok) break;
+    const jobMeta: LoadOutMeta = {};
     for (const s of slots) {
       const pid = draft[s.key];
-      if (pid) consumePart(pid, 1);
+      if (!pid) continue;
+      let consumed: PartInstance | null = null;
+      if (i === 0 && State.buildDraftUids[s.key]) {
+        const candidate = State.partInstances.find(x => x.uid === State.buildDraftUids[s.key] && x.partId === pid);
+        if (candidate) consumed = consumePartInstanceByUid(candidate.uid);
+      }
+      if (!consumed) {
+        const res = consumePart(pid, 1);
+        consumed = res ? res[0] : null;
+      }
+      if (consumed) jobMeta[s.key] = consumed;
     }
     const queuedSame = State.buildQueue.filter(j => j.cls === cls).length;
     const num = State.fleet[cls].length + queuedSame + 1;
@@ -372,6 +492,7 @@ function performBuild(cls: UnitClass, draft: LoadOut, qty: number): number {
       cls,
       name: `${prefix} ${num}`,
       loadOut: { ...draft },
+      loadOutMeta: jobMeta,
       stage: 'fueling',
       done: 0,
       need: getForgeCostSteps(cls),
@@ -388,26 +509,36 @@ function renderHangarRefit(container: HTMLElement): void {
   const editing = allUnits.find(u => u.id === State.refitUnitId);
 
   if (editing) {
+    editing.loadOutMeta = ensureLoadOutMeta(editing.loadOut, editing.loadOutMeta);
     const slots = getSlotsForClass(editing.cls);
-    const baseStats = computeUnitStats(editing.cls, editing.loadOut);
-    const pv = (State.refitPreview && State.refitPreview.partId) ? State.refitPreview : null;
-    const previewLoad: LoadOut = pv ? { ...editing.loadOut, [pv.slot]: pv.partId } : editing.loadOut;
-    const nextStats = computeUnitStats(editing.cls, previewLoad);
+    const baseStats = computeUnitStats(editing.cls, editing.loadOut, editing.loadOutMeta);
+    const rawPv = (State.refitPreview && (State.refitPreview.partUid || State.refitPreview.partId)) ? State.refitPreview : null;
+    const pvInst = rawPv
+      ? (rawPv.partUid
+        ? State.partInstances.find(x => x.uid === rawPv.partUid)
+        : State.partInstances.find(x => x.partId === rawPv.partId))
+      : undefined;
+    const pv = (rawPv && pvInst) ? rawPv : null;
+    const previewLoad: LoadOut = (pv && pvInst) ? { ...editing.loadOut, [pv.slot]: pvInst.partId } : editing.loadOut;
+    const previewMeta: LoadOutMeta = (pv && pvInst) ? { ...editing.loadOutMeta, [pv.slot]: pvInst } : editing.loadOutMeta;
+    const nextStats = computeUnitStats(editing.cls, previewLoad, previewMeta);
     const powerColor = nextStats.powerOver ? '#ff3b5c' : '#38f28d';
 
     const slotRows = slots.map(s => {
       const curPid = editing.loadOut[s.key] || '';
       const curPart = curPid ? PART_BY_ID[curPid] : null;
+      const curInst = editing.loadOutMeta?.[s.key] || null;
       const isPreviewSlot = !!(pv && pv.slot === s.key);
-      const selPid = isPreviewSlot && pv ? pv.partId : '';
-      const avail = PART_CATALOG.filter(p => {
-        if (editing.cls === 'bot') return p.category === 'bot' && p.slot === s.key;
-        if (s.key === 'hull') return p.category === 'ship' && p.slot === 'hull' && p.shipClass === editing.cls;
-        return p.category === 'ship' && p.slot === s.key;
-      }).filter(p => (State.inventory[p.id] || 0) > 0 && p.id !== curPid);
+      const selUid = isPreviewSlot && pvInst ? pvInst.uid : '';
+      // 允許更換其他零件，或者同款但帶有凹槽嘅更好實例
+      const avail = buildSelectOptionsForSlot(
+        editing.cls,
+        s.key,
+        (inst) => inst.partId !== curPid || inst.sockets > 0
+      );
 
       let inlineDiff = '';
-      if (isPreviewSlot && selPid) {
+      if (isPreviewSlot && pvInst) {
         const dList: string[] = [];
         const pairs: Array<[string, number, number]> = [
           ['HP', baseStats.hp, nextStats.hp],
@@ -436,20 +567,25 @@ function renderHangarRefit(container: HTMLElement): void {
           </div>`;
       }
 
+      const cryDesc = describeInstanceCrystals(curInst);
       return `
           <div class="slot-row ${isPreviewSlot ? 'previewing' : ''}">
             <div class="slot-head">
-              <span>${s.label}</span>
-              <span class="badge ${s.required ? 'badge-req' : 'badge-opt'}">${s.required ? '必須' : '選配'}</span>
+              <span>${s.label} ${renderSocketPipsHtml(curInst)}</span>
+              <div style="display:flex;align-items:center;gap:4px">
+                ${curInst && curInst.sockets > 0 ? `<button class="px-btn primary socket-btn-mini" data-socket-slot="${s.key}">💎 鑲嵌</button>` : ''}
+                <span class="badge ${s.required ? 'badge-req' : 'badge-opt'}">${s.required ? '必須' : '選配'}</span>
+              </div>
             </div>
             <div style="font-size:10.5px;color:${curPart ? RARITY_META[curPart.rarity].color : '#7c97be'}">
               目前：${curPart ? `${curPart.name} (${describePartShort(curPart)})` : '空'}
             </div>
+            ${cryDesc ? `<div style="font-size:9.5px;margin-top:1px">${cryDesc}</div>` : ''}
             ${avail.length ? `
               <div style="display:flex;gap:4px">
                 <select class="slot-select refit-sel" data-slot="${s.key}">
                   <option value="">選擇部件預覽能力改動…</option>
-                  ${avail.map(p => `<option value="${p.id}" ${p.id === selPid ? 'selected' : ''}>[${RARITY_META[p.rarity].label}] ${p.name} (${p.powerDelta >= 0 ? '+' + p.powerDelta : p.powerDelta}⚡) ×${State.inventory[p.id]}</option>`).join('')}
+                  ${avail.map(opt => `<option value="${opt.uid}" ${opt.uid === selUid ? 'selected' : ''}>${formatSelectOptionLabel(opt)}</option>`).join('')}
                 </select>
                 <button class="px-btn primary refit-apply" data-slot="${s.key}" ${(isPreviewSlot && nextStats.powerOver) || State.forgeSteps < getRefitCostSteps() ? 'disabled' : ''} style="white-space:nowrap">換裝(${getRefitCostSteps()}步)</button>
               </div>
@@ -516,10 +652,20 @@ function renderHangarRefit(container: HTMLElement): void {
       State.refitPreview = null;
       renderHangar();
     });
+    container.querySelectorAll<HTMLButtonElement>('[data-socket-slot]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        SFX.unlock();
+        const slot = btn.dataset.socketSlot as SlotKey;
+        openCrystalModal({ kind: 'equipped', unitId: editing.id, slot });
+      });
+    });
     container.querySelectorAll<HTMLSelectElement>('.refit-sel').forEach(sel => {
       sel.addEventListener('change', () => {
         const val = sel.value;
-        State.refitPreview = val ? { slot: sel.dataset.slot as SlotKey, partId: val } : null;
+        const picked = val ? State.partInstances.find(x => x.uid === val) : undefined;
+        State.refitPreview = picked
+          ? { slot: sel.dataset.slot as SlotKey, partId: picked.partId, partUid: picked.uid }
+          : null;
         renderHangar();
       });
     });
@@ -528,11 +674,15 @@ function renderHangarRefit(container: HTMLElement): void {
         SFX.unlock();
         const slot = btn.dataset.slot as SlotKey;
         const sel = container.querySelector<HTMLSelectElement>(`.refit-sel[data-slot="${slot}"]`);
-        const newPid = sel ? sel.value : '';
-        if (!newPid) return;
-        const oldPid = editing.loadOut[slot];
+        const newUid = sel ? sel.value : '';
+        if (!newUid) return;
+        const targetInst = State.partInstances.find(x => x.uid === newUid);
+        if (!targetInst) return;
+        const newPid = targetInst.partId;
+        const oldInst = editing.loadOutMeta?.[slot];
         const testLoad: LoadOut = { ...editing.loadOut, [slot]: newPid };
-        const testStats = computeUnitStats(editing.cls, testLoad);
+        const testMeta: LoadOutMeta = { ...(editing.loadOutMeta || {}), [slot]: targetInst };
+        const testStats = computeUnitStats(editing.cls, testLoad, testMeta);
         const refitCost = getRefitCostSteps();
         if (State.forgeSteps < refitCost) {
           SFX.err();
@@ -544,14 +694,18 @@ function renderHangarRefit(container: HTMLElement): void {
           toast(`無法換裝：耗電 ${testStats.energyUse} 超過上限 ${testStats.energyCap}`, 'danger');
           return;
         }
-        if (!consumePart(newPid, 1)) return;
+        const consumed = consumePartInstanceByUid(newUid);
+        if (!consumed) return;
         State.forgeSteps -= refitCost;
-        if (oldPid) addPart(oldPid, 1);
+        if (oldInst) addPartInstance(oldInst);
         editing.loadOut[slot] = newPid;
+        if (!editing.loadOutMeta) editing.loadOutMeta = {};
+        editing.loadOutMeta[slot] = consumed;
         State.refitPreview = null;
         SFX.build();
         updateTopHUD();
-        toast(`已消耗 ${REFIT_COST_STEPS} 步鍛造動能，換裝 ${PART_BY_ID[newPid].name}`, 'success');
+        const sk = formatSocketText(consumed);
+        toast(`已消耗 ${refitCost} 步鍛造動能，換裝 ${PART_BY_ID[newPid].name}${sk ? ` ${sk}` : ''}`, 'success');
         renderHangar();
         Hooks.scheduleAutoSave('refit');
       });
@@ -560,7 +714,18 @@ function renderHangarRefit(container: HTMLElement): void {
   }
 
   const listHtml = allUnits.map(u => {
-    const st = computeUnitStats(u.cls, u.loadOut);
+    u.loadOutMeta = ensureLoadOutMeta(u.loadOut, u.loadOutMeta);
+    const st = computeUnitStats(u.cls, u.loadOut, u.loadOutMeta);
+    let filledCry = 0;
+    let totalSockets = 0;
+    for (const inst of Object.values(u.loadOutMeta)) {
+      if (!inst) continue;
+      totalSockets += inst.sockets;
+      filledCry += inst.crystals.filter(Boolean).length;
+    }
+    const cryTag = filledCry > 0
+      ? `<span style="color:#c77dff;font-size:9px">💎×${filledCry}</span>`
+      : (totalSockets > 0 ? `<span style="color:#88a4cc;font-size:9px">◇×${totalSockets}</span>` : '');
     const clsTxt = u.cls === 'capital' ? '主艦' : (u.cls === 'escort' ? '副艦' : '機械人');
     const clsCol = u.cls === 'capital' ? 'var(--cyan)' : (u.cls === 'escort' ? 'var(--green)' : 'var(--amber)');
     const ratio = u.hpRatio === undefined ? 1 : u.hpRatio;
@@ -575,7 +740,7 @@ function renderHangarRefit(container: HTMLElement): void {
         <div class="unit-card">
           <div class="unit-card-info">
             <div class="unit-card-title">
-              <span style="color:${clsCol}">[${clsTxt}]</span> ${u.name} ${statusTag}
+              <span style="color:${clsCol}">[${clsTxt}]</span> ${u.name} ${statusTag} ${cryTag}
             </div>
             <div style="height:4px;background:#10192e;border:1px solid #243b66;margin:3px 0"><div style="height:100%;width:${pct}%;background:${barCol}"></div></div>
             ${(() => {
@@ -600,7 +765,7 @@ function renderHangarRefit(container: HTMLElement): void {
   }).join('');
 
   container.innerHTML = `
-      <div style="font-size:10.5px;color:var(--text-dim)">點擊任一單位即可替換身上部件，換下的舊部件會自動退回倉庫。</div>
+      <div style="font-size:10.5px;color:var(--text-dim)">點擊任一單位即可替換身上部件或鑲嵌技術晶石，換下的舊部件會完整保留凹槽與晶石退回倉庫。</div>
       ${listHtml || '<div class="warn-box">目前無已組裝單位</div>'}
     `;
   container.querySelectorAll<HTMLButtonElement>('[data-edit]').forEach(btn => {
@@ -1003,31 +1168,265 @@ function renderHangarCrew(container: HTMLElement): void {
   });
 }
 
+type CrystalTarget =
+  | { kind: 'warehouse'; uid: string }
+  | { kind: 'equipped'; unitId: string; slot: SlotKey };
+
+let activeCrystalTarget: CrystalTarget | null = null;
+let crystalModalBound = false;
+
+function resolveCrystalTarget(): { inst: PartInstance; part: Part; locationLabel: string } | null {
+  const target = activeCrystalTarget;
+  if (!target) return null;
+  if (target.kind === 'warehouse') {
+    const inst = State.partInstances.find(x => x.uid === target.uid);
+    if (!inst) return null;
+    const part = PART_BY_ID[inst.partId];
+    if (!part) return null;
+    return { inst, part, locationLabel: '倉庫零件' };
+  }
+  const allUnits = [...State.fleet.capital, ...State.fleet.escort, ...State.fleet.bot];
+  const unit = allUnits.find(u => u.id === target.unitId);
+  if (!unit) return null;
+  unit.loadOutMeta = ensureLoadOutMeta(unit.loadOut, unit.loadOutMeta);
+  const inst = unit.loadOutMeta[target.slot];
+  if (!inst) return null;
+  const part = PART_BY_ID[inst.partId];
+  if (!part) return null;
+  const slotTxt = SLOT_LABEL_MAP[target.slot] || target.slot;
+  return { inst, part, locationLabel: `${unit.name} · ${slotTxt}` };
+}
+
+function closeCrystalModal(): void {
+  const modal = document.getElementById('crystal-modal');
+  if (modal) modal.style.display = 'none';
+  activeCrystalTarget = null;
+}
+
+function openCrystalModal(target: CrystalTarget): void {
+  const modal = document.getElementById('crystal-modal');
+  if (!modal) return;
+  if (!crystalModalBound) {
+    crystalModalBound = true;
+    document.getElementById('crystal-close-btn')?.addEventListener('click', () => {
+      SFX.unlock();
+      closeCrystalModal();
+    });
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) closeCrystalModal();
+    });
+  }
+  activeCrystalTarget = target;
+  renderCrystalModal();
+  modal.style.display = 'flex';
+}
+
+function renderCrystalModal(): void {
+  const titleEl = document.getElementById('crystal-modal-title');
+  const bodyEl = document.getElementById('crystal-modal-body');
+  if (!bodyEl) return;
+
+  const resolved = resolveCrystalTarget();
+  if (!resolved) {
+    closeCrystalModal();
+    return;
+  }
+  const { inst, part, locationLabel } = resolved;
+  const rm = RARITY_META[part.rarity];
+  if (titleEl) {
+    titleEl.textContent = `💎 技術晶石鑲嵌（${inst.sockets} 槽）`;
+  }
+
+  const ownedCrystals = CRYSTAL_CATALOG.filter(c => (State.crystals[c.id] || 0) > 0);
+
+  const slotsHtml = Array.from({ length: inst.sockets }, (_, idx) => {
+    const cid = inst.crystals[idx];
+    const cry = cid ? CRYSTAL_BY_ID[cid] : null;
+    if (cry) {
+      const canPay = State.coins >= CRYSTAL_UNSOCKET_COST;
+      return `
+        <div class="crystal-slot-card filled">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+            <span style="font-size:10px;color:#8bb4e8">凹槽 #${idx + 1} · 已鑲嵌</span>
+            <span style="color:${cry.color};font-weight:800;font-size:11px">◆ ${cry.name}</span>
+          </div>
+          <div style="font-size:10.5px;color:#d8ecff">${cry.desc}</div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+            <span style="font-size:9.5px;color:var(--text-dim)">卸下後晶石會完整退回背包</span>
+            <button class="px-btn amber" data-unsocket="${idx}" ${canPay ? '' : 'disabled'} style="padding:4px 8px;font-size:10px">
+              卸下 (🪙 ${CRYSTAL_UNSOCKET_COST})
+            </button>
+          </div>
+        </div>`;
+    }
+    return `
+      <div class="crystal-slot-card">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <span style="font-size:10.5px;font-weight:700;color:#9cc2f0">凹槽 #${idx + 1}（◇ 空槽）</span>
+          <span style="font-size:9.5px;color:#38f28d">鑲嵌免費</span>
+        </div>
+        ${ownedCrystals.length ? `
+          <div class="crystal-pick-grid">
+            ${ownedCrystals.map(c => `
+              <button class="px-btn crystal-pick-btn" data-socket-idx="${idx}" data-crystal-id="${c.id}">
+                <span>
+                  <b style="color:${c.color}">◆ ${c.name}</b>
+                  <span style="color:var(--text-dim);font-size:9.5px;margin-left:4px">${c.desc}</span>
+                </span>
+                <span style="color:#00e5ff;font-weight:700;white-space:nowrap">×${State.crystals[c.id]} 鑲嵌</span>
+              </button>`).join('')}
+          </div>` : `
+          <div style="font-size:10px;color:var(--text-dim);line-height:1.45">
+            背包目前未有技術晶石。<br>
+            正式來源為後續 <b>Raid Boss</b> 合作戰掉落；現可到倉庫按「🎁 測試補給」領取測試晶石。
+          </div>`}
+      </div>`;
+  }).join('');
+
+  bodyEl.innerHTML = `
+    <div class="outpost-summary-box">
+      <div class="outpost-summary-row">
+        <b style="color:${rm.color}">[${rm.label}] ${part.name} ${renderSocketPipsHtml(inst)}</b>
+        <span style="font-size:9.5px;color:var(--text-dim)">${locationLabel}</span>
+      </div>
+      <div class="outpost-summary-row" style="font-size:10px;color:#9cb4d4">
+        <span>${describePartShort(part)}</span>
+        <span style="color:var(--amber)">🪙 ${State.coins.toLocaleString()}</span>
+      </div>
+    </div>
+    ${slotsHtml}
+  `;
+
+  bodyEl.querySelectorAll<HTMLButtonElement>('[data-socket-idx]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      SFX.unlock();
+      const idx = Number(btn.dataset.socketIdx);
+      const cid = btn.dataset.crystalId || '';
+      const res = socketCrystal(inst, idx, cid);
+      if (!res.ok) {
+        SFX.err();
+        toast(res.error || '鑲嵌失敗', 'danger');
+        return;
+      }
+      const cry = CRYSTAL_BY_ID[cid];
+      SFX.build();
+      toast(`💎 已鑲嵌「${cry?.name || cid}」至 ${part.name}！`, 'success');
+      updateTopHUD();
+      renderHangar();
+      renderCrystalModal();
+    });
+  });
+
+  bodyEl.querySelectorAll<HTMLButtonElement>('[data-unsocket]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      SFX.unlock();
+      const idx = Number(btn.dataset.unsocket);
+      const res = unsocketCrystal(inst, idx);
+      if (!res.ok) {
+        SFX.err();
+        toast(res.error || '卸下失敗', 'danger');
+        return;
+      }
+      const cry = res.crystalId ? CRYSTAL_BY_ID[res.crystalId] : null;
+      SFX.pickup();
+      toast(`🪙 已消耗 ${CRYSTAL_UNSOCKET_COST} 金幣卸下「${cry?.name || '技術晶石'}」（已退回背包）`, 'loot');
+      updateTopHUD();
+      renderHangar();
+      renderCrystalModal();
+    });
+  });
+}
+
 function renderHangarInv(container: HTMLElement): void {
   const f = State.invFilter;
   const sf = State.invSlotFilter || 'all';
   const so = State.invSort || 'rarity_desc';
   const ord: Record<string, number> = { epic: 0, rare: 1, uncommon: 2, common: 3 };
 
-  const entries = Object.entries(State.inventory)
-    .map(([id, qty]) => ({ part: PART_BY_ID[id], qty }))
-    .filter(e => e.part && e.qty > 0)
-    .filter(e => f === 'all' || e.part.category === f)
-    .filter(e => sf === 'all' || e.part.slot === sf)
-    .sort((a, b) => {
-      if (so === 'rarity_asc') return ord[b.part.rarity] - ord[a.part.rarity];
-      if (so === 'qty_desc') return b.qty - a.qty;
-      if (so === 'slot') {
-        const d = (SLOT_ORDER_MAP[a.part.slot] ?? 99) - (SLOT_ORDER_MAP[b.part.slot] ?? 99);
-        return d !== 0 ? d : ord[a.part.rarity] - ord[b.part.rarity];
-      }
+  // 技術晶石背包條
+  const totalCrystals = Object.values(State.crystals).reduce((sum, n) => sum + (n > 0 ? n : 0), 0);
+  const ownedCrystals = CRYSTAL_CATALOG.filter(c => (State.crystals[c.id] || 0) > 0);
+  const crystalBagHtml = `
+    <div class="crystal-bag-box">
+      <div class="crystal-bag-head">
+        <span>💎 技術晶石庫存（共 ${totalCrystals} 顆）</span>
+        <span style="font-size:9px;color:var(--text-dim);font-weight:400">拆晶石：🪙 ${CRYSTAL_UNSOCKET_COST} 金幣</span>
+      </div>
+      ${ownedCrystals.length ? `
+        <div class="crystal-chips">
+          ${ownedCrystals.map(c => `
+            <span class="crystal-chip" title="${c.desc}">
+              <span class="crystal-chip-dot" style="color:${c.color}">◆</span>
+              <span>${c.name}</span>
+              <b style="color:#00e5ff">×${State.crystals[c.id]}</b>
+            </span>`).join('')}
+        </div>` : `
+        <div style="font-size:9.5px;color:var(--text-dim)">暫無晶石（正式由合作 Raid Boss 掉落；按「🎁 測試補給」可領取測試晶石）</div>`}
+    </div>`;
+
+  // 零件列表：0 槽同款堆疊顯示，1–2 槽每件獨立顯示並提供鑲嵌按鈕
+  interface InvDisplayRow {
+    part: Part;
+    qty: number;
+    inst?: PartInstance;
+    sockets: number;
+    filled: number;
+  }
+  const zeroMap = new Map<string, InvDisplayRow>();
+  const rows: InvDisplayRow[] = [];
+
+  for (const inst of State.partInstances) {
+    const part = PART_BY_ID[inst.partId];
+    if (!part) continue;
+    if (f !== 'all' && part.category !== f) continue;
+    if (sf !== 'all' && part.slot !== sf) continue;
+    if (inst.sockets > 0) {
+      rows.push({
+        part,
+        qty: 1,
+        inst,
+        sockets: inst.sockets,
+        filled: inst.crystals.filter(Boolean).length
+      });
+    } else {
+      const existing = zeroMap.get(part.id);
+      if (existing) existing.qty += 1;
+      else zeroMap.set(part.id, { part, qty: 1, sockets: 0, filled: 0 });
+    }
+  }
+  rows.push(...zeroMap.values());
+
+  rows.sort((a, b) => {
+    if (so === 'sockets_desc') {
+      if (b.sockets !== a.sockets) return b.sockets - a.sockets;
+      if (b.filled !== a.filled) return b.filled - a.filled;
       return ord[a.part.rarity] - ord[b.part.rarity];
-    });
+    }
+    if (so === 'rarity_asc') {
+      const d = ord[b.part.rarity] - ord[a.part.rarity];
+      return d !== 0 ? d : b.sockets - a.sockets;
+    }
+    if (so === 'qty_desc') {
+      const d = b.qty - a.qty;
+      return d !== 0 ? d : b.sockets - a.sockets;
+    }
+    if (so === 'slot') {
+      const d = (SLOT_ORDER_MAP[a.part.slot] ?? 99) - (SLOT_ORDER_MAP[b.part.slot] ?? 99);
+      if (d !== 0) return d;
+      const rd = ord[a.part.rarity] - ord[b.part.rarity];
+      return rd !== 0 ? rd : b.sockets - a.sockets;
+    }
+    const rd = ord[a.part.rarity] - ord[b.part.rarity];
+    if (rd !== 0) return rd;
+    if (b.sockets !== a.sockets) return b.sockets - a.sockets;
+    return b.filled - a.filled;
+  });
 
   const slotOpts = ([['all', '全部種類']] as Array<[string, string]>).concat(Object.entries(SLOT_LABEL_MAP))
     .map(([k, v]) => `<option value="${k}" ${sf === k ? 'selected' : ''}>${v}</option>`).join('');
 
   container.innerHTML = `
+      ${crystalBagHtml}
       <div class="inv-filter">
         <button class="px-btn ${f === 'all' ? 'primary' : ''}" data-if="all">全部</button>
         <button class="px-btn ${f === 'ship' ? 'primary' : ''}" data-if="ship">艦艇</button>
@@ -1038,28 +1437,34 @@ function renderHangarInv(container: HTMLElement): void {
         <select id="inv-slot-sel">${slotOpts}</select>
         <select id="inv-sort-sel">
           <option value="rarity_desc" ${so === 'rarity_desc' ? 'selected' : ''}>排序：稀有度高→低</option>
+          <option value="sockets_desc" ${so === 'sockets_desc' ? 'selected' : ''}>排序：凹槽多→少</option>
           <option value="rarity_asc" ${so === 'rarity_asc' ? 'selected' : ''}>排序：稀有度低→高</option>
           <option value="slot" ${so === 'slot' ? 'selected' : ''}>排序：按種類分組</option>
           <option value="qty_desc" ${so === 'qty_desc' ? 'selected' : ''}>排序：數量多→少</option>
         </select>
       </div>
-      ${entries.map(({ part, qty }) => {
+      ${rows.map(({ part, qty, inst }) => {
         const rm = RARITY_META[part.rarity];
         const pwr = part.powerDelta >= 0 ? `+${part.powerDelta}⚡` : `${part.powerDelta}⚡`;
         const catTxt = part.category === 'ship' ? '艦艇' : '機械人';
         const slotTxt = SLOT_LABEL_MAP[part.slot] || part.slot;
         const isLeg = part.rarity === 'epic';
         const legSkills = getPartLegendSkills(part);
+        const cryDesc = describeInstanceCrystals(inst);
         return `
           <div class="inv-item ${isLeg ? 'legendary-card' : ''}" style="border-left-color:${rm.color}">
             <div>
               <div class="inv-name" style="color:${rm.color}">
-                <span class="slot-type-badge">${catTxt}·${slotTxt}</span>${isLeg ? '★ ' : ''}[${rm.label}] ${part.name}
+                <span class="slot-type-badge">${catTxt}·${slotTxt}</span>${isLeg ? '★ ' : ''}[${rm.label}] ${part.name} ${renderSocketPipsHtml(inst)}
               </div>
               <div class="inv-stats">${describePartShort(part)} · ${pwr}</div>
+              ${cryDesc ? `<div style="font-size:9.5px;margin-top:2px">${cryDesc}</div>` : ''}
               ${legSkills.length ? `<div>${legSkills.map(s => `<span class="legend-skill-tag">✦ ${s}</span>`).join('')}</div>` : ''}
             </div>
-            <div class="inv-qty">×${qty}</div>
+            <div class="inv-right-col">
+              <div class="inv-qty">×${qty}</div>
+              ${inst && inst.sockets > 0 ? `<button class="px-btn primary socket-btn-mini" data-socket-uid="${inst.uid}">💎 鑲嵌</button>` : ''}
+            </div>
           </div>`;
       }).join('') || '<div class="ok-box">此篩選條件下暫無部件。</div>'}
     `;
@@ -1071,14 +1476,34 @@ function renderHangarInv(container: HTMLElement): void {
   if (slotSel) slotSel.addEventListener('change', () => { State.invSlotFilter = slotSel.value; renderHangar(); });
   const sortSel = container.querySelector<HTMLSelectElement>('#inv-sort-sel');
   if (sortSel) sortSel.addEventListener('change', () => { State.invSort = sortSel.value; renderHangar(); });
+  container.querySelectorAll<HTMLButtonElement>('[data-socket-uid]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      SFX.unlock();
+      const uid = btn.dataset.socketUid;
+      if (uid) openCrystalModal({ kind: 'warehouse', uid });
+    });
+  });
   document.getElementById('inv-grant-demo')?.addEventListener('click', () => {
     SFX.unlock();
     SFX.pickup();
-    for (let i = 0; i < 4; i++) addPart(rollRandomPart(true).id, 1);
-    State.metal += 120; State.energy += 90;
-    toast('已空投補給：+120金屬 +90能量 +4件隨機部件', 'loot');
+    let socketedHits = 0;
+    for (let i = 0; i < 4; i++) {
+      const [inst] = addPart(rollRandomPart(true).id, 1);
+      if (inst && inst.sockets > 0) socketedHits++;
+    }
+    const cryNames: string[] = [];
+    for (let i = 0; i < 2; i++) {
+      const cry = rollRandomCrystal();
+      addCrystal(cry.id, 1);
+      cryNames.push(cry.name);
+    }
+    State.metal += 120;
+    State.energy += 90;
+    State.coins += 100;
+    toast(`測試補給：+4部件${socketedHits ? `（${socketedHits}件帶槽）` : ''}、💎 ${cryNames.join('＋')}、+100金幣`, 'loot');
     updateTopHUD();
     renderHangar();
+    Hooks.scheduleAutoSave('demo_grant');
   });
 }
 

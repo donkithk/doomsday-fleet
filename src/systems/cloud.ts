@@ -1,5 +1,12 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import type { GameState, UnitClass } from '../types';
+import type { GameState, LoadOut, LoadOutMeta, PartInstance, UnitClass } from '../types';
+import {
+  ensureLoadOutMeta,
+  migrateLegacyInventoryAndFleet,
+  normalizePartInstance,
+  saveSocketsLocal,
+  syncInventoryFromInstances
+} from './state';
 
 /**
  * 《大宇宙探索：末日艦隊》Supabase 前端同步模組
@@ -207,6 +214,27 @@ function assertDbOk(step: string, res: { error: { message: string; code?: string
   }
 }
 
+function packLoadOutForDb(loadOut?: LoadOut, loadOutMeta?: LoadOutMeta): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...(loadOut || {}) };
+  if (loadOutMeta && Object.keys(loadOutMeta).length > 0) {
+    out.__meta = loadOutMeta;
+  }
+  return out;
+}
+
+function unpackLoadOutFromDb(raw: unknown): { loadOut: LoadOut; loadOutMeta: LoadOutMeta } {
+  const src = (raw && typeof raw === 'object') ? (raw as Record<string, unknown>) : {};
+  const loadOut: LoadOut = {};
+  for (const [k, v] of Object.entries(src)) {
+    if (k === '__meta') continue;
+    if (typeof v === 'string' && v) {
+      (loadOut as Record<string, string>)[k] = v;
+    }
+  }
+  const rawMeta = (src.__meta && typeof src.__meta === 'object') ? (src.__meta as LoadOutMeta) : undefined;
+  return { loadOut, loadOutMeta: ensureLoadOutMeta(loadOut, rawMeta) };
+}
+
 export async function saveGameState(State: GameState): Promise<{ saved: boolean; reason?: string; at?: number }> {
   if (!sb) return { saved: false, reason: 'not_initialized' };
   const user = await getUser();
@@ -214,9 +242,9 @@ export async function saveGameState(State: GameState): Promise<{ saved: boolean;
   const pid = user.id;
   const nowIso = new Date().toISOString();
 
-  // 1. 玩家資源、科技等級、招募到期時間
+  // 1. 玩家資源、科技等級、招募到期時間、晶石與零件實例
   const recruitReadyAt = new Date(Date.now() + Math.max(0, State.recruitSecLeft || 0) * 1000).toISOString();
-  assertDbOk('players', await sb.from('players').upsert({
+  const playerPayload: Record<string, unknown> = {
     id: pid,
     metal: Math.round(State.metal || 0),
     coins: Math.round(State.coins || 0),
@@ -227,12 +255,21 @@ export async function saveGameState(State: GameState): Promise<{ saved: boolean;
     tech_exp: State.techExp || 0,
     tech_points: State.techPoints || 0,
     mission_stats: State.missionStats || {},
+    crystals: State.crystals || {},
+    part_instances: State.partInstances || [],
     recruit_ready_at: recruitReadyAt,
     last_sync_at: nowIso,
     updated_at: nowIso
-  }));
+  };
+  let playerRes = await sb.from('players').upsert(playerPayload);
+  if (playerRes.error && /(crystals|part_instances)/i.test(playerRes.error.message || '')) {
+    delete playerPayload.crystals;
+    delete playerPayload.part_instances;
+    playerRes = await sb.from('players').upsert(playerPayload);
+  }
+  assertDbOk('players', playerRes);
 
-  // 2. 艦隊單位
+  // 2. 艦隊單位（含已裝備零件凹槽與晶石 __meta）
   const allUnits = [...State.fleet.capital, ...State.fleet.escort, ...State.fleet.bot];
   assertDbOk('fleet_units:delete', await sb.from('fleet_units').delete().eq('player_id', pid));
   if (allUnits.length > 0) {
@@ -242,11 +279,12 @@ export async function saveGameState(State: GameState): Promise<{ saved: boolean;
       cls: u.cls,
       name: u.name,
       hp_ratio: u.hpRatio === undefined ? 1 : u.hpRatio,
-      loadout: u.loadOut || {}
+      loadout: packLoadOutForDb(u.loadOut, u.loadOutMeta)
     }))));
   }
 
-  // 3. 部件倉庫
+  // 3. 部件倉庫（同步鏡像數量）
+  syncInventoryFromInstances();
   const invRows = Object.entries(State.inventory || {})
     .filter(([, qty]) => qty > 0)
     .map(([part_id, qty]) => ({ player_id: pid, part_id, qty }));
@@ -287,7 +325,7 @@ export async function saveGameState(State: GameState): Promise<{ saved: boolean;
       player_id: pid,
       cls: j.cls,
       name: j.name,
-      loadout: j.loadOut || {},
+      loadout: packLoadOutForDb(j.loadOut, j.loadOutMeta),
       stage: j.stage,
       done_steps: j.done || 0,
       need_steps: j.need || 0,
@@ -391,17 +429,29 @@ export async function loadGameState(State: GameState, helpers: CloudLoadHelpers 
     fRes.data.forEach(u => {
       const healedRatio = Math.min(1, Number(u.hp_ratio ?? 1) + offlineHeal);
       const cls = u.cls as UnitClass;
+      const { loadOut, loadOutMeta } = unpackLoadOutFromDb(u.loadout);
       State.fleet[cls].push({
         id: u.id, cls, name: u.name,
         hpRatio: healedRatio,
-        loadOut: u.loadout || {}
+        loadOut,
+        loadOutMeta
       });
     });
   }
 
-  // 倉庫
+  // 技術晶石與零件實例（若舊存檔無 part_instances，自動由舊 inventory 依新機率補擲凹槽）
+  State.crystals = (p.crystals && typeof p.crystals === 'object') ? { ...p.crystals } : {};
   State.inventory = {};
   (iRes.data || []).forEach(r => { State.inventory[r.part_id] = r.qty; });
+  if (Array.isArray(p.part_instances) && p.part_instances.length > 0) {
+    State.partInstances = (p.part_instances as Array<Partial<PartInstance>>)
+      .filter(x => x && typeof x.partId === 'string')
+      .map(x => normalizePartInstance(x, x.partId as string));
+  } else {
+    State.partInstances = [];
+  }
+  migrateLegacyInventoryAndFleet();
+  saveSocketsLocal();
 
   // 人員與候補名單
   if (cRes.data?.length) {
@@ -438,19 +488,20 @@ export async function loadGameState(State: GameState, helpers: CloudLoadHelpers 
   // 建造佇列離線倒數結算
   State.buildQueue = [];
   (qRes.data || []).forEach(j => {
+    const { loadOut, loadOutMeta } = unpackLoadOutFromDb(j.loadout);
     if (j.stage === 'building' && j.finish_at) {
       const leftSec = Math.ceil((new Date(j.finish_at).getTime() - nowMs) / 1000);
       if (leftSec <= 0 && helpers.onJobFinished) {
-        helpers.onJobFinished(j);
+        helpers.onJobFinished({ ...j, loadout: loadOut, loadoutMeta: loadOutMeta });
       } else {
         State.buildQueue.push({
-          id: j.id, cls: j.cls, name: j.name, loadOut: j.loadout || {},
+          id: j.id, cls: j.cls, name: j.name, loadOut, loadOutMeta,
           stage: 'building', done: j.done_steps, need: j.need_steps, timeLeft: Math.max(0, leftSec)
         });
       }
     } else {
       State.buildQueue.push({
-        id: j.id, cls: j.cls, name: j.name, loadOut: j.loadout || {},
+        id: j.id, cls: j.cls, name: j.name, loadOut, loadOutMeta,
         stage: 'fueling', done: j.done_steps, need: j.need_steps, timeLeft: 0
       });
     }

@@ -1539,3 +1539,97 @@ canvas.pixelated {
   color: #ffeb99 !important;
 }
 
+/* 零件凹槽圖標與技術晶石鑲嵌介面 */
+.socket-pips {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 4px;
+  vertical-align: middle;
+}
+.socket-pip {
+  font-size: 11px;
+  line-height: 1;
+}
+.socket-pip.empty {
+  color: #88a4cc;
+  opacity: 0.9;
+}
+.socket-pip.filled {
+  text-shadow: 0 0 6px currentColor;
+}
+.crystal-bag-box {
+  background: rgba(8, 17, 38, 0.9);
+  border: 1px solid #284575;
+  padding: 7px 8px;
+  margin-bottom: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.crystal-bag-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #b7d7ff;
+}
+.crystal-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.crystal-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: rgba(12, 26, 56, 0.95);
+  border: 1px solid #2f4f82;
+  padding: 3px 6px;
+  font-size: 10px;
+  color: #e4f1ff;
+}
+.crystal-chip-dot {
+  font-size: 11px;
+  text-shadow: 0 0 5px currentColor;
+}
+.crystal-slot-card {
+  background: rgba(8, 18, 40, 0.92);
+  border: 1px solid #2a4673;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.crystal-slot-card.filled {
+  border-color: #00e5ff;
+}
+.crystal-pick-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.crystal-pick-btn {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  text-align: left;
+  padding: 5px 8px;
+  font-size: 10.5px;
+}
+.inv-right-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.socket-btn-mini {
+  padding: 2px 6px !important;
+  font-size: 9.5px !important;
+  white-space: nowrap;
+}
+
+

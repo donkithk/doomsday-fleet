@@ -1,0 +1,101 @@
+import type { PartInstance, Rarity, TechCrystal } from '../types';
+
+/* =========================================================
+ * 技術晶石目錄與零件凹槽機率（數據驅動，之後可隨時擴充／調數）
+ * ========================================================= */
+
+export const CRYSTAL_UNSOCKET_COST = 50; // 拆下 1 顆晶石消耗 50 金幣（退回倉庫）
+
+export const CRYSTAL_CATALOG: TechCrystal[] = [
+  {
+    id: 'cry_atk',
+    name: '赤焰火力晶石',
+    color: '#ff5c7a',
+    rarity: 'rare',
+    stats: { damagePct: 0.08 },
+    desc: '主／副武傷害 +8%'
+  },
+  {
+    id: 'cry_hp',
+    name: '蒼穹裝甲晶石',
+    color: '#38a8ff',
+    rarity: 'uncommon',
+    stats: { hpPct: 0.10, armorFlat: 2 },
+    desc: '裝甲 HP +10%｜減傷 +2'
+  },
+  {
+    id: 'cry_spd',
+    name: '疾風推進晶石',
+    color: '#38f28d',
+    rarity: 'uncommon',
+    stats: { speedFlat: 8, evadeFlat: 4 },
+    desc: '航速 +8｜閃避 +4%'
+  },
+  {
+    id: 'cry_pwr',
+    name: '脈衝節能晶石',
+    color: '#ffbe3b',
+    rarity: 'common',
+    stats: { accuracyFlat: 6, powerDeltaFlat: -3 },
+    desc: '命中 +6%｜耗電 -3⚡'
+  },
+  {
+    id: 'cry_crt',
+    name: '裂空暴擊晶石',
+    color: '#c77dff',
+    rarity: 'epic',
+    stats: { critFlat: 6, damagePct: 0.05 },
+    desc: '暴擊 +6%｜主武傷 +5%'
+  }
+];
+
+export const CRYSTAL_BY_ID: Record<string, TechCrystal> = Object.fromEntries(
+  CRYSTAL_CATALOG.map(c => [c.id, c])
+);
+
+export function rollRandomCrystal(): TechCrystal {
+  return CRYSTAL_CATALOG[Math.floor(Math.random() * CRYSTAL_CATALOG.length)];
+}
+
+/**
+ * 依零件稀有度隨機擲出凹槽數（0–2 槽，僅傳說零件有 10% 機會出 2 槽）
+ * - common:   0 槽 85% / 1 槽 15%
+ * - uncommon: 0 槽 65% / 1 槽 35%
+ * - rare:     0 槽 40% / 1 槽 60%
+ * - epic:     0 槽 25% / 1 槽 65% / 2 槽 10%
+ */
+export function rollPartSockets(rarity: Rarity): 0 | 1 | 2 {
+  const r = Math.random();
+  if (rarity === 'epic') {
+    if (r < 0.10) return 2;
+    if (r < 0.75) return 1;
+    return 0;
+  }
+  if (rarity === 'rare') return r < 0.60 ? 1 : 0;
+  if (rarity === 'uncommon') return r < 0.35 ? 1 : 0;
+  return r < 0.15 ? 1 : 0;
+}
+
+export function formatSocketText(inst?: PartInstance | null): string {
+  if (!inst || inst.sockets <= 0) return '';
+  let out = '';
+  for (let i = 0; i < inst.sockets; i++) {
+    out += inst.crystals[i] ? '◆' : '◇';
+  }
+  return out;
+}
+
+export function renderSocketPipsHtml(inst?: PartInstance | null): string {
+  if (!inst || inst.sockets <= 0) return '';
+  const pips: string[] = [];
+  for (let i = 0; i < inst.sockets; i++) {
+    const cid = inst.crystals[i];
+    const cry = cid ? CRYSTAL_BY_ID[cid] : null;
+    if (cry) {
+      pips.push(`<span class="socket-pip filled" style="color:${cry.color}" title="${cry.name}（${cry.desc}）">◆</span>`);
+    } else {
+      pips.push('<span class="socket-pip empty" title="空凹槽（可鑲嵌技術晶石）">◇</span>');
+    }
+  }
+  return `<span class="socket-pips">${pips.join('')}</span>`;
+}
