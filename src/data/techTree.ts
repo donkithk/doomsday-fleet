@@ -3,10 +3,11 @@ import type { LevelUpTask, TechDef } from '../types';
 export const TECH_DEFS: TechDef[] = [
   // T1 共同起點
   { id: 'build_cost',    branch: '工業', name: '精密鑄造工藝', tier: 1, max: 3, req: [],                                          desc: '每級 -10% 開發/換裝步數' },
-  // T2 三系分支
+  // T2 四系分支
   { id: 'forge_cap',     branch: '工業', name: '動能儲能擴容', tier: 2, max: 3, req: ['build_cost'],                              desc: '每級 +1,500 動能上限' },
   { id: 'fleet_cap',     branch: '軍事', name: '指揮編制擴張', tier: 2, max: 3, req: ['build_cost'],                              desc: '機+3/副+1 (Lv3 主+1)' },
   { id: 'radar_amp',     branch: '探索', name: '被動雷達增幅', tier: 2, max: 3, req: ['build_cost'],                              desc: '掃描耗能 -4⚡，外圈擴散↑' },
+  { id: 'outpost_base',  branch: '基地', name: '星域駐點建設', tier: 2, max: 3, req: ['build_cost'],                              desc: '解鎖駐點，每級上限+1（30分全修）' },
   // T3 核心強化
   { id: 'build_time',    branch: '工業', name: '船塢流水線',   tier: 3, max: 3, req: ['forge_cap'],                               desc: '開發 -15%｜自然維修加速' },
   { id: 'combat_core',   branch: '軍事', name: '武裝裝甲整合', tier: 3, max: 3, req: ['fleet_cap'],                               desc: '每級 傷害+12%｜HP+15%' },

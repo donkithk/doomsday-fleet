@@ -1,6 +1,24 @@
 import { RARITY_META, rollRandomPart } from '../data/parts';
 import { addCrewCandidate, renderCrewPortraits } from '../systems/crew';
 import { buildUnitVisualFromLoadOut, drawUnit3D } from '../systems/models3d';
+import {
+  OUTPOST_INTERACT_HEX_RANGE,
+  OUTPOST_RELOCATE_COST,
+  createOutpost,
+  distanceToOutpostHexes,
+  drawOutpostCitadel3D,
+  formatDurationMs,
+  getDamagedUnitCount,
+  getOutpostCenterWorld,
+  getOutpostFootprint,
+  getOutpostMoveLeftMs,
+  getOutpostRepairLeftMs,
+  isHexOccupiedByOutpost,
+  relocateOutpost,
+  renameOutpost,
+  repairFleetAtOutpost,
+  validateOutpostPlacement
+} from '../systems/outpost';
 import { SFX } from '../systems/sfx';
 import {
   Hooks,
@@ -8,10 +26,12 @@ import {
   addPart,
   addWalkingSteps,
   computeUnitStats,
-  getTechLv
+  getOutpostLimit,
+  getTechLv,
+  loadOutpostsLocal
 } from '../systems/state';
 import { toast, updateTopHUD } from '../systems/ui';
-import type { MapObject } from '../types';
+import type { MapObject, OutpostState } from '../types';
 
 /* =========================================================
  * 6. 像素風星圖探索 & H3 六角戰爭迷霧
@@ -22,6 +42,13 @@ interface ScreenObject {
   sy: number;
   cssX: number;   // 顯示 CSS 像素座標（精準點擊判定 & 點擊圈預覽）
   cssY: number;
+}
+
+interface ScreenOutpost {
+  outpost: OutpostState;
+  cssX: number;
+  cssY: number;
+  hitR: number;
 }
 
 const PIXEL_SCALE = 3; // 1/3 低解析度像素渲染
@@ -123,6 +150,10 @@ export function setPoiHitRadius(px: number): void {
 let mapCanvas!: HTMLCanvasElement;
 let mapCtx!: CanvasRenderingContext2D;
 let screenObjectsCache: ScreenObject[] = [];
+let screenOutpostsCache: ScreenOutpost[] = [];
+let outpostPlaceMode: { active: boolean; relocateId: string | null } = { active: false, relocateId: null };
+let selectedOutpostModalId: string | null = null;
+let outpostModalTimer: ReturnType<typeof setInterval> | null = null;
 let mapW = 120;
 let mapH = 180;
 let mapLoopId: number | null = null;
@@ -204,10 +235,10 @@ export function revealHex(q: number, r: number, quiet = false): boolean {
   State.exploredHexes.add(k);
   State.missionStats.explored = State.exploredHexes.size;
 
-  // 機率生成物資殘骸或未知生物雷達點
+  // 機率生成物資殘骸或未知生物雷達點（避開原點及玩家駐點 2×2 佔地）
   const h = hash2(q + 31, r - 17);
   const w = hexToWorld(q, r);
-  if (!(q === 0 && r === 0)) {
+  if (!(q === 0 && r === 0) && !isHexOccupiedByOutpost(q, r)) {
     if (h > 0.89) {
       // 敵人減少一半 (~11%)
       State.mapObjects.push({
@@ -257,6 +288,14 @@ export function revealHex(q: number, r: number, quiet = false): boolean {
   return true;
 }
 
+function revealOutpostArea(q: number, r: number): void {
+  const cells = getOutpostFootprint(q, r);
+  for (const c of cells) {
+    revealHex(c.q, c.r, true);
+    hexNeighbors(c.q, c.r).forEach(n => revealHex(n.q, n.r, true));
+  }
+}
+
 export function autoScanAtPlayer(quiet = false): number {
   const h = worldToHex(State.playerPos.lat, State.playerPos.lng);
   let newly = 0;
@@ -274,6 +313,10 @@ export function autoScanAtPlayer(quiet = false): number {
 }
 
 export function initMapWorld(): void {
+  if (State.outposts.length === 0) {
+    loadOutpostsLocal();
+  }
+  State.outposts.forEach(op => revealOutpostArea(op.q, op.r));
   revealHex(0, 0, true);
   hexNeighbors(0, 0).forEach(n => revealHex(n.q, n.r, true));
   // 確保起始周圍一定有 1 個廢墟、1 個敵訊、1 個永久補給站可立刻測試
@@ -292,6 +335,51 @@ export function initMapWorld(): void {
   updateMapHUD();
 }
 
+function updateOutpostPlaceBar(curQ: number, curR: number): void {
+  const bar = document.getElementById('outpost-place-bar');
+  if (!bar) return;
+  if (!outpostPlaceMode.active) {
+    bar.classList.add('hidden');
+    return;
+  }
+  bar.classList.remove('hidden');
+  const isRelocate = !!outpostPlaceMode.relocateId;
+  const titleEl = document.getElementById('outpost-place-title');
+  const statusEl = document.getElementById('outpost-place-status');
+  const nameInput = document.getElementById('outpost-place-name') as HTMLInputElement | null;
+  const confirmBtn = document.getElementById('outpost-place-confirm') as HTMLButtonElement | null;
+
+  if (titleEl) {
+    titleEl.textContent = isRelocate
+      ? `🚚 遷址預覽（2×2 格 · 耗 ${OUTPOST_RELOCATE_COST.metal}金屬+${OUTPOST_RELOCATE_COST.coins}金幣）`
+      : (State.outposts.length === 0
+        ? '🏰 建立駐點預覽（2×2 格 · 首次免費）'
+        : `🏰 建立第 ${State.outposts.length + 1} 駐點預覽（2×2 格）`);
+  }
+  if (nameInput) {
+    nameInput.style.display = isRelocate ? 'none' : '';
+  }
+
+  const check = validateOutpostPlacement(curQ, curR, outpostPlaceMode.relocateId || undefined);
+  const canAfford = !isRelocate || (State.metal >= OUTPOST_RELOCATE_COST.metal && State.coins >= OUTPOST_RELOCATE_COST.coins);
+  if (statusEl) {
+    if (!check.ok) {
+      statusEl.textContent = `⚠ 無法設於此處：${check.reason}`;
+      statusEl.classList.add('invalid');
+    } else if (!canAfford) {
+      statusEl.textContent = `⚠ 資源不足（需 ${OUTPOST_RELOCATE_COST.metal} 金屬 + ${OUTPOST_RELOCATE_COST.coins} 金幣）`;
+      statusEl.classList.add('invalid');
+    } else {
+      statusEl.textContent = `✓ 2×2 格區域清空可用（錨點 ${curQ}, ${curR}）`;
+      statusEl.classList.remove('invalid');
+    }
+  }
+  if (confirmBtn) {
+    confirmBtn.disabled = !check.ok || !canAfford;
+    confirmBtn.textContent = isRelocate ? '✓ 確認遷址' : '✓ 確認建立駐點';
+  }
+}
+
 export function updateMapHUD(): void {
   const cur = worldToHex(State.playerPos.lat, State.playerPos.lng);
   const gpsEl = document.getElementById('gps-readout');
@@ -300,6 +388,7 @@ export function updateMapHUD(): void {
   const salEl = document.getElementById('salvage-count');
   const eneEl = document.getElementById('enemy-count');
   const stEl = document.getElementById('station-count');
+  const opBtn = document.getElementById('outpost-btn');
 
   if (gpsEl) gpsEl.textContent = `${State.playerPos.lat.toFixed(4)}, ${State.playerPos.lng.toFixed(4)}`;
   if (hexEl) hexEl.textContent = String(State.exploredHexes.size);
@@ -307,6 +396,28 @@ export function updateMapHUD(): void {
   if (salEl) salEl.textContent = String(State.mapObjects.filter(o => o.type === 'ruin').length);
   if (eneEl) eneEl.textContent = String(State.mapObjects.filter(o => o.type === 'enemy').length);
   if (stEl) stEl.textContent = String(State.mapObjects.filter(o => o.type === 'station').length);
+
+  if (opBtn) {
+    const limit = getOutpostLimit();
+    opBtn.classList.remove('outpost-btn-ready');
+    if (limit <= 0) {
+      opBtn.textContent = '🔒 駐點 (科技T2)';
+    } else if (State.outposts.length === 0) {
+      opBtn.textContent = '🏰 建立駐點';
+      opBtn.classList.add('outpost-btn-ready');
+    } else {
+      const anyReadyInRange = State.outposts.some(op =>
+        distanceToOutpostHexes(cur.q, cur.r, op) <= OUTPOST_INTERACT_HEX_RANGE && getOutpostRepairLeftMs(op) === 0
+      );
+      opBtn.textContent = anyReadyInRange
+        ? `🏰 駐點 · 可修復`
+        : `🏰 駐點 (${State.outposts.length}/${limit})`;
+      if (anyReadyInRange) opBtn.classList.add('outpost-btn-ready');
+    }
+  }
+  if (outpostPlaceMode.active) {
+    updateOutpostPlaceBar(cur.q, cur.r);
+  }
 }
 
 export function resizeMapCanvas(): void {
@@ -782,21 +893,109 @@ function renderMapFrame(ts: number): void {
     }
   }
 
-  // ── 4. POI 精靈（遠 → 近排序）──
+  // ── 3.5. 玩家駐點 2×2 專屬甲板底座 & 選址預覽高亮 ──
+  const drawProjectedHex = (q: number, r: number, fill: string, stroke: string, lineW = 1.5) => {
+    const hwx = HEX_SIZE * (Math.sqrt(3) * q + Math.sqrt(3) / 2 * r);
+    const hwy = HEX_SIZE * (1.5 * r);
+    const pts: Array<{ x: number; y: number }> = [];
+    for (let i = 0; i < 6; i++) {
+      const ang = Math.PI / 180 * (60 * i - 30);
+      const p = proj(hwx + (HEX_SIZE - 0.5) * Math.cos(ang), hwy + (HEX_SIZE - 0.5) * Math.sin(ang));
+      if (!p) return;
+      pts.push(p);
+    }
+    c.beginPath();
+    c.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < 6; i++) c.lineTo(pts[i].x, pts[i].y);
+    c.closePath();
+    c.fillStyle = fill;
+    c.fill();
+    c.strokeStyle = stroke;
+    c.lineWidth = lineW;
+    c.stroke();
+  };
+
+  for (const op of State.outposts) {
+    const inRange = distanceToOutpostHexes(curHex.q, curHex.r, op) <= OUTPOST_INTERACT_HEX_RANGE;
+    const ready = getOutpostRepairLeftMs(op) === 0;
+    const fill = inRange
+      ? (ready ? 'rgba(0, 229, 255, 0.22)' : 'rgba(255, 190, 59, 0.16)')
+      : 'rgba(0, 229, 255, 0.10)';
+    const stroke = ready ? 'rgba(245, 197, 66, 0.92)' : 'rgba(0, 229, 255, 0.65)';
+    for (const cell of getOutpostFootprint(op.q, op.r)) {
+      drawProjectedHex(cell.q, cell.r, fill, stroke, 1.8);
+    }
+  }
+
+  if (outpostPlaceMode.active) {
+    const previewCheck = validateOutpostPlacement(curHex.q, curHex.r, outpostPlaceMode.relocateId || undefined);
+    const pulse = 0.5 + 0.5 * Math.sin(t * 5);
+    for (const cell of getOutpostFootprint(curHex.q, curHex.r)) {
+      const blocked = previewCheck.blockedKeys.has(`${cell.q},${cell.r}`);
+      drawProjectedHex(
+        cell.q,
+        cell.r,
+        blocked ? `rgba(255, 59, 92, ${0.26 + pulse * 0.18})` : `rgba(56, 242, 141, ${0.22 + pulse * 0.16})`,
+        blocked ? '#ff3b5c' : '#38f28d',
+        2.2
+      );
+    }
+  }
+
+  // ── 4. POI 精靈與玩家駐點 3D 要塞（遠 → 近排序）──
   const screenObjects: ScreenObject[] = [];
-  const drawList: Array<{ obj: typeof State.mapObjects[number]; x: number; y: number; s: number; inRange: boolean }> = [];
+  const screenOutposts: ScreenOutpost[] = [];
+  type RenderSpriteItem =
+    | { kind: 'poi'; obj: typeof State.mapObjects[number]; x: number; y: number; s: number; inRange: boolean }
+    | { kind: 'outpost'; op: OutpostState; x: number; y: number; s: number; inRange: boolean; ready: boolean; repairLeftMs: number };
+
+  const drawList: RenderSpriteItem[] = [];
   for (const obj of State.mapObjects) {
     if (!State.exploredHexes.has(hexKey(obj.q, obj.r))) continue;
     const owx = HEX_SIZE * (Math.sqrt(3) * obj.q + Math.sqrt(3) / 2 * obj.r);
     const owy = HEX_SIZE * (3 / 2 * obj.r);
     const p = proj(owx, owy);
     if (!p || p.x < -60 || p.x > W + 60 || p.y < -80 || p.y > H + 60) continue;
-    drawList.push({ obj, x: p.x, y: p.y, s: p.s, inRange: hexDistance(curHex.q, curHex.r, obj.q, obj.r) <= INTERACT_HEX_RANGE });
+    drawList.push({ kind: 'poi', obj, x: p.x, y: p.y, s: p.s, inRange: hexDistance(curHex.q, curHex.r, obj.q, obj.r) <= INTERACT_HEX_RANGE });
   }
+
+  const nowMs = Date.now();
+  const offscreenOutposts: Array<{ op: OutpostState; dx: number; dy: number; distHex: number }> = [];
+  for (const op of State.outposts) {
+    const center = getOutpostCenterWorld(op.q, op.r, HEX_SIZE);
+    const p = proj(center.wx, center.wy);
+    const distHex = distanceToOutpostHexes(curHex.q, curHex.r, op);
+    const inRange = distHex <= OUTPOST_INTERACT_HEX_RANGE;
+    const repairLeftMs = getOutpostRepairLeftMs(op, nowMs);
+    const ready = repairLeftMs === 0;
+    if (p && p.x >= -70 && p.x <= W + 70 && p.y >= -90 && p.y <= H + 70) {
+      drawList.push({ kind: 'outpost', op, x: p.x, y: p.y, s: p.s, inRange, ready, repairLeftMs });
+    } else {
+      const ddx = (center.wx - px) * yawC - (center.wy - py) * yawS;
+      const ddy = (center.wx - px) * yawS + (center.wy - py) * yawC;
+      offscreenOutposts.push({ op, dx: ddx, dy: ddy, distHex });
+    }
+  }
+
   drawList.sort((a, b) => a.y - b.y);
   const sizeBase = Math.max(0.75, Math.min(1.4, z)) * 1.05;
   for (const d of drawList) {
     const u = sizeBase * d.s;
+    if (d.kind === 'outpost') {
+      drawOutpostCitadel3D(c, d.x, d.y, u, t, mapPitch, mapYaw, {
+        ready: d.ready,
+        inRange: d.inRange,
+        name: d.op.name,
+        repairLeftMs: d.repairLeftMs,
+      });
+      screenOutposts.push({
+        outpost: d.op,
+        cssX: d.x,
+        cssY: d.y - 14 * u,
+        hitR: Math.max(poiHitRadiusCss, 34 * u),
+      });
+      continue;
+    }
     const { obj } = d;
     const shRy = 6 * u * Math.max(0.4, cosP);
     c.save();
@@ -805,7 +1004,7 @@ function renderMapFrame(ts: number): void {
       drawGroundShadow(c, d.x, d.y, 13 * u, shRy, 'rgba(0,0,0,0.45)');
       drawRuinSprite(c, d.x, d.y, u, t);
     } else if (obj.type === 'station') {
-      const ready = (Date.now() - (obj.lastUsedAt || 0)) >= 20 * 60 * 1000;
+      const ready = (nowMs - (obj.lastUsedAt || 0)) >= 20 * 60 * 1000;
       drawGroundShadow(c, d.x, d.y, 15 * u, shRy, 'rgba(0,0,0,0.45)');
       drawStationSprite(c, d.x, d.y, u, t, ready);
     } else {
@@ -823,6 +1022,33 @@ function renderMapFrame(ts: number): void {
     screenObjects.push({ obj, sx: d.x, sy: hitY, cssX: d.x, cssY: hitY });
   }
   screenObjectsCache = screenObjects;
+  screenOutpostsCache = screenOutposts;
+
+  // 駐點在畫面外時，於邊緣顯示方位指示標記
+  for (const off of offscreenOutposts) {
+    const ang = Math.atan2(off.dy, off.dx);
+    const padX = 56;
+    const padTop = 76;
+    const padBot = 140;
+    const maxRx = Math.max(40, W / 2 - padX);
+    const maxRy = Math.max(40, Math.min(cy - padTop, H - padBot - cy));
+    const ix = cx + Math.cos(ang) * maxRx;
+    const iy = Math.max(padTop, Math.min(H - padBot, cy + Math.sin(ang) * maxRy));
+    const label = `🏰 ${off.distHex * HEX_METERS}m`;
+    c.save();
+    c.font = 'bold 10px monospace';
+    const tw = c.measureText(label).width;
+    c.fillStyle = 'rgba(5, 14, 32, 0.88)';
+    c.strokeStyle = '#f5c542';
+    c.lineWidth = 1.2;
+    c.fillRect(ix - tw / 2 - 6, iy - 9, tw + 12, 18);
+    c.strokeRect(ix - tw / 2 - 6, iy - 9, tw + 12, 18);
+    c.fillStyle = '#ffeb99';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText(label, ix, iy);
+    c.restore();
+  }
 
   // ── 5. 點擊範圍預覽 + 主艦 ──
   if (showHitboxPreview) {
@@ -843,6 +1069,15 @@ function renderMapFrame(ts: number): void {
         : 'rgba(255, 59, 92, 0.12)';
       c.beginPath();
       c.arc(item.cssX, item.cssY, poiHitRadiusCss, 0, Math.PI * 2);
+      c.fill();
+      c.stroke();
+    }
+    for (const opItem of screenOutposts) {
+      const inRange = distanceToOutpostHexes(curHex.q, curHex.r, opItem.outpost) <= OUTPOST_INTERACT_HEX_RANGE;
+      c.strokeStyle = inRange ? 'rgba(245, 197, 66, 0.9)' : 'rgba(140, 160, 185, 0.45)';
+      c.fillStyle = inRange ? 'rgba(0, 229, 255, 0.10)' : 'rgba(140, 160, 185, 0.05)';
+      c.beginPath();
+      c.arc(opItem.cssX, opItem.cssY, opItem.hitR, 0, Math.PI * 2);
       c.fill();
       c.stroke();
     }
@@ -1168,13 +1403,36 @@ export function initMapView(): void {
     }
   }, { passive: true });
 
-  // 地圖點擊採集 / 進入戰鬥（以 CSS 像素半徑判定，重疊時優先選最近嘅物件）
+  // 地圖點擊採集 / 進入戰鬥 / 開啟駐點（以 CSS 像素半徑判定，重疊時優先選最近嘅物件）
   mapCanvas.addEventListener('pointerdown', (e) => {
-    if (isPinching || Date.now() < suppressClickUntil) return;
+    if (isPinching || Date.now() < suppressClickUntil || outpostPlaceMode.active) return;
     SFX.unlock();
     const rect = mapCanvas.getBoundingClientRect();
     const clickX = e.clientX - rect.left;
     const clickY = e.clientY - rect.top;
+    const curHex = worldToHex(State.playerPos.lat, State.playerPos.lng);
+
+    // 優先檢查是否點到玩家駐點（3 格 ≈ 150m 範圍內可開啟）
+    let hitOp: ScreenOutpost | null = null;
+    let bestOpDist = Infinity;
+    for (const opItem of screenOutpostsCache) {
+      const d = Math.hypot(clickX - opItem.cssX, clickY - opItem.cssY);
+      if (d <= opItem.hitR && d < bestOpDist) {
+        bestOpDist = d;
+        hitOp = opItem;
+      }
+    }
+    if (hitOp) {
+      const opDist = distanceToOutpostHexes(curHex.q, curHex.r, hitOp.outpost);
+      if (opDist > OUTPOST_INTERACT_HEX_RANGE) {
+        SFX.err();
+        toast(`距離駐點過遠（${opDist} 格 / 約 ${opDist * HEX_METERS}m），需移動至 ${OUTPOST_INTERACT_HEX_RANGE} 格（${OUTPOST_INTERACT_HEX_RANGE * HEX_METERS}m）內方可互動`, 'danger');
+        return;
+      }
+      SFX.click();
+      openOutpostModal(hitOp.outpost.id);
+      return;
+    }
 
     let hitItem: ScreenObject | null = null;
     let bestDist = poiHitRadiusCss;
@@ -1188,7 +1446,6 @@ export function initMapView(): void {
     if (!hitItem) return;
 
     const item = hitItem;
-    const curHex = worldToHex(State.playerPos.lat, State.playerPos.lng);
     const hexDist = hexDistance(curHex.q, curHex.r, item.obj.q, item.obj.r);
     if (hexDist > INTERACT_HEX_RANGE) {
       SFX.err();
@@ -1316,8 +1573,273 @@ export function initMapView(): void {
     Hooks.scheduleAutoSave('scan');
   });
 
+  // 駐點按鈕與選址預覽控制
+  document.getElementById('outpost-btn')?.addEventListener('click', () => {
+    SFX.unlock();
+    const limit = getOutpostLimit();
+    if (limit <= 0) {
+      SFX.err();
+      toast('請先於「艦隊編組 → 科技」點亮 T2 科技【星域駐點建設】解鎖駐點！', 'danger');
+      return;
+    }
+    SFX.click();
+    if (State.outposts.length === 0) {
+      enterOutpostPlaceMode(null);
+    } else {
+      openOutpostModal();
+    }
+  });
+
+  document.getElementById('outpost-place-cancel')?.addEventListener('click', () => {
+    SFX.unlock();
+    SFX.click();
+    exitOutpostPlaceMode();
+  });
+
+  document.getElementById('outpost-place-confirm')?.addEventListener('click', () => {
+    SFX.unlock();
+    const cur = worldToHex(State.playerPos.lat, State.playerPos.lng);
+    const center = hexToWorld(cur.q, cur.r);
+    if (outpostPlaceMode.relocateId) {
+      const res = relocateOutpost(outpostPlaceMode.relocateId, cur.q, cur.r, center.lat, center.lng);
+      if (!res.ok) {
+        SFX.err();
+        toast(res.error || '遷址失敗', 'danger');
+        return;
+      }
+      revealOutpostArea(cur.q, cur.r);
+      SFX.build();
+      State.radarPulse = 1.0;
+      toast(`🚚 駐點已遷至新星域（消耗 ${OUTPOST_RELOCATE_COST.metal}金屬 + ${OUTPOST_RELOCATE_COST.coins}金幣）`, 'success');
+      exitOutpostPlaceMode();
+      updateMapHUD();
+    } else {
+      const check = validateOutpostPlacement(cur.q, cur.r);
+      if (!check.ok) {
+        SFX.err();
+        toast(check.reason || '此處無法建立駐點', 'danger');
+        return;
+      }
+      const nameInput = document.getElementById('outpost-place-name') as HTMLInputElement | null;
+      const op = createOutpost(cur.q, cur.r, center.lat, center.lng, nameInput?.value || '');
+      revealOutpostArea(cur.q, cur.r);
+      SFX.build();
+      State.radarPulse = 1.0;
+      toast(`🏰 駐點「${op.name}」落成！進入 3 格（150m）內即可每 30 分鐘免費全艦隊修復`, 'loot');
+      exitOutpostPlaceMode();
+      updateMapHUD();
+    }
+  });
+
+  document.getElementById('outpost-close-btn')?.addEventListener('click', closeOutpostModal);
+  document.getElementById('outpost-modal')?.addEventListener('click', (e) => {
+    if (e.target === e.currentTarget) closeOutpostModal();
+  });
+
   document.getElementById('quick-battle-btn')?.addEventListener('click', () => {
     SFX.unlock();
     Hooks.startBattle({ mode: 'sim', useMaxPreset: true });
+  });
+}
+
+function enterOutpostPlaceMode(relocateId: string | null): void {
+  closeOutpostModal();
+  outpostPlaceMode = { active: true, relocateId };
+  const nameInput = document.getElementById('outpost-place-name') as HTMLInputElement | null;
+  if (nameInput && !relocateId) nameInput.value = '';
+  const cur = worldToHex(State.playerPos.lat, State.playerPos.lng);
+  updateOutpostPlaceBar(cur.q, cur.r);
+}
+
+function exitOutpostPlaceMode(): void {
+  outpostPlaceMode = { active: false, relocateId: null };
+  document.getElementById('outpost-place-bar')?.classList.add('hidden');
+}
+
+function closeOutpostModal(): void {
+  const modal = document.getElementById('outpost-modal');
+  if (modal) modal.style.display = 'none';
+  if (outpostModalTimer !== null) {
+    clearInterval(outpostModalTimer);
+    outpostModalTimer = null;
+  }
+}
+
+function openOutpostModal(outpostId?: string): void {
+  if (outpostId) {
+    selectedOutpostModalId = outpostId;
+  } else if (!selectedOutpostModalId || !State.outposts.some(o => o.id === selectedOutpostModalId)) {
+    selectedOutpostModalId = State.outposts[0]?.id || null;
+  }
+  const modal = document.getElementById('outpost-modal');
+  if (!modal) return;
+  modal.style.display = 'flex';
+  renderOutpostModal();
+  if (outpostModalTimer !== null) clearInterval(outpostModalTimer);
+  outpostModalTimer = setInterval(() => {
+    const m = document.getElementById('outpost-modal');
+    if (!m || m.style.display === 'none') {
+      if (outpostModalTimer !== null) { clearInterval(outpostModalTimer); outpostModalTimer = null; }
+      return;
+    }
+    // 避免打斷玩家輸入新駐點名
+    const activeEl = document.activeElement;
+    if (activeEl && activeEl.id === 'outpost-rename-input') return;
+    renderOutpostModal();
+  }, 1000);
+}
+
+function renderOutpostModal(): void {
+  const body = document.getElementById('outpost-modal-body');
+  const titleEl = document.getElementById('outpost-modal-title');
+  if (!body) return;
+
+  const limit = getOutpostLimit();
+  const op = State.outposts.find(o => o.id === selectedOutpostModalId) || State.outposts[0] || null;
+  if (!op) {
+    closeOutpostModal();
+    return;
+  }
+  selectedOutpostModalId = op.id;
+  if (titleEl) titleEl.textContent = `🏰 ${op.name}（Lv.${op.level}）`;
+
+  const cur = worldToHex(State.playerPos.lat, State.playerPos.lng);
+  const distHex = distanceToOutpostHexes(cur.q, cur.r, op);
+  const inRange = distHex <= OUTPOST_INTERACT_HEX_RANGE;
+  const repairLeft = getOutpostRepairLeftMs(op);
+  const moveLeft = getOutpostMoveLeftMs(op);
+  const damagedCnt = getDamagedUnitCount();
+  const totalUnits = State.fleet.capital.length + State.fleet.escort.length + State.fleet.bot.length;
+
+  const canRepair = inRange && repairLeft === 0;
+  const canRelocate = moveLeft === 0 && State.metal >= OUTPOST_RELOCATE_COST.metal && State.coins >= OUTPOST_RELOCATE_COST.coins;
+
+  const tabsHtml = (State.outposts.length > 1 || State.outposts.length < limit)
+    ? `<div class="outpost-tabs">
+        ${State.outposts.map(o => `<button class="px-btn ${o.id === op.id ? 'primary' : ''}" data-op-tab="${o.id}" style="padding:4px 8px;font-size:10px">🏰 ${o.name}</button>`).join('')}
+        ${State.outposts.length < limit ? `<button class="px-btn" id="outpost-add-new-btn" style="padding:4px 8px;font-size:10px;color:#38f28d">＋ 建立新駐點 (${State.outposts.length}/${limit})</button>` : ''}
+      </div>`
+    : '';
+
+  body.innerHTML = `
+    ${tabsHtml}
+    <div class="outpost-summary-box">
+      <div class="outpost-summary-row">
+        <span>駐點座標（2×2 佔地）</span>
+        <b style="color:var(--cyan)">${op.lat.toFixed(4)}, ${op.lng.toFixed(4)}</b>
+      </div>
+      <div class="outpost-summary-row">
+        <span>目前距離（3 格 / 150m 內可操作）</span>
+        <span class="${inRange ? 'outpost-badge-ok' : 'outpost-badge-far'}">
+          ${inRange ? `✓ 範圍內（${distHex} 格 · 約 ${distHex * HEX_METERS}m）` : `✕ 過遠（${distHex} 格 · 約 ${distHex * HEX_METERS}m）`}
+        </span>
+      </div>
+      <div class="outpost-summary-row">
+        <span>艦隊狀態</span>
+        <span>${damagedCnt > 0 ? `<b style="color:#ffbe3b">${damagedCnt} / ${totalUnits} 艘受損</b>` : `<b style="color:#38f28d">全艦隊完好 (${totalUnits} 艘)</b>`}</span>
+      </div>
+      <div class="outpost-rename-row">
+        <input id="outpost-rename-input" class="acct-input" maxlength="16" value="${op.name.replace(/"/g, '&quot;')}" placeholder="駐點名稱" style="flex:1;padding:4px 7px;font-size:11px">
+        <button id="outpost-rename-btn" class="px-btn" style="padding:4px 9px;font-size:10px">改名</button>
+      </div>
+    </div>
+
+    <div class="outpost-mod-grid">
+      <div class="outpost-mod-card active-mod">
+        <div class="outpost-mod-head">
+          <span>🔧 船塢修復台 Lv.${op.modules?.repair_dock?.lv || 1}</span>
+          <span class="outpost-mod-tag live">${repairLeft === 0 ? '就緒' : `冷卻 ${formatDurationMs(repairLeft)}`}</span>
+        </div>
+        <div class="outpost-mod-desc">每 30 分鐘可免費將全體主艦、副艦及機械人裝甲修復至 100%（各駐點獨立計算冷卻）。</div>
+        <button id="outpost-repair-btn" class="px-btn primary" ${canRepair ? '' : 'disabled'} style="padding:7px;font-size:11px">
+          ${!inRange ? `需進入 ${OUTPOST_INTERACT_HEX_RANGE} 格（150m）內方可修復` : (repairLeft > 0 ? `⏳ 修復冷卻中（${formatDurationMs(repairLeft)}）` : '🔧 免費全艦隊 100% 修復')}
+        </button>
+      </div>
+
+      <div class="outpost-mod-card locked-mod">
+        <div class="outpost-mod-head">
+          <span>🔬 科研實驗室</span>
+          <span class="outpost-mod-tag">日後擴充</span>
+        </div>
+        <div class="outpost-mod-desc">預留設施槽位：未來支援技術晶石研究、合成與科技加速。</div>
+      </div>
+
+      <div class="outpost-mod-card locked-mod">
+        <div class="outpost-mod-head">
+          <span>⛏ 資源採集陣列 / 星防雷達</span>
+          <span class="outpost-mod-tag">日後擴充</span>
+        </div>
+        <div class="outpost-mod-desc">預留設施槽位：未來支援離線資源產出與區域 Raid 協作支援。</div>
+      </div>
+    </div>
+
+    <div class="outpost-summary-box">
+      <div class="outpost-summary-row">
+        <span>駐點遷址（24 小時冷卻）</span>
+        <span class="${moveLeft === 0 ? 'outpost-badge-ok' : 'outpost-badge-warn'}">${moveLeft === 0 ? '可遷址' : `剩餘 ${formatDurationMs(moveLeft)}`}</span>
+      </div>
+      <button id="outpost-relocate-btn" class="px-btn" ${canRelocate ? '' : 'disabled'} style="padding:6px;font-size:10.5px">
+        ${moveLeft > 0
+          ? `⏳ 遷址冷卻中（${formatDurationMs(moveLeft)}）`
+          : `🚚 遷址至此區域（耗 ${OUTPOST_RELOCATE_COST.metal}金屬 + ${OUTPOST_RELOCATE_COST.coins}金幣）`}
+      </button>
+    </div>
+  `;
+
+  body.querySelectorAll<HTMLButtonElement>('[data-op-tab]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      SFX.click();
+      selectedOutpostModalId = btn.dataset.opTab || null;
+      renderOutpostModal();
+    });
+  });
+
+  document.getElementById('outpost-add-new-btn')?.addEventListener('click', () => {
+    SFX.click();
+    enterOutpostPlaceMode(null);
+  });
+
+  document.getElementById('outpost-rename-btn')?.addEventListener('click', () => {
+    SFX.unlock();
+    const inp = document.getElementById('outpost-rename-input') as HTMLInputElement | null;
+    if (inp && renameOutpost(op.id, inp.value)) {
+      SFX.click();
+      toast(`已將駐點改名為「${op.name}」`, 'success');
+      renderOutpostModal();
+      updateMapHUD();
+    }
+  });
+
+  document.getElementById('outpost-repair-btn')?.addEventListener('click', () => {
+    SFX.unlock();
+    const curNow = worldToHex(State.playerPos.lat, State.playerPos.lng);
+    if (distanceToOutpostHexes(curNow.q, curNow.r, op) > OUTPOST_INTERACT_HEX_RANGE) {
+      SFX.err();
+      toast(`距離駐點超過 ${OUTPOST_INTERACT_HEX_RANGE} 格（150m），無法進行修復`, 'danger');
+      renderOutpostModal();
+      return;
+    }
+    const res = repairFleetAtOutpost(op.id);
+    if (!res.ok) {
+      SFX.err();
+      toast(res.error || '修復失敗', 'danger');
+      return;
+    }
+    SFX.pickup();
+    State.radarPulse = 1.0;
+    toast(
+      res.repairedCount > 0
+        ? `🔧 駐點全艦修復完成！已將 ${res.repairedCount} 艘受損艦艇修復至 100%（冷卻 30 分鐘）`
+        : '🔧 駐點完成全面檢修維護，全艦隊處於 100% 最佳狀態（冷卻 30 分鐘）',
+      'success'
+    );
+    renderOutpostModal();
+    updateMapHUD();
+  });
+
+  document.getElementById('outpost-relocate-btn')?.addEventListener('click', () => {
+    SFX.unlock();
+    SFX.click();
+    enterOutpostPlaceMode(op.id);
   });
 }

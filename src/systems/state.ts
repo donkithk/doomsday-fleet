@@ -28,7 +28,7 @@ export function allocJobId(): string {
 export const State: GameState = {
   metal: 420,
   coins: 150, // 贈送 150 初始金幣方便立刻體驗科技研發
-  tech: { build_cost: 0, forge_cap: 0, fleet_cap: 0, radar_amp: 0, build_time: 0, combat_core: 0, ruin_sensor: 0, step_overflow: 0 },
+  tech: { build_cost: 0, forge_cap: 0, fleet_cap: 0, radar_amp: 0, outpost_base: 0, build_time: 0, combat_core: 0, ruin_sensor: 0, step_overflow: 0 },
   techLevel: 1,
   techExp: 0,
   techPoints: 2, // 初始贈送 2 點科技點（每升 1 級 +2 點）
@@ -56,6 +56,7 @@ export const State: GameState = {
   playerPos: { lat: 22.3027, lng: 114.1772 }, // 預設九龍維多利亞港星域
   exploredHexes: new Set<string>(),
   mapObjects: [],
+  outposts: [],
   simMode: true, // true: 顯示虛擬方向鍵測試；false: 真實 GPS 定位
   gpsWatchId: null,
   playerHeading: -Math.PI / 2, // 目前船頭朝向（弧度，-PI/2 為朝北）
@@ -152,6 +153,31 @@ export function addTechExp(amount: number): void {
   if (isTechLevelUpReady()) {
     Hooks.toast(`🔬 Lv.${State.techLevel + 1} 升級任務全部完成！可前往「科技樹」晉升`, 'success');
   }
+}
+
+export const OUTPOST_TECH_ID = 'outpost_base';
+const OUTPOST_LOCAL_KEY = 'df_outposts_v1';
+
+export function getOutpostLimit(): number {
+  // 經科技樹 T2「星域駐點建設」解鎖：每級可建立 +1 個駐點（Lv1~Lv3 → 1~3 個）
+  return getTechLv(OUTPOST_TECH_ID);
+}
+
+export function saveOutpostsLocal(): void {
+  try {
+    window.localStorage.setItem(OUTPOST_LOCAL_KEY, JSON.stringify(State.outposts || []));
+  } catch (_) {}
+}
+
+export function loadOutpostsLocal(): void {
+  try {
+    const raw = window.localStorage.getItem(OUTPOST_LOCAL_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      State.outposts = parsed;
+    }
+  } catch (_) {}
 }
 
 export function getFleetLimit(cls: UnitClass): number {

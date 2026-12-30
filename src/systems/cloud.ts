@@ -305,19 +305,27 @@ export async function saveGameState(State: GameState): Promise<{ saved: boolean;
     assertDbOk('tech_progress', await sb.from('tech_progress').upsert(techRows));
   }
 
-  // 7. 探索迷霧與補給站冷卻
+  // 7. 探索迷霧、駐點與補給站冷卻
   const stationCooldowns: Record<string, number> = {};
   (State.mapObjects || []).forEach(o => {
     if (o.type === 'station' && o.lastUsedAt) stationCooldowns[o.id] = o.lastUsedAt;
   });
-  assertDbOk('world_progress', await sb.from('world_progress').upsert({
+  const worldPayload: Record<string, unknown> = {
     player_id: pid,
     player_lat: State.playerPos?.lat ?? 22.3027,
     player_lng: State.playerPos?.lng ?? 114.1772,
     explored_hexes: Array.from(State.exploredHexes || []),
     station_cooldowns: stationCooldowns,
+    outposts: State.outposts || [],
     updated_at: nowIso
-  }));
+  };
+  let worldRes = await sb.from('world_progress').upsert(worldPayload);
+  if (worldRes.error && /outposts/i.test(worldRes.error.message || '')) {
+    // 尚未在 Supabase 執行 ALTER TABLE 新增 outposts 欄位時，優雅降級以免影響現有存檔
+    delete worldPayload.outposts;
+    worldRes = await sb.from('world_progress').upsert(worldPayload);
+  }
+  assertDbOk('world_progress', worldRes);
 
   lastSavedAt = Date.now();
   return { saved: true, at: lastSavedAt };
@@ -448,10 +456,13 @@ export async function loadGameState(State: GameState, helpers: CloudLoadHelpers 
     }
   });
 
-  // 地圖探索進度
+  // 地圖探索進度與駐點
   if (wRes.data) {
     State.playerPos = { lat: wRes.data.player_lat, lng: wRes.data.player_lng };
     State.exploredHexes = new Set(wRes.data.explored_hexes || []);
+    if (Array.isArray(wRes.data.outposts)) {
+      State.outposts = wRes.data.outposts;
+    }
   }
 
   return { loaded: true, offlineSec };

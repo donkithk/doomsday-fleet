@@ -1042,8 +1042,8 @@ canvas.pixelated {
   z-index: 1;
   display: flex;
   justify-content: center;
-  gap: 8px;
-  margin-bottom: 26px;
+  gap: 5px;
+  margin-bottom: 24px;
 }
 .tech-tier:last-child { margin-bottom: 0; }
 .tech-node {
@@ -1052,7 +1052,7 @@ canvas.pixelated {
   min-width: 0;
   background: #0d1a33;
   border: 2px solid #2f466b;
-  padding: 6px 5px;
+  padding: 5px 4px;
   text-align: center;
   display: flex;
   flex-direction: column;
@@ -1064,12 +1064,12 @@ canvas.pixelated {
 .tech-node.maxed { border-color: #38f28d; background: #0d2b24; }
 .tech-node.locked { opacity: 0.62; filter: grayscale(0.45); }
 .tech-node-tier { font-size: 8px; color: var(--text-dim); letter-spacing: 0.5px; }
-.tech-node-name { font-size: 10.5px; font-weight: bold; color: #fff; line-height: 1.2; }
-.tech-node-lv { font-size: 9.5px; color: var(--amber); }
+.tech-node-name { font-size: 10px; font-weight: bold; color: #fff; line-height: 1.2; }
+.tech-node-lv { font-size: 9px; color: var(--amber); }
 .tech-node.maxed .tech-node-lv { color: #38f28d; }
-.tech-node-desc { font-size: 8.5px; color: #b7c9e6; line-height: 1.25; }
-.tech-node-req { font-size: 8px; color: #ff8ca0; }
-.tech-node .px-btn { padding: 3px 4px; font-size: 9.5px; margin-top: 2px; width: 100%; }
+.tech-node-desc { font-size: 8px; color: #b7c9e6; line-height: 1.25; }
+.tech-node-req { font-size: 7.5px; color: #ff8ca0; }
+.tech-node .px-btn { padding: 3px 3px; font-size: 9px; margin-top: 2px; width: 100%; }
 .tech-missions {
   flex-shrink: 0;
   display: flex;
@@ -1163,7 +1163,7 @@ canvas.pixelated {
 
 /* Toast 通知 */
 #toast-container {
-  position: absolute;
+  position: fixed;
   top: 86px;
   left: 50%;
   transform: translateX(-50%);
@@ -1173,7 +1173,7 @@ canvas.pixelated {
   flex-direction: column;
   gap: 5px;
   pointer-events: none;
-  z-index: 80;
+  z-index: 1200;
 }
 .toast {
   background: rgba(8, 17, 36, 0.94);
@@ -1419,3 +1419,123 @@ canvas.pixelated {
 
 /* HD-2D 地圖：HUD 與圖例需在高解析疊層畫布之上 */
 .map-hud-overlay, .map-legend { z-index: 5; }
+
+/* 玩家駐點選址預覽列與管理彈窗 */
+#outpost-place-bar {
+  position: absolute;
+  left: 52px;
+  right: 12px;
+  top: 56px;
+  z-index: 16;
+  background: rgba(6, 15, 34, 0.94);
+  border: 2px solid #00e5ff;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.65);
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+#outpost-place-bar.hidden { display: none; }
+.outpost-place-title {
+  font-size: 11px;
+  font-weight: 800;
+  color: #ffdf7a;
+}
+.outpost-place-status {
+  font-size: 10px;
+  line-height: 1.4;
+  color: #38f28d;
+}
+.outpost-place-status.invalid {
+  color: #ff5c7a;
+}
+.outpost-place-btns {
+  display: flex;
+  gap: 6px;
+}
+.outpost-modal-card {
+  max-height: 82vh;
+  overflow-y: auto;
+}
+.outpost-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.outpost-tabs {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.outpost-summary-box {
+  background: rgba(9, 20, 44, 0.85);
+  border: 1px solid #243b63;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 11px;
+}
+.outpost-summary-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+.outpost-badge-ok { color: #38f28d; font-weight: 700; }
+.outpost-badge-warn { color: #ffbe3b; font-weight: 700; }
+.outpost-badge-far { color: #ff5c7a; font-weight: 700; }
+.outpost-rename-row {
+  display: flex;
+  gap: 6px;
+  margin-top: 2px;
+}
+.outpost-mod-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 6px;
+}
+.outpost-mod-card {
+  background: rgba(7, 16, 36, 0.9);
+  border: 1px solid #264270;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.outpost-mod-card.active-mod {
+  border-color: #00e5ff;
+  box-shadow: inset 0 0 12px rgba(0, 229, 255, 0.12);
+}
+.outpost-mod-card.locked-mod {
+  opacity: 0.62;
+  border-style: dashed;
+}
+.outpost-mod-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  font-weight: 800;
+  color: #e2f1ff;
+}
+.outpost-mod-desc {
+  font-size: 10px;
+  color: #9cb4d4;
+  line-height: 1.45;
+}
+.outpost-mod-tag {
+  font-size: 9px;
+  padding: 1px 5px;
+  border: 1px solid #35507d;
+  color: #8eb4e6;
+}
+.outpost-mod-tag.live {
+  border-color: #38f28d;
+  color: #38f28d;
+}
+.outpost-btn-ready {
+  border-color: #f5c542 !important;
+  color: #ffeb99 !important;
+}
+
