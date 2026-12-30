@@ -1,7 +1,7 @@
 import { PART_BY_ID, RARITY_META, rollRandomPart } from '../data/parts';
 import { addCrewCandidate, renderCrewPortraits } from '../systems/crew';
 import { SFX } from '../systems/sfx';
-import { drawPixelShip } from '../systems/sprites';
+import { shadeHex } from '../systems/sprites';
 import {
   Hooks,
   State,
@@ -39,8 +39,8 @@ const POI_HIT_STORAGE_KEY = 'df_poi_hit_radius';
 
 const MAP_PITCH_MIN = 0;
 const MAP_PITCH_MAX = 60;
-const MAP_PITCH_STEP = 10;
-const MAP_PITCH_DEFAULT = 40;
+const MAP_PITCH_STEP = 15;
+const MAP_PITCH_DEFAULT = 45;
 const MAP_PITCH_STORAGE_KEY = 'df_map_pitch';
 let mapPitch = MAP_PITCH_DEFAULT;
 let mapYaw = 0; // 地圖旋轉（弧度），兩指轉動
@@ -332,18 +332,79 @@ function traceHex(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: numb
   ctx.closePath();
 }
 
-let shipSpriteCv: HTMLCanvasElement | null = null;
-let shipSpriteDark: HTMLCanvasElement | null = null;
+type Vec3 = [number, number, number];
+interface Face3D {
+  pts: Vec3[];
+  color: string;
+  stroke?: string;
+  glow?: string;
+  emissive?: boolean;
+  center: Vec3;
+  depthBias?: number;
+}
+
+function addBox3D(
+  faces: Face3D[],
+  x0: number, x1: number,
+  y0: number, y1: number,
+  z0: number, z1: number,
+  baseColor: string,
+  stroke?: string,
+  emissive = false,
+  depthBias = 0
+): void {
+  const c: Vec3 = [(x0 + x1) * 0.5, (y0 + y1) * 0.5, (z0 + z1) * 0.5];
+  const v: Vec3[] = [
+    [x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0],
+    [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1],
+  ];
+  const quads: Array<[number, number, number, number]> = [
+    [0, 1, 2, 3], // bottom
+    [4, 5, 6, 7], // top
+    [0, 1, 5, 4], // port (-y)
+    [2, 3, 7, 6], // starboard (+y)
+    [1, 2, 6, 5], // front (+x)
+    [3, 0, 4, 7], // rear (-x)
+  ];
+  for (const [a, b, d, e] of quads) {
+    faces.push({ pts: [v[a], v[b], v[d], v[e]], color: baseColor, stroke, emissive, center: c, depthBias });
+  }
+}
+
+function addPrism3D(
+  faces: Face3D[],
+  bot: [Vec3, Vec3, Vec3, Vec3],
+  top: [Vec3, Vec3, Vec3, Vec3],
+  baseColor: string,
+  stroke?: string,
+  emissive = false,
+  depthBias = 0
+): void {
+  const all = [...bot, ...top];
+  const c: Vec3 = [0, 0, 0];
+  for (const p of all) { c[0] += p[0]; c[1] += p[1]; c[2] += p[2]; }
+  c[0] /= 8; c[1] /= 8; c[2] /= 8;
+  faces.push({ pts: [bot[0], bot[1], bot[2], bot[3]], color: baseColor, stroke, emissive, center: c, depthBias });
+  faces.push({ pts: [top[0], top[1], top[2], top[3]], color: baseColor, stroke, emissive, center: c, depthBias });
+  for (let i = 0; i < 4; i++) {
+    const j = (i + 1) % 4;
+    faces.push({ pts: [bot[i], bot[j], top[j], top[i]], color: baseColor, stroke, emissive, center: c, depthBias });
+  }
+}
 
 function drawMapPlayerFlagship(ctx: CanvasRenderingContext2D, cx: number, cy: number, t: number, hiRes = false, pitch = 0, yaw = 0): void {
-  const f = Math.floor(t * 10) % 2;
   const pr = pitch * Math.PI / 180;
-  const k = 0.4 + 0.6 * Math.cos(pr);
+  const sinP = Math.sin(pr);
+  const cosP = Math.cos(pr);
+  // 地面透視比例（與地圖網格一致）
+  const k = Math.max(0.35, cosP);
+
   ctx.save();
   ctx.translate(cx, cy);
+
+  // 1. 地面雷達掃描波與陰影（貼在六角格地面上）
   ctx.save();
   ctx.scale(1, k);
-  // 自動被動雷達掃描波（隨移動與時間持續脈衝）
   const sweep = (t * 0.75) % 1;
   const sweepR = (hiRes ? 20 : 8) + Math.round(sweep * (hiRes ? 72 : 26));
   ctx.strokeStyle = `rgba(0, 229, 255, ${(1 - sweep) * 0.5})`;
@@ -358,11 +419,6 @@ function drawMapPlayerFlagship(ctx: CanvasRenderingContext2D, cx: number, cy: nu
     ctx.stroke();
     State.radarPulse = Math.max(0, State.radarPulse - 0.03);
   }
-  // 地面陰影
-  ctx.fillStyle = 'rgba(0,0,0,0.4)';
-  ctx.beginPath();
-  ctx.ellipse(0, 0, hiRes ? 30 : 12, hiRes ? 20 : 8, 0, 0, Math.PI * 2);
-  ctx.fill();
   ctx.restore();
 
   // 平滑插值轉向至目標角度
@@ -371,60 +427,204 @@ function drawMapPlayerFlagship(ctx: CanvasRenderingContext2D, cx: number, cy: nu
   while (diff < -Math.PI) diff += Math.PI * 2;
   State.playerHeading += diff * 0.22;
 
-  // 先將主艦畫到離屏畫布（朝右），再以「疊層」方式做出立體厚度
-  const SZ = 128;
-  if (!shipSpriteCv) {
-    shipSpriteCv = document.createElement('canvas');
-    shipSpriteDark = document.createElement('canvas');
-    shipSpriteCv.width = shipSpriteCv.height = SZ;
-    shipSpriteDark!.width = shipSpriteDark!.height = SZ;
-  }
-  const sc = shipSpriteCv.getContext('2d')!;
-  sc.clearRect(0, 0, SZ, SZ);
-  sc.imageSmoothingEnabled = false;
-  sc.save();
-  sc.translate(SZ / 2, SZ / 2);
-  const flagship = State.fleet.capital[0];
-  const opts = { scale: hiRes ? 1.25 : 0.9, flicker: f ? 0.9 : 0.35 };
-  if (flagship && flagship.loadOut) {
-    const hullP = flagship.loadOut.hull ? PART_BY_ID[flagship.loadOut.hull] : null;
-    const armorP = flagship.loadOut.armor ? PART_BY_ID[flagship.loadOut.armor] : null;
-    const w1P = flagship.loadOut.weapon1 ? PART_BY_ID[flagship.loadOut.weapon1] : null;
-    drawPixelShip(sc, 0, 0, {
-      cls: 'capital',
-      hullColor: hullP ? hullP.color : '#6ea8fe',
-      hullStyle: hullP ? hullP.style : '',
-      armorColor: armorP ? armorP.color : null,
-      weaponColor: w1P ? w1P.color : '#00e5ff',
-      size: 1
-    }, opts);
-  } else {
-    drawPixelShip(sc, 0, 0, { cls: 'capital', hullColor: '#6ea8fe', size: 1 }, opts);
-  }
-  sc.restore();
-  const dc = shipSpriteDark!.getContext('2d')!;
-  dc.clearRect(0, 0, SZ, SZ);
-  dc.globalCompositeOperation = 'source-over';
-  dc.drawImage(shipSpriteCv, 0, 0);
-  dc.globalCompositeOperation = 'source-atop';
-  dc.fillStyle = 'rgba(2,6,24,0.55)';
-  dc.fillRect(0, 0, SZ, SZ);
-  dc.globalCompositeOperation = 'source-over';
+  const heading = State.playerHeading;
+  const cosH = Math.cos(heading);
+  const sinH = Math.sin(heading);
+  const yawC = Math.cos(yaw);
+  const yawS = Math.sin(yaw);
 
-  const layers = hiRes ? 7 : 4;
-  const lift = (hiRes ? 1.5 : 0.6) * Math.sin(pr);
-  const ang = State.playerHeading + yaw;
-  const prevSmooth = ctx.imageSmoothingEnabled;
-  ctx.imageSmoothingEnabled = false;
-  for (let i = 0; i < layers; i++) {
-    ctx.save();
-    ctx.translate(0, -i * lift - (hiRes ? 6 : 2) * Math.sin(pr));
-    ctx.scale(1, k);
-    ctx.rotate(ang);
-    ctx.drawImage(i === layers - 1 ? shipSpriteCv : shipSpriteDark!, -SZ / 2, -SZ / 2);
-    ctx.restore();
+  // 隨縮放略微調整船體大小，保持清晰易辨
+  const shipScale = hiRes
+    ? Math.max(0.85, Math.min(1.45, 0.95 + (mapZoom - 0.5) * 0.28))
+    : 0.45;
+  const D = Math.max(210, (hiRes ? 250 : 120));
+  const hover = 7.5 + Math.sin(t * 2.4) * 1.4;
+
+  // 本地 3D (x=艦首前方, y=右舷, z=垂直向上) → 相機投影座標
+  const project3D = (pt: Vec3): { sx: number; sy: number; cx: number; cy: number; cz: number; depth: number; s: number } => {
+    const [lx, ly, lz] = pt;
+    const wx = (lx * cosH - ly * sinH) * shipScale;
+    const wy = (lx * sinH + ly * cosH) * shipScale;
+    const wz = (lz + hover) * shipScale;
+    // 地圖旋轉（與 renderMapFrame 的 proj 完全一致）
+    const rx = wx * yawC - wy * yawS;
+    const ry = wx * yawS + wy * yawC;
+    // 傾斜透視：z=0 時同地面公式一致，+z 沿畫面向上並略微靠近相機
+    const depth = -ry * sinP - wz * cosP;
+    const s = 1 / Math.max(0.28, 1 + depth / D);
+    const sx = rx * s;
+    const sy = (ry * cosP - wz * sinP) * s;
+    return { sx, sy, cx: rx, cy: ry, cz: wz, depth, s };
+  };
+
+  // 地面陰影（跟著船頭方向旋轉的橢圓）
+  ctx.save();
+  ctx.scale(1, k);
+  ctx.rotate(heading + yaw);
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 23 * shipScale, 15 * shipScale, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // 讀取主艦裝備顏色
+  const flagship = State.fleet.capital[0];
+  const hullP = flagship?.loadOut?.hull ? PART_BY_ID[flagship.loadOut.hull] : null;
+  const armorP = flagship?.loadOut?.armor ? PART_BY_ID[flagship.loadOut.armor] : null;
+  const w1P = flagship?.loadOut?.weapon1 ? PART_BY_ID[flagship.loadOut.weapon1] : null;
+  const hullColor = hullP ? hullP.color : '#6ea8fe';
+  const armorColor = armorP ? armorP.color : shadeHex(hullColor, -34);
+  const darkTrim = shadeHex(hullColor, -65);
+  const weaponColor = w1P ? w1P.color : '#00e5ff';
+
+  const faces: Face3D[] = [];
+  const lineCol = 'rgba(8, 18, 40, 0.55)';
+
+  // 主艦體（矩形裝甲核心）
+  addBox3D(faces, -16, 7, -6.8, 6.8, 0, 6.2, hullColor, lineCol);
+  // 錐形艦首（向前延伸並收窄，呈楔形戰艦輪廓）
+  addPrism3D(
+    faces,
+    [[7, -6.8, 0.5], [22, -2.2, 1.8], [22, 2.2, 1.8], [7, 6.8, 0.5]],
+    [[7, -6.8, 6.0], [22, -2.2, 4.4], [22, 2.2, 4.4], [7, 6.8, 6.0]],
+    hullColor, lineCol
+  );
+  // 艦首感測器光條
+  addBox3D(faces, 21.6, 22.8, -1.6, 1.6, 2.6, 3.8, weaponColor, undefined, true, 0.5);
+
+  // 左右後掠翼（裝甲色）
+  addPrism3D(
+    faces,
+    [[-12.5, -6.8, 1.5], [2.5, -6.8, 1.5], [-2.5, -15.2, 1.6], [-14.5, -15.2, 1.6]],
+    [[-12.5, -6.8, 4.2], [2.5, -6.8, 4.2], [-2.5, -15.2, 3.5], [-14.5, -15.2, 3.5]],
+    armorColor, lineCol
+  );
+  addPrism3D(
+    faces,
+    [[2.5, 6.8, 1.5], [-12.5, 6.8, 1.5], [-14.5, 15.2, 1.6], [-2.5, 15.2, 1.6]],
+    [[2.5, 6.8, 4.2], [-12.5, 6.8, 4.2], [-14.5, 15.2, 3.5], [-2.5, 15.2, 3.5]],
+    armorColor, lineCol
+  );
+
+  // 左右翼尖吊艙 / 引擎短艙
+  addBox3D(faces, -16.2, -1.8, -18.2, -14.8, 0.9, 4.8, darkTrim, lineCol);
+  addBox3D(faces, -16.2, -1.8, 14.8, 18.2, 0.9, 4.8, darkTrim, lineCol);
+
+  // 中央上層甲板
+  addBox3D(faces, -11.5, 4.5, -4.6, 4.6, 6.2, 10.0, shadeHex(hullColor, 12), lineCol);
+  // 艦橋塔樓（立體抬升，45° 視角下非常有層次感）
+  addBox3D(faces, -10.5, -2.5, -2.9, 2.9, 10.0, 15.2, shadeHex(hullColor, 26), lineCol);
+  // 艦橋前側舷窗與後側指揮室燈條
+  addBox3D(faces, -2.6, -2.1, -2.2, 2.2, 12.2, 13.8, '#00f2ff', undefined, true, 0.4);
+  addBox3D(faces, -10.8, -10.4, -2.0, 2.0, 12.0, 13.4, '#8ceeff', undefined, true, 0.4);
+
+  // 雙聯前主砲（裝備武器色）
+  addBox3D(faces, 2.5, 13.5, -4.9, -3.5, 6.2, 7.6, weaponColor, lineCol);
+  addBox3D(faces, 2.5, 13.5, 3.5, 4.9, 6.2, 7.6, weaponColor, lineCol);
+
+  // 三具艦尾推進噴口 + 動態尾焰（面向北方時正對鏡頭！）
+  const flicker = 0.8 + 0.35 * Math.sin(t * 22);
+  const nozzleYs = [-4.6, 0, 4.6];
+  for (const ny of nozzleYs) {
+    const rad = ny === 0 ? 1.8 : 1.45;
+    addBox3D(faces, -18.5, -15.8, ny - rad, ny + rad, 1.8, 1.8 + rad * 2.1, darkTrim, lineCol);
+    // 噴口發光核心
+    addBox3D(faces, -19.2, -18.4, ny - rad * 0.72, ny + rad * 0.72, 2.2, 2.2 + rad * 1.45, '#5ce1ff', undefined, true, 0.6);
+    // 立體尾焰錐體
+    const len = (ny === 0 ? 11 : 8.5) * flicker;
+    addPrism3D(
+      faces,
+      [[-18.8, ny - rad * 0.65, 2.2], [-18.8 - len, ny - 0.15, 3.1], [-18.8 - len, ny + 0.15, 3.1], [-18.8, ny + rad * 0.65, 2.2]],
+      [[-18.8, ny - rad * 0.65, 2.2 + rad * 1.35], [-18.8 - len, ny - 0.15, 3.3], [-18.8 - len, ny + 0.15, 3.3], [-18.8, ny + rad * 0.65, 2.2 + rad * 1.35]],
+      'rgba(0, 220, 255, 0.78)', undefined, true, 0.8
+    );
   }
-  ctx.imageSmoothingEnabled = prevSmooth;
+  // 翼尖副推進燈
+  addBox3D(faces, -17.0, -16.1, -17.3, -15.7, 2.0, 3.6, '#4de8ff', undefined, true, 0.5);
+  addBox3D(faces, -17.0, -16.1, 15.7, 17.3, 2.0, 3.6, '#4de8ff', undefined, true, 0.5);
+
+  // 計算投影並做深度排序 + 簡易方向光著色（左上前光）
+  const lx = 0.45, ly = -0.55, lz = 0.70;
+  const projectedFaces = faces.map((face) => {
+    const ppts = face.pts.map(project3D);
+    const pc = project3D(face.center);
+    let avgDepth = 0;
+    for (const p of ppts) avgDepth += p.depth;
+    avgDepth /= ppts.length;
+    if (face.depthBias) avgDepth -= face.depthBias;
+
+    // 計算面法線（相機平面座標下，確保朝外）
+    const p0 = ppts[0], p1 = ppts[1], p2 = ppts[2];
+    const ux = p1.cx - p0.cx, uy = p1.cy - p0.cy, uz = p1.cz - p0.cz;
+    const vx = p2.cx - p0.cx, vy = p2.cy - p0.cy, vz = p2.cz - p0.cz;
+    let nx = uy * vz - uz * vy;
+    let ny = uz * vx - ux * vz;
+    let nz = ux * vy - uy * vx;
+    const nLen = Math.hypot(nx, ny, nz) || 1;
+    nx /= nLen; ny /= nLen; nz /= nLen;
+    // 用面中心減形狀中心確保法線朝外
+    const fmx = (p0.cx + p1.cx + p2.cx + ppts[3].cx) * 0.25 - pc.cx;
+    const fmy = (p0.cy + p1.cy + p2.cy + ppts[3].cy) * 0.25 - pc.cy;
+    const fmz = (p0.cz + p1.cz + p2.cz + ppts[3].cz) * 0.25 - pc.cz;
+    if (nx * fmx + ny * fmy + nz * fmz < 0) {
+      nx = -nx; ny = -ny; nz = -nz;
+    }
+
+    // 方向光強度 → hex 亮度偏移（emissive 面不變暗）
+    let fill = face.color;
+    if (!face.emissive && face.color.startsWith('#')) {
+      const ndotl = nx * lx + ny * ly + nz * lz;
+      const shadeDelta = Math.round(ndotl * 42);
+      fill = shadeHex(face.color, shadeDelta);
+    }
+
+    return { face, ppts, avgDepth, fill };
+  });
+
+  // 由遠到近繪製（Painter's Algorithm）
+  projectedFaces.sort((a, b) => b.avgDepth - a.avgDepth);
+
+  for (const pf of projectedFaces) {
+    const { ppts, fill, face } = pf;
+    ctx.beginPath();
+    ctx.moveTo(ppts[0].sx, ppts[0].sy);
+    for (let i = 1; i < ppts.length; i++) {
+      ctx.lineTo(ppts[i].sx, ppts[i].sy);
+    }
+    ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.fill();
+    if (face.stroke) {
+      ctx.strokeStyle = face.stroke;
+      ctx.lineWidth = hiRes ? 0.7 : 0.4;
+      ctx.stroke();
+    }
+  }
+
+  // 艦橋天線桅杆與閃爍信標燈
+  const mastBase = project3D([-7.2, 0, 15.2]);
+  const mastTop = project3D([-7.2, 0, 21.5]);
+  ctx.strokeStyle = '#b9d4ff';
+  ctx.lineWidth = hiRes ? 1.4 : 0.8;
+  ctx.beginPath();
+  ctx.moveTo(mastBase.sx, mastBase.sy);
+  ctx.lineTo(mastTop.sx, mastTop.sy);
+  ctx.stroke();
+  if (Math.sin(t * 6) > 0) {
+    ctx.fillStyle = '#00f2ff';
+    ctx.beginPath();
+    ctx.arc(mastTop.sx, mastTop.sy, hiRes ? 2.1 : 1.0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 左紅右綠航行燈
+  const portLight = project3D([-4, -16.5, 4.9]);
+  const stbdLight = project3D([-4, 16.5, 4.9]);
+  ctx.fillStyle = '#ff3b5c';
+  ctx.beginPath(); ctx.arc(portLight.sx, portLight.sy, hiRes ? 1.7 : 0.8, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#38f28d';
+  ctx.beginPath(); ctx.arc(stbdLight.sx, stbdLight.sy, hiRes ? 1.7 : 0.8, 0, Math.PI * 2); ctx.fill();
+
   ctx.restore();
 }
 
