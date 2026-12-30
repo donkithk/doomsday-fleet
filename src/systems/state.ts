@@ -155,6 +155,7 @@ export function addTechExp(amount: number): void {
   }
 }
 
+export const HEX_METERS = 20; // 每格六角中心距 ≈ 20 米真實距離
 export const OUTPOST_TECH_ID = 'outpost_base';
 const OUTPOST_LOCAL_KEY = 'df_outposts_v1';
 
