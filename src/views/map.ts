@@ -18,12 +18,69 @@ import type { MapObject } from '../types';
  * ========================================================= */
 interface ScreenObject {
   obj: MapObject;
-  sx: number;
+  sx: number;     // 低解析畫布座標 (mapCanvas)
   sy: number;
+  cssX: number;   // 顯示 CSS 像素座標（精準點擊判定 & 點擊圈預覽）
+  cssY: number;
 }
 
 const PIXEL_SCALE = 3; // 1/3 低解析度像素渲染
 const HEX_SIZE = 18;
+
+const MAP_ZOOM_MIN = 0.5;
+const MAP_ZOOM_MAX = 2.5;
+const MAP_ZOOM_STEP = 0.25;
+const MAP_ZOOM_STORAGE_KEY = 'df_map_zoom';
+
+const POI_HIT_RADIUS_MIN = 10;
+const POI_HIT_RADIUS_MAX = 60;
+const POI_HIT_RADIUS_DEFAULT = 26;
+const POI_HIT_STORAGE_KEY = 'df_poi_hit_radius';
+
+let mapZoom = 1.0;
+let poiHitRadiusCss = POI_HIT_RADIUS_DEFAULT;
+let showHitboxPreview = false;
+let isPinching = false;
+let lastPinchDist = 0;
+let suppressClickUntil = 0;
+
+try {
+  const savedZoom = parseFloat(window.localStorage.getItem(MAP_ZOOM_STORAGE_KEY) || '');
+  if (!Number.isNaN(savedZoom)) {
+    mapZoom = Math.max(MAP_ZOOM_MIN, Math.min(MAP_ZOOM_MAX, savedZoom));
+  }
+  const savedHit = parseInt(window.localStorage.getItem(POI_HIT_STORAGE_KEY) || '', 10);
+  if (!Number.isNaN(savedHit)) {
+    poiHitRadiusCss = Math.max(POI_HIT_RADIUS_MIN, Math.min(POI_HIT_RADIUS_MAX, savedHit));
+  }
+} catch (_) {
+  // Ignore storage access errors
+}
+
+function clampZoom(z: number): number {
+  return Math.round(Math.max(MAP_ZOOM_MIN, Math.min(MAP_ZOOM_MAX, z)) * 100) / 100;
+}
+
+export function setMapZoom(nextZoom: number): void {
+  mapZoom = clampZoom(nextZoom);
+  try {
+    window.localStorage.setItem(MAP_ZOOM_STORAGE_KEY, String(mapZoom));
+  } catch (_) {}
+  const resetBtn = document.getElementById('zoom-reset-btn');
+  if (resetBtn) {
+    const label = mapZoom % 1 === 0 ? mapZoom.toFixed(1) : String(mapZoom);
+    resetBtn.textContent = `${label}×`;
+  }
+}
+
+export function setPoiHitRadius(px: number): void {
+  poiHitRadiusCss = Math.max(POI_HIT_RADIUS_MIN, Math.min(POI_HIT_RADIUS_MAX, Math.round(px)));
+  try {
+    window.localStorage.setItem(POI_HIT_STORAGE_KEY, String(poiHitRadiusCss));
+  } catch (_) {}
+  const valEl = document.getElementById('hitbox-radius-val');
+  if (valEl) valEl.textContent = `${poiHitRadiusCss}px`;
+}
 
 let mapCanvas!: HTMLCanvasElement;
 let mapCtx!: CanvasRenderingContext2D;
@@ -287,10 +344,17 @@ function drawMapPlayerFlagship(ctx: CanvasRenderingContext2D, cx: number, cy: nu
 function renderMapFrame(ts: number): void {
   const ctx = mapCtx;
   const t = ts * 0.001;
+  const z = mapZoom;
   const px = (State.playerPos.lng - 114.1772) * 14000;
   const py = (22.3027 - State.playerPos.lat) * 14000;
-  const cx = Math.floor(mapW / 2);
-  const cy = Math.floor(mapH / 2);
+  const cx = mapW / 2;
+  const cy = mapH / 2;
+
+  const ov = document.getElementById('map-ship-overlay') as HTMLCanvasElement | null;
+  const cssW = (ov && ov.width) ? ov.width : mapW * PIXEL_SCALE;
+  const cssH = (ov && ov.height) ? ov.height : mapH * PIXEL_SCALE;
+  const scaleX = cssW / mapW;
+  const scaleY = cssH / mapH;
 
   // 1. 深空暗藍水域基底
   ctx.fillStyle = '#071026';
@@ -298,13 +362,16 @@ function renderMapFrame(ts: number): void {
 
   // 2. 廢墟紫灰建築輪廓 + 發光青色星際航道 (無文字地名)
   const tile = 16;
-  const startWX = Math.floor((px - cx) / tile) * tile - tile;
-  const startWY = Math.floor((py - cy) / tile) * tile - tile;
+  const scaledTile = tile * z;
+  const halfViewW = cx / z;
+  const halfViewH = cy / z;
+  const startWX = Math.floor((px - halfViewW) / tile) * tile - tile;
+  const startWY = Math.floor((py - halfViewH) / tile) * tile - tile;
 
-  for (let wy = startWY; wy < py + cy + tile; wy += tile) {
-    for (let wx = startWX; wx < px + cx + tile; wx += tile) {
-      const sx = Math.round(wx - px + cx);
-      const sy = Math.round(wy - py + cy);
+  for (let wy = startWY; wy < py + halfViewH + tile; wy += tile) {
+    for (let wx = startWX; wx < px + halfViewW + tile; wx += tile) {
+      const sx = Math.round(cx + (wx - px) * z);
+      const sy = Math.round(cy + (wy - py) * z);
       const gx = Math.floor(wx / tile);
       const gy = Math.floor(wy / tile);
       const v = hash2(gx, gy);
@@ -314,67 +381,78 @@ function renderMapFrame(ts: number): void {
       const isWater = Math.abs(gy - harbourBand) < 2.2;
 
       if (!isWater && v > 0.34) {
-        // 廢墟紫灰建築方塊
+        const pad = Math.max(1, Math.round(2 * z));
+        const bw = Math.max(1, Math.round(scaledTile - pad * 2));
         ctx.fillStyle = v > 0.72 ? '#3d3157' : '#2a223d';
-        ctx.fillRect(sx + 2, sy + 2, tile - 4, tile - 4);
-        if (v > 0.85) {
+        ctx.fillRect(sx + pad, sy + pad, bw, bw);
+        if (v > 0.85 && bw >= 4) {
+          const pad2 = Math.max(1, Math.round(4 * z));
+          const bw2 = Math.max(1, Math.round(scaledTile - pad2 * 2));
           ctx.fillStyle = '#57457a';
-          ctx.fillRect(sx + 4, sy + 4, tile - 8, tile - 8);
+          ctx.fillRect(sx + pad2, sy + pad2, bw2, bw2);
         }
       }
       // 發光青色星際航道 (道路網格)
       if (Math.abs(gx) % 4 === 0) {
         ctx.fillStyle = 'rgba(0, 229, 255, 0.28)';
-        ctx.fillRect(sx, sy, 1, tile);
+        ctx.fillRect(sx, sy, 1, Math.max(1, Math.ceil(scaledTile)));
       }
       if (Math.abs(gy) % 4 === 0) {
         ctx.fillStyle = 'rgba(0, 229, 255, 0.28)';
-        ctx.fillRect(sx, sy, tile, 1);
+        ctx.fillRect(sx, sy, Math.max(1, Math.ceil(scaledTile)), 1);
       }
     }
   }
 
   // 3. 繪製已探索區域周圍的可點擊物件
   const screenObjects: ScreenObject[] = [];
+  const iconScale = Math.max(0.75, Math.min(1.35, z));
   for (const obj of State.mapObjects) {
-    const ox = (obj.lng - 114.1772) * 14000 - px + cx;
-    const oy = (22.3027 - obj.lat) * 14000 - py + cy;
-    if (ox < -10 || ox > mapW + 10 || oy < -10 || oy > mapH + 10) continue;
+    const ox = cx + ((obj.lng - 114.1772) * 14000 - px) * z;
+    const oy = cy + ((22.3027 - obj.lat) * 14000 - py) * z;
+    if (ox < -12 || ox > mapW + 12 || oy < -12 || oy > mapH + 12) continue;
     const hk = hexKey(obj.q, obj.r);
     if (!State.exploredHexes.has(hk)) continue;
 
     const rx = Math.round(ox);
     const ry = Math.round(oy);
-    screenObjects.push({ obj, sx: rx, sy: ry });
+    screenObjects.push({ obj, sx: rx, sy: ry, cssX: ox * scaleX, cssY: oy * scaleY });
 
     if (obj.type === 'ruin') {
       const bob = Math.sin(t * 3 + rx) > 0 ? 0 : -1;
+      const r3 = Math.max(2, Math.round(3 * iconScale));
+      const r2 = Math.max(1, Math.round(2 * iconScale));
       ctx.fillStyle = '#7c5c10';
-      ctx.fillRect(rx - 3, ry - 3 + bob, 6, 6);
+      ctx.fillRect(rx - r3, ry - r3 + bob, r3 * 2, r3 * 2);
       ctx.fillStyle = '#ffbe3b';
-      ctx.fillRect(rx - 2, ry - 2 + bob, 4, 4);
+      ctx.fillRect(rx - r2, ry - r2 + bob, r2 * 2, r2 * 2);
       ctx.fillStyle = '#fff5c2';
       ctx.fillRect(rx - 1, ry - 1 + bob, 2, 1);
     } else if (obj.type === 'station') {
       const ready = (Date.now() - (obj.lastUsedAt || 0)) >= 20 * 60 * 1000;
+      const r4 = Math.max(3, Math.round(4 * iconScale));
+      const r3 = Math.max(2, Math.round(3 * iconScale));
+      const r6 = Math.max(5, Math.round(6 * iconScale));
       ctx.fillStyle = ready ? '#0b3d28' : '#1b2838';
-      ctx.fillRect(rx - 4, ry - 4, 8, 8);
+      ctx.fillRect(rx - r4, ry - r4, r4 * 2, r4 * 2);
       ctx.fillStyle = ready ? '#38f28d' : '#64748b';
-      ctx.fillRect(rx - 1, ry - 3, 2, 6);
-      ctx.fillRect(rx - 3, ry - 1, 6, 2);
+      ctx.fillRect(rx - 1, ry - r3, 2, r3 * 2);
+      ctx.fillRect(rx - r3, ry - 1, r3 * 2, 2);
       if (ready && Math.floor(t * 2) % 2 === 0) {
         ctx.strokeStyle = 'rgba(56, 242, 141, 0.7)';
         ctx.lineWidth = 1;
-        ctx.strokeRect(rx - 6, ry - 6, 12, 12);
+        ctx.strokeRect(rx - r6, ry - r6, r6 * 2, r6 * 2);
       }
     } else {
       const pulse = Math.floor(t * 4) % 2 === 0;
+      const r3 = Math.max(2, Math.round(3 * iconScale));
+      const r6 = Math.max(5, Math.round(6 * iconScale));
       ctx.fillStyle = pulse ? '#ff3b5c' : '#ff7a92';
-      ctx.fillRect(rx - 3, ry - 3, 6, 6);
+      ctx.fillRect(rx - r3, ry - r3, r3 * 2, r3 * 2);
       if (pulse) {
         ctx.strokeStyle = 'rgba(255, 59, 92, 0.65)';
         ctx.lineWidth = 1;
-        ctx.strokeRect(rx - 6, ry - 6, 12, 12);
+        ctx.strokeRect(rx - r6, ry - r6, r6 * 2, r6 * 2);
       }
     }
   }
@@ -382,19 +460,20 @@ function renderMapFrame(ts: number): void {
 
   // 4. AOE H3 六角戰爭迷霧層
   const curHex = worldToHex(State.playerPos.lat, State.playerPos.lng);
-  const rangeQ = Math.ceil(mapW / (HEX_SIZE * 1.4)) + 1;
-  const rangeR = Math.ceil(mapH / (HEX_SIZE * 1.4)) + 1;
+  const scaledHex = HEX_SIZE * z;
+  const rangeQ = Math.ceil(mapW / (scaledHex * 1.4)) + 2;
+  const rangeR = Math.ceil(mapH / (scaledHex * 1.4)) + 2;
 
   for (let r = curHex.r - rangeR; r <= curHex.r + rangeR; r++) {
     for (let q = curHex.q - rangeQ; q <= curHex.q + rangeQ; q++) {
       const hwx = HEX_SIZE * (Math.sqrt(3) * q + Math.sqrt(3) / 2 * r);
       const hwy = HEX_SIZE * (3 / 2 * r);
-      const sx = hwx - px + cx;
-      const sy = hwy - py + cy;
-      if (sx < -HEX_SIZE * 2 || sx > mapW + HEX_SIZE * 2 || sy < -HEX_SIZE * 2 || sy > mapH + HEX_SIZE * 2) continue;
+      const sx = cx + (hwx - px) * z;
+      const sy = cy + (hwy - py) * z;
+      if (sx < -scaledHex * 2 || sx > mapW + scaledHex * 2 || sy < -scaledHex * 2 || sy > mapH + scaledHex * 2) continue;
 
       const explored = State.exploredHexes.has(hexKey(q, r));
-      traceHex(ctx, sx, sy, HEX_SIZE - 0.3);
+      traceHex(ctx, sx, sy, Math.max(2, scaledHex - 0.3));
       if (!explored) {
         ctx.fillStyle = '#03060f';
         ctx.fill();
@@ -405,7 +484,7 @@ function renderMapFrame(ts: number): void {
         const sv = hash2(q * 11, r * 17);
         if (sv > 0.6 && Math.sin(t * 2.5 + q + r) > 0.25) {
           ctx.fillStyle = sv > 0.85 ? '#00e5ff' : '#8ea8d8';
-          ctx.fillRect(Math.round(sx + (sv - 0.7) * 20), Math.round(sy - (sv - 0.6) * 14), 1, 1);
+          ctx.fillRect(Math.round(sx + (sv - 0.7) * 20 * z), Math.round(sy - (sv - 0.6) * 14 * z), 1, 1);
         }
       } else {
         ctx.strokeStyle = 'rgba(0, 229, 255, 0.16)';
@@ -415,13 +494,36 @@ function renderMapFrame(ts: number): void {
     }
   }
 
-  // 5. 在高清晰度疊層畫布繪製主艦（保持與機庫／戰鬥 100% 相同修長比例，絕不壓縮）
-  const ov = document.getElementById('map-ship-overlay') as HTMLCanvasElement | null;
+  // 5. 在高清晰度疊層畫布繪製主艦與可選點擊範圍預覽圈
   if (ov && ov.width && ov.height) {
     const octx = ov.getContext('2d');
     if (octx) {
       octx.clearRect(0, 0, ov.width, ov.height);
       octx.imageSmoothingEnabled = false;
+      if (showHitboxPreview) {
+        octx.save();
+        octx.lineWidth = 1.5;
+        octx.setLineDash([4, 3]);
+        for (const item of screenObjects) {
+          octx.strokeStyle =
+            item.obj.type === 'ruin'
+              ? 'rgba(255, 190, 59, 0.85)'
+              : item.obj.type === 'station'
+                ? 'rgba(56, 242, 141, 0.85)'
+                : 'rgba(255, 59, 92, 0.85)';
+          octx.fillStyle =
+            item.obj.type === 'ruin'
+              ? 'rgba(255, 190, 59, 0.12)'
+              : item.obj.type === 'station'
+                ? 'rgba(56, 242, 141, 0.12)'
+                : 'rgba(255, 59, 92, 0.12)';
+          octx.beginPath();
+          octx.arc(item.cssX, item.cssY, poiHitRadiusCss, 0, Math.PI * 2);
+          octx.fill();
+          octx.stroke();
+        }
+        octx.restore();
+      }
       drawMapPlayerFlagship(octx, ov.width / 2, ov.height / 2, t, true);
     }
   } else {
@@ -630,14 +732,111 @@ export function initMapView(): void {
     if (['ArrowRight', 'd', 'D'].includes(e.key)) moveState.right = false;
   });
 
-  // 地圖點擊採集 / 進入戰鬥
+  // 綁定地圖縮放按鈕與事件可點擊範圍控制面板
+  setMapZoom(mapZoom);
+  setPoiHitRadius(poiHitRadiusCss);
+
+  document.getElementById('zoom-in-btn')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    SFX.unlock();
+    SFX.click();
+    setMapZoom(mapZoom + MAP_ZOOM_STEP);
+  });
+  document.getElementById('zoom-out-btn')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    SFX.unlock();
+    SFX.click();
+    setMapZoom(mapZoom - MAP_ZOOM_STEP);
+  });
+  document.getElementById('zoom-reset-btn')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    SFX.unlock();
+    SFX.click();
+    setMapZoom(1.0);
+  });
+
+  const hitboxToggleBtn = document.getElementById('hitbox-toggle-btn');
+  const hitboxPanel = document.getElementById('map-hitbox-panel');
+  const hitboxSlider = document.getElementById('hitbox-radius-slider') as HTMLInputElement | null;
+  const hitboxPreviewToggle = document.getElementById('hitbox-preview-toggle') as HTMLInputElement | null;
+
+  if (hitboxSlider) {
+    hitboxSlider.value = String(poiHitRadiusCss);
+    hitboxSlider.addEventListener('input', () => {
+      setPoiHitRadius(Number(hitboxSlider.value));
+    });
+  }
+  if (hitboxPreviewToggle) {
+    hitboxPreviewToggle.checked = showHitboxPreview;
+    hitboxPreviewToggle.addEventListener('change', () => {
+      showHitboxPreview = hitboxPreviewToggle.checked;
+    });
+  }
+  hitboxToggleBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    SFX.unlock();
+    SFX.click();
+    const isHidden = hitboxPanel?.classList.toggle('hidden');
+    hitboxToggleBtn.classList.toggle('active', !isHidden);
+  });
+
+  // 滑鼠滾輪縮放（桌面版）
+  mapCanvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const delta = e.deltaY < 0 ? MAP_ZOOM_STEP : -MAP_ZOOM_STEP;
+    setMapZoom(mapZoom + delta);
+  }, { passive: false });
+
+  // 雙指捏合縮放（手機版）
+  mapCanvas.addEventListener('touchstart', (e) => {
+    if (e.touches.length === 2) {
+      isPinching = true;
+      const [t0, t1] = [e.touches[0], e.touches[1]];
+      lastPinchDist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+    }
+  }, { passive: true });
+  mapCanvas.addEventListener('touchmove', (e) => {
+    if (isPinching && e.touches.length === 2) {
+      e.preventDefault();
+      const [t0, t1] = [e.touches[0], e.touches[1]];
+      const dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+      if (lastPinchDist > 10) {
+        const ratio = dist / lastPinchDist;
+        setMapZoom(mapZoom * ratio);
+      }
+      lastPinchDist = dist;
+    }
+  }, { passive: false });
+  mapCanvas.addEventListener('touchend', (e) => {
+    if (isPinching && e.touches.length < 2) {
+      isPinching = false;
+      lastPinchDist = 0;
+      suppressClickUntil = Date.now() + 260;
+    }
+  }, { passive: true });
+
+  // 地圖點擊採集 / 進入戰鬥（以 CSS 像素半徑判定，重疊時優先選最近嘅物件）
   mapCanvas.addEventListener('pointerdown', (e) => {
+    if (isPinching || Date.now() < suppressClickUntil) return;
     SFX.unlock();
     const rect = mapCanvas.getBoundingClientRect();
-    const mx = (e.clientX - rect.left) / PIXEL_SCALE;
-    const my = (e.clientY - rect.top) / PIXEL_SCALE;
+    const clickX = e.clientX - rect.left;
+    const clickY = e.clientY - rect.top;
+
+    let hitItem: ScreenObject | null = null;
+    let bestDist = poiHitRadiusCss;
     for (const item of screenObjectsCache) {
-      if (Math.hypot(mx - item.sx, my - item.sy) <= 10) {
+      const d = Math.hypot(clickX - item.cssX, clickY - item.cssY);
+      if (d <= bestDist) {
+        bestDist = d;
+        hitItem = item;
+      }
+    }
+    if (!hitItem) return;
+
+    const item = hitItem;
+    {
+      {
         const sensorLv = getTechLv('ruin_sensor');
         const STATION_CD_MS = Math.max(6, 20 - sensorLv * 4) * 60 * 1000;
         if (item.obj.type === 'ruin') {

@@ -51,6 +51,25 @@
         <div><i style="background:#ff3b5c"></i>未知生物</div>
       </div>
 
+      <!-- 地圖縮放與事件可點擊範圍控制 -->
+      <div id="map-zoom-controls">
+        <button id="zoom-in-btn" class="px-btn map-zoom-btn" title="放大地圖" aria-label="放大地圖">＋</button>
+        <button id="zoom-reset-btn" class="px-btn map-zoom-readout" title="重設為 1.0×" aria-label="重設縮放">1.0×</button>
+        <button id="zoom-out-btn" class="px-btn map-zoom-btn" title="縮小地圖" aria-label="縮小地圖">－</button>
+        <button id="hitbox-toggle-btn" class="px-btn map-zoom-btn" title="調整事件可點擊範圍" aria-label="調整可點擊範圍">🎯</button>
+      </div>
+      <div id="map-hitbox-panel" class="hidden">
+        <div class="hitbox-panel-head">
+          <span>可點擊範圍</span>
+          <b id="hitbox-radius-val">26px</b>
+        </div>
+        <input id="hitbox-radius-slider" type="range" min="10" max="60" step="1" value="26">
+        <label class="hitbox-preview-row">
+          <input id="hitbox-preview-toggle" type="checkbox">
+          <span>顯示點擊範圍圈</span>
+        </label>
+      </div>
+
       <!-- 虛擬像素方向鍵 -->
       <div id="dpad-wrap">
         <div></div>
