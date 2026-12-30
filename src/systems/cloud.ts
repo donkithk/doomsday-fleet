@@ -16,6 +16,26 @@ export interface CloudLoadHelpers {
   onJobFinished?: (jobRow: Record<string, unknown>) => void;
 }
 
+export type OAuthAccountProvider = 'google' | 'apple';
+
+function getAuthRedirectUrl(): string {
+  return window.location.origin + window.location.pathname;
+}
+
+function formatAuthError(err: unknown): string {
+  const msg = err instanceof Error ? err.message : String(err);
+  if (/provider is not enabled/i.test(msg)) {
+    return '此登入方式尚未喺 Supabase Dashboard 啟用（Authentication → Providers）';
+  }
+  if (/manual linking.*disabled/i.test(msg)) {
+    return '尚未喺 Supabase 啟用「Manual Linking」（Authentication → Settings → Allow manual linking）';
+  }
+  if (/already.*linked|identity.*exists/i.test(msg)) {
+    return '此 Google / Apple 帳號已經綁定咗另一個遊戲帳號';
+  }
+  return msg;
+}
+
 export function init(supabaseUrl: string, supabaseAnonKey: string): SupabaseClient {
   sb = createClient(supabaseUrl, supabaseAnonKey);
   return sb;
@@ -27,22 +47,67 @@ export async function getUser() {
   return data?.user || null;
 }
 
+export async function getUserIdentities() {
+  if (!sb) return [];
+  const { data, error } = await sb.auth.getUserIdentities();
+  if (error) return [];
+  return data?.identities || [];
+}
+
 // 免密碼 Email 魔法連結登入（最啱手機）
 export async function signInWithEmail(email: string) {
   if (!sb) throw new Error('Supabase 未初始化');
   return sb.auth.signInWithOtp({
     email,
-    options: { emailRedirectTo: window.location.href }
+    options: { emailRedirectTo: getAuthRedirectUrl() }
   });
 }
 
-// Google 一鍵登入
+// Google (Gmail) 一鍵登入
 export async function signInWithGoogle() {
   if (!sb) throw new Error('Supabase 未初始化');
   return sb.auth.signInWithOAuth({
     provider: 'google',
-    options: { redirectTo: window.location.href }
+    options: {
+      redirectTo: getAuthRedirectUrl(),
+      queryParams: { prompt: 'select_account' }
+    }
   });
+}
+
+// Apple Account 一鍵登入
+export async function signInWithApple() {
+  if (!sb) throw new Error('Supabase 未初始化');
+  return sb.auth.signInWithOAuth({
+    provider: 'apple',
+    options: { redirectTo: getAuthRedirectUrl() }
+  });
+}
+
+// 綁定 Google / Apple 帳號至目前登入帳戶
+export async function linkProvider(provider: OAuthAccountProvider) {
+  if (!sb) throw new Error('Supabase 未初始化');
+  return sb.auth.linkIdentity({
+    provider,
+    options: {
+      redirectTo: getAuthRedirectUrl(),
+      ...(provider === 'google' ? { queryParams: { prompt: 'select_account' } } : {})
+    }
+  });
+}
+
+// 解除綁定第三方帳號（至少保留 1 種登入方式）
+export async function unlinkProvider(provider: OAuthAccountProvider) {
+  if (!sb) throw new Error('Supabase 未初始化');
+  const identities = await getUserIdentities();
+  if (identities.length <= 1) {
+    throw new Error('至少需要保留一種登入方式，無法解除最後一個綁定');
+  }
+  const target = identities.find(i => i.provider === provider);
+  if (!target) {
+    throw new Error(`找不到已綁定嘅 ${provider === 'google' ? 'Google' : 'Apple'} 帳號`);
+  }
+  return sb.auth.unlinkIdentity(target);
 }
 
 export async function signOut(): Promise<void> {
@@ -298,8 +363,12 @@ export async function loadGameState(State: GameState, helpers: CloudLoadHelpers 
 export const FleetCloud = {
   init,
   getUser,
+  getUserIdentities,
   signInWithEmail,
   signInWithGoogle,
+  signInWithApple,
+  linkProvider,
+  unlinkProvider,
   signOut,
   scheduleSave,
   saveGameState,
@@ -313,6 +382,18 @@ export interface CloudUICallbacks {
   toast: (msg: string, type?: string) => void;
 }
 
+function readOAuthErrorFromUrl(): string | null {
+  const hash = window.location.hash.startsWith('#') ? window.location.hash.slice(1) : '';
+  const hashParams = new URLSearchParams(hash);
+  const queryParams = new URLSearchParams(window.location.search);
+  const desc = hashParams.get('error_description') || queryParams.get('error_description');
+  const err = hashParams.get('error') || queryParams.get('error');
+  if (!desc && !err) return null;
+  // Clean URL after reading error so refresh doesn't repeat it
+  window.history.replaceState({}, document.title, window.location.pathname);
+  return desc ? desc.replace(/\+/g, ' ') : (err || null);
+}
+
 export function initCloudUI(cb: CloudUICallbacks): void {
   try {
     FleetCloud.init(SB_URL, SB_KEY);
@@ -323,18 +404,118 @@ export function initCloudUI(cb: CloudUICallbacks): void {
   window.FleetCloud = FleetCloud;
 
   const modal = document.getElementById('cloud-modal');
+  const cloudBtn = document.getElementById('cloud-btn');
   const statusEl = document.getElementById('cloud-status');
   const loginBox = document.getElementById('cloud-login-box');
   const authedBox = document.getElementById('cloud-authed-box');
+  const accountMetaEl = document.getElementById('cloud-account-meta');
+  const bindingsEl = document.getElementById('cloud-bindings-list');
   if (!modal || !statusEl || !loginBox || !authedBox) return;
+
+  let loadedOnceForUserId: string | null = null;
+
+  const setStatus = (text: string, isError = false) => {
+    statusEl.textContent = text;
+    statusEl.style.color = isError ? '#ff8ca0' : '#9ad1ff';
+  };
+
+  function updateCloudButton(signedIn: boolean): void {
+    if (!cloudBtn) return;
+    cloudBtn.classList.toggle('is-authed', signedIn);
+    cloudBtn.title = signedIn ? '帳號已登入（點擊管理綁定與存檔）' : '登入 / 綁定帳號與雲端存檔';
+  }
+
+  function renderBindings(identities: Array<{ provider: string; identity_data?: Record<string, unknown> }>): void {
+    if (!bindingsEl) return;
+    const total = identities.length;
+    const providers: Array<{ key: OAuthAccountProvider; label: string; icon: string }> = [
+      { key: 'google', label: 'Google (Gmail)', icon: 'G' },
+      { key: 'apple', label: 'Apple Account', icon: '<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.96 6.32c.68-.83 1.14-1.98 1.01-3.12-.98.04-2.17.65-2.87 1.48-.63.73-1.18 1.9-1.03 3.02 1.09.08 2.21-.55 2.89-1.38z"/></svg>' }
+    ];
+
+    bindingsEl.innerHTML = providers.map(({ key, label, icon }) => {
+      const matched = identities.find(i => i.provider === key);
+      const idEmail = matched?.identity_data?.email;
+      const emailHint = typeof idEmail === 'string' && idEmail ? ` · ${idEmail}` : '';
+      const canUnlink = !!matched && total > 1;
+      const badge = matched
+        ? `<span class="acct-badge linked">✓ 已綁定</span>`
+        : `<span class="acct-badge">未綁定</span>`;
+      const actionBtn = matched
+        ? (canUnlink
+            ? `<button class="px-btn acct-unlink-btn" data-unlink="${key}">解除</button>`
+            : `<button class="px-btn acct-unlink-btn" disabled title="至少保留一種登入方式">主帳號</button>`)
+        : `<button class="px-btn primary acct-link-btn" data-link="${key}">綁定</button>`;
+      return `
+        <div class="acct-bind-row">
+          <div class="acct-bind-info">
+            <span class="acct-provider-ico acct-${key}">${icon}</span>
+            <div class="acct-bind-text">
+              <div><b>${label}</b> ${badge}</div>
+              <div class="acct-bind-sub">${matched ? `已連結${emailHint}` : '綁定後可用此帳號直接登入同一個存檔'}</div>
+            </div>
+          </div>
+          ${actionBtn}
+        </div>`;
+    }).join('');
+
+    bindingsEl.querySelectorAll<HTMLButtonElement>('[data-link]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const provider = btn.dataset.link as OAuthAccountProvider;
+        const label = provider === 'google' ? 'Google (Gmail)' : 'Apple Account';
+        setStatus(`正在跳轉至 ${label} 進行綁定…`);
+        try {
+          const { error } = await FleetCloud.linkProvider(provider);
+          if (error) setStatus(`綁定失敗：${formatAuthError(error)}`, true);
+        } catch (e) {
+          setStatus(`綁定失敗：${formatAuthError(e)}`, true);
+        }
+      });
+    });
+
+    bindingsEl.querySelectorAll<HTMLButtonElement>('[data-unlink]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const provider = btn.dataset.unlink as OAuthAccountProvider;
+        const label = provider === 'google' ? 'Google (Gmail)' : 'Apple Account';
+        setStatus(`正在解除綁定 ${label}…`);
+        try {
+          const { error } = await FleetCloud.unlinkProvider(provider);
+          if (error) {
+            setStatus(`解除綁定失敗：${formatAuthError(error)}`, true);
+          } else {
+            setStatus(`✓ 已解除綁定 ${label}`);
+            cb.toast(`已解除綁定 ${label}`, 'loot');
+            await refreshCloudUI(false);
+          }
+        } catch (e) {
+          setStatus(`解除綁定失敗：${formatAuthError(e)}`, true);
+        }
+      });
+    });
+  }
 
   async function refreshCloudUI(autoLoad = false): Promise<void> {
     const user = await FleetCloud.getUser().catch(() => null);
     if (user) {
-      statusEl!.innerHTML = '已登入：<b style="color:#38f28d">' + (user.email || '玩家') + '</b>';
+      updateCloudButton(true);
+      const displayName =
+        (typeof user.user_metadata?.full_name === 'string' && user.user_metadata.full_name) ||
+        user.email ||
+        '艦長';
+      statusEl!.style.color = '#9ad1ff';
+      statusEl!.innerHTML = `已登入：<b style="color:#38f28d">${displayName}</b>`;
+      if (accountMetaEl) {
+        const shortId = user.id.slice(0, 8);
+        accountMetaEl.textContent = `帳號 ID：${shortId}…${user.email ? ` · ${user.email}` : ''}`;
+      }
       loginBox!.style.display = 'none';
       authedBox!.style.display = 'flex';
-      if (autoLoad) {
+
+      const identities = await FleetCloud.getUserIdentities().catch(() => []);
+      renderBindings(identities);
+
+      if (autoLoad && loadedOnceForUserId !== user.id) {
+        loadedOnceForUserId = user.id;
         const res = await FleetCloud.loadGameState(cb.state).catch(() => ({ loaded: false, offlineSec: 0 }));
         if (res.loaded) {
           cb.updateTopHUD();
@@ -343,11 +524,28 @@ export function initCloudUI(cb: CloudUICallbacks): void {
         }
       }
     } else {
-      statusEl!.textContent = '未登入（登入後自動同步雲端存檔）';
+      loadedOnceForUserId = null;
+      updateCloudButton(false);
+      setStatus('未登入（可用 Google / Apple 或 Email 登入同步雲端存檔）');
       loginBox!.style.display = 'flex';
       authedBox!.style.display = 'none';
+      if (accountMetaEl) accountMetaEl.textContent = '';
+      if (bindingsEl) bindingsEl.innerHTML = '';
     }
   }
+
+  const handleOAuthLogin = async (provider: OAuthAccountProvider) => {
+    const label = provider === 'google' ? 'Google (Gmail)' : 'Apple Account';
+    setStatus(`正在跳轉至 ${label} 登入…`);
+    try {
+      const { error } = provider === 'google'
+        ? await FleetCloud.signInWithGoogle()
+        : await FleetCloud.signInWithApple();
+      if (error) setStatus(`登入失敗：${formatAuthError(error)}`, true);
+    } catch (e) {
+      setStatus(`登入失敗：${formatAuthError(e)}`, true);
+    }
+  };
 
   document.getElementById('cloud-btn')?.addEventListener('click', () => {
     modal.style.display = 'flex';
@@ -356,47 +554,75 @@ export function initCloudUI(cb: CloudUICallbacks): void {
   document.getElementById('cloud-close-btn')?.addEventListener('click', () => {
     modal.style.display = 'none';
   });
+  document.getElementById('cloud-google-btn')?.addEventListener('click', () => {
+    void handleOAuthLogin('google');
+  });
+  document.getElementById('cloud-apple-btn')?.addEventListener('click', () => {
+    void handleOAuthLogin('apple');
+  });
   document.getElementById('cloud-send-otp')?.addEventListener('click', async () => {
     const emailInput = document.getElementById('cloud-email') as HTMLInputElement | null;
     const email = (emailInput?.value || '').trim();
-    if (!email) { statusEl.textContent = '請先輸入有效嘅 Email 地址'; return; }
-    statusEl.textContent = '寄送中…';
-    const { error } = await FleetCloud.signInWithEmail(email);
-    statusEl.textContent = error ? ('寄送失敗：' + error.message) : '✓ 已寄出登入連結！請去 Email 信箱撳連結返嚟。';
+    if (!email) { setStatus('請先輸入有效嘅 Email 地址', true); return; }
+    setStatus('寄送中…');
+    try {
+      const { error } = await FleetCloud.signInWithEmail(email);
+      setStatus(error ? ('寄送失敗：' + formatAuthError(error)) : '✓ 已寄出登入連結！請去 Email 信箱撳連結返嚟。', !!error);
+    } catch (e) {
+      setStatus('寄送失敗：' + formatAuthError(e), true);
+    }
   });
   document.getElementById('cloud-save-now')?.addEventListener('click', async () => {
-    statusEl.textContent = '上傳中…';
+    setStatus('上傳中…');
     try {
       await FleetCloud.saveGameState(cb.state);
-      statusEl.textContent = '✓ 已成功上傳存檔至 Supabase！';
+      setStatus('✓ 已成功上傳存檔至 Supabase！');
     } catch (e) {
-      statusEl.textContent = '上傳失敗：' + (e instanceof Error ? e.message : String(e));
+      setStatus('上傳失敗：' + formatAuthError(e), true);
     }
   });
   document.getElementById('cloud-load-now')?.addEventListener('click', async () => {
-    statusEl.textContent = '下載中…';
+    setStatus('下載中…');
     try {
       const res = await FleetCloud.loadGameState(cb.state);
       if (res.loaded) {
         cb.updateTopHUD();
         cb.renderHangar();
-        statusEl.textContent = '✓ 已載入雲端存檔（離線 ' + Math.floor((res.offlineSec || 0) / 60) + ' 分鐘）';
+        setStatus('✓ 已載入雲端存檔（離線 ' + Math.floor((res.offlineSec || 0) / 60) + ' 分鐘）');
       } else {
-        statusEl.textContent = '雲端暫時未有存檔，請先按「立即上傳」。';
+        setStatus('雲端暫時未有存檔，請先按「立即上傳」。');
       }
     } catch (e) {
-      statusEl.textContent = '下載失敗：' + (e instanceof Error ? e.message : String(e));
+      setStatus('下載失敗：' + formatAuthError(e), true);
     }
   });
   document.getElementById('cloud-logout-btn')?.addEventListener('click', async () => {
     await FleetCloud.signOut();
     refreshCloudUI(false);
+    cb.toast('已登出帳號', '');
   });
+
+  if (sb) {
+    sb.auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_IN' || event === 'USER_UPDATED') {
+        void refreshCloudUI(true);
+      } else if (event === 'SIGNED_OUT') {
+        void refreshCloudUI(false);
+      }
+    });
+  }
 
   // 每 30 秒自動背景存檔（僅已登入時執行）
   setInterval(() => {
     FleetCloud.scheduleSave(cb.state, 100);
   }, 30000);
 
-  setTimeout(() => refreshCloudUI(true), 600);
+  const callbackErr = readOAuthErrorFromUrl();
+  if (callbackErr) {
+    modal.style.display = 'flex';
+    setStatus(`驗證失敗：${formatAuthError(callbackErr)}`, true);
+    cb.toast(`帳號驗證失敗：${formatAuthError(callbackErr)}`, 'danger');
+  } else {
+    setTimeout(() => void refreshCloudUI(true), 600);
+  }
 }
