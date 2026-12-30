@@ -85,16 +85,28 @@ export function formatSocketText(inst?: PartInstance | null): string {
   return out;
 }
 
-export function renderSocketPipsHtml(inst?: PartInstance | null): string {
+export interface SocketPipOptions {
+  dataAttr?: string;
+  dataVal?: string;
+}
+
+export function renderSocketPipsHtml(inst?: PartInstance | null, opts?: SocketPipOptions): string {
   if (!inst || inst.sockets <= 0) return '';
+  const interactive = !!(opts?.dataAttr && opts?.dataVal);
   const pips: string[] = [];
   for (let i = 0; i < inst.sockets; i++) {
     const cid = inst.crystals[i];
     const cry = cid ? CRYSTAL_BY_ID[cid] : null;
-    if (cry) {
-      pips.push(`<span class="socket-pip filled" style="color:${cry.color}" title="${cry.name}（${cry.desc}）">◆</span>`);
+    const pipClass = cry ? 'socket-pip filled' : 'socket-pip empty';
+    const style = cry ? ` style="color:${cry.color}"` : '';
+    const title = cry ? `${cry.name}（${cry.desc}）· 點擊管理凹槽 #${i + 1}` : `空凹槽 #${i + 1} · 點擊鑲嵌技術晶石`;
+    const glyph = cry ? '◆' : '◇';
+    if (interactive) {
+      pips.push(
+        `<button type="button" class="${pipClass} clickable" ${opts!.dataAttr}="${opts!.dataVal}" data-pip-idx="${i}"${style} title="${title}">${glyph}</button>`
+      );
     } else {
-      pips.push('<span class="socket-pip empty" title="空凹槽（可鑲嵌技術晶石）">◇</span>');
+      pips.push(`<span class="${pipClass}"${style} title="${title}">${glyph}</span>`);
     }
   }
   return `<span class="socket-pips">${pips.join('')}</span>`;
