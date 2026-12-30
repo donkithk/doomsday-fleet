@@ -115,12 +115,90 @@ export async function signOut(): Promise<void> {
   await sb.auth.signOut();
 }
 
-// 防抖自動存檔（建議每次建造、換裝、戰鬥結算、升科技後呼叫）
-export function scheduleSave(State: GameState, delayMs = 1500): void {
+const AUTO_SAVE_STORAGE_KEY = 'df_auto_save_enabled';
+let autoSaveEnabled = true;
+let saveInFlight = false;
+let saveQueued = false;
+let saveQueuedState: GameState | null = null;
+let onAutoSaveStatus: ((status: 'saving' | 'saved' | 'error' | 'disabled', detail?: string) => void) | null = null;
+
+try {
+  const stored = window.localStorage.getItem(AUTO_SAVE_STORAGE_KEY);
+  if (stored === '0') autoSaveEnabled = false;
+} catch (_) {
+  // Ignore storage access errors in private mode
+}
+
+export function isAutoSaveEnabled(): boolean {
+  return autoSaveEnabled;
+}
+
+export function setAutoSaveEnabled(enabled: boolean): void {
+  autoSaveEnabled = enabled;
+  try {
+    window.localStorage.setItem(AUTO_SAVE_STORAGE_KEY, enabled ? '1' : '0');
+  } catch (_) {
+    // Ignore storage access errors
+  }
+  if (!enabled && saveTimer) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+  onAutoSaveStatus?.(enabled ? 'saved' : 'disabled');
+}
+
+export function getLastSavedAt(): number {
+  return lastSavedAt;
+}
+
+// 防抖自動存檔（每次建造、換裝、戰鬥結算、升科技、探索後呼叫）
+export function scheduleSave(State: GameState, delayMs = 2000, force = false): void {
+  if (!force && !autoSaveEnabled) return;
   if (saveTimer) clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
-    saveGameState(State).catch(err => console.warn('[FleetCloud] save failed:', err));
+    saveTimer = null;
+    void runQueuedSave(State);
   }, delayMs);
+}
+
+// 切換 App / 鎖屏 / 離開頁面前立即觸發未完成嘅自動存檔
+export function flushSave(State: GameState): void {
+  if (!autoSaveEnabled) return;
+  if (saveTimer) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+  void runQueuedSave(State);
+}
+
+async function runQueuedSave(State: GameState): Promise<{ saved: boolean; reason?: string; at?: number }> {
+  if (saveInFlight) {
+    saveQueued = true;
+    saveQueuedState = State;
+    return { saved: false, reason: 'queued' };
+  }
+  saveInFlight = true;
+  onAutoSaveStatus?.('saving');
+  try {
+    const res = await saveGameState(State);
+    if (res.saved) {
+      onAutoSaveStatus?.('saved');
+    }
+    return res;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.warn('[FleetCloud] save failed:', err);
+    onAutoSaveStatus?.('error', msg);
+    throw err;
+  } finally {
+    saveInFlight = false;
+    if (saveQueued && saveQueuedState) {
+      const nextState = saveQueuedState;
+      saveQueued = false;
+      saveQueuedState = null;
+      void runQueuedSave(nextState).catch(() => {});
+    }
+  }
 }
 
 function assertDbOk(step: string, res: { error: { message: string; code?: string } | null }): void {
@@ -390,6 +468,10 @@ export const FleetCloud = {
   unlinkProvider,
   signOut,
   scheduleSave,
+  flushSave,
+  isAutoSaveEnabled,
+  setAutoSaveEnabled,
+  getLastSavedAt,
   saveGameState,
   loadGameState
 };
@@ -591,17 +673,60 @@ export function initCloudUI(cb: CloudUICallbacks): void {
       setStatus('寄送失敗：' + formatAuthError(e), true);
     }
   });
+  const autoSaveToggle = document.getElementById('cloud-autosave-toggle') as HTMLInputElement | null;
+  const autoSaveStatusEl = document.getElementById('cloud-autosave-status');
+
+  const formatClock = (ms: number): string => {
+    const d = new Date(ms);
+    return [d.getHours(), d.getMinutes(), d.getSeconds()].map(n => String(n).padStart(2, '0')).join(':');
+  };
+
+  const renderAutoSaveStatus = (status: 'saving' | 'saved' | 'error' | 'disabled', detail?: string): void => {
+    if (!autoSaveStatusEl) return;
+    if (status === 'disabled' || !isAutoSaveEnabled()) {
+      autoSaveStatusEl.textContent = '自動存檔：已暫停';
+      autoSaveStatusEl.style.color = '#7c97be';
+      return;
+    }
+    if (status === 'saving') {
+      autoSaveStatusEl.textContent = '自動存檔：儲存中…';
+      autoSaveStatusEl.style.color = '#ffbe3b';
+      return;
+    }
+    if (status === 'error') {
+      autoSaveStatusEl.textContent = `自動存檔失敗：${detail || '未知錯誤'}`;
+      autoSaveStatusEl.style.color = '#ff8ca0';
+      return;
+    }
+    autoSaveStatusEl.textContent = lastSavedAt
+      ? `自動存檔：已開啟 · 上次 ${formatClock(lastSavedAt)}`
+      : '自動存檔：已開啟（操作後自動同步）';
+    autoSaveStatusEl.style.color = '#38f28d';
+  };
+
+  onAutoSaveStatus = renderAutoSaveStatus;
+  if (autoSaveToggle) {
+    autoSaveToggle.checked = isAutoSaveEnabled();
+    autoSaveToggle.addEventListener('change', () => {
+      setAutoSaveEnabled(autoSaveToggle.checked);
+      cb.toast(autoSaveToggle.checked ? '已開啟雲端自動存檔' : '已暫停雲端自動存檔', autoSaveToggle.checked ? 'success' : '');
+    });
+  }
+  renderAutoSaveStatus(isAutoSaveEnabled() ? 'saved' : 'disabled');
+
   document.getElementById('cloud-save-now')?.addEventListener('click', async () => {
     setStatus('上傳中…');
     try {
       const res = await FleetCloud.saveGameState(cb.state);
       if (res.saved) {
         setStatus('✓ 已成功上傳存檔至 Supabase！');
+        renderAutoSaveStatus('saved');
       } else {
         setStatus(`上傳失敗：${res.reason === 'not_signed_in' ? '尚未登入' : (res.reason || '未知原因')}`, true);
       }
     } catch (e) {
       setStatus('上傳失敗：' + formatAuthError(e), true);
+      renderAutoSaveStatus('error', formatAuthError(e));
     }
   });
   document.getElementById('cloud-load-now')?.addEventListener('click', async () => {
@@ -635,10 +760,22 @@ export function initCloudUI(cb: CloudUICallbacks): void {
     });
   }
 
-  // 每 30 秒自動背景存檔（僅已登入時執行）
+  // 每 30 秒自動背景存檔（僅已登入且開啟自動存檔時執行）
   setInterval(() => {
-    FleetCloud.scheduleSave(cb.state, 100);
+    if (isAutoSaveEnabled()) {
+      FleetCloud.scheduleSave(cb.state, 100);
+    }
   }, 30000);
+
+  // 手機切背景 / 鎖屏 / 關分頁前立即補存一次
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      FleetCloud.flushSave(cb.state);
+    }
+  });
+  window.addEventListener('pagehide', () => {
+    FleetCloud.flushSave(cb.state);
+  });
 
   const callbackErr = readOAuthErrorFromUrl();
   if (callbackErr) {

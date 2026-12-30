@@ -1303,4 +1303,28 @@ canvas.pixelated {
   color: #7c97be;
   line-height: 1.35;
 }
+.acct-autosave-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 10px;
+  color: #d6e9ff;
+  background: #060e1f;
+  border: 1px solid #1e355a;
+  padding: 6px 8px;
+  cursor: pointer;
+}
+.acct-autosave-row input[type="checkbox"] {
+  accent-color: var(--green);
+  width: 15px;
+  height: 15px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.acct-autosave-status {
+  font-size: 9.5px;
+  color: var(--green);
+  padding: 0 2px;
+}
 

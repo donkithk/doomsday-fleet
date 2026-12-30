@@ -1,5 +1,5 @@
 import './styles.css';
-import { initCloudUI } from './systems/cloud';
+import { FleetCloud, initCloudUI } from './systems/cloud';
 import {
   CREW_POOL_MAX,
   RECRUIT_INTERVAL_SEC,
@@ -66,6 +66,7 @@ Hooks.switchTab = switchTab;
 Hooks.startBattle = startBattle;
 Hooks.isBattleActive = () => Battle.active;
 Hooks.resizeBattleCanvas = resizeBattleCanvas;
+Hooks.scheduleAutoSave = () => FleetCloud.scheduleSave(State, 2000);
 
 function bindAppShellEvents(): void {
   document.querySelectorAll<HTMLElement>('.nav-btn').forEach(btn => {
@@ -131,6 +132,7 @@ function startBackgroundTimers(): void {
     if (finishedAny) {
       updateTopHUD();
       if (State.activeTab === 'hangar') renderHangar();
+      Hooks.scheduleAutoSave('build_complete');
     } else if (buildingAny && State.activeTab === 'hangar' && State.hangarTab === 'build') {
       updateQueueDom();
     }

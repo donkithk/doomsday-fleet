@@ -674,6 +674,7 @@ export function initMapView(): void {
           }
           updateTopHUD();
           updateMapHUD();
+          Hooks.scheduleAutoSave('ruin');
         } else if (item.obj.type === 'station') {
           const elapsed = Date.now() - (item.obj.lastUsedAt || 0);
           if (elapsed < STATION_CD_MS) {
@@ -702,6 +703,7 @@ export function initMapView(): void {
           toast(`補給站完成：能量 +${eGain} ⚡、船員 +34%${repairedCnt ? `、${repairedCnt} 單位回復約 1/3 血量` : '（艦隊已滿血）'}（20 分鐘冷卻）`, 'success');
           updateTopHUD();
           updateMapHUD();
+          Hooks.scheduleAutoSave('station');
         } else if (item.obj.type === 'enemy') {
           const allUnits = [...State.fleet.capital, ...State.fleet.escort, ...State.fleet.bot];
           const readyCount = allUnits.filter(u => (u.hpRatio === undefined ? 1 : u.hpRatio) > 0.005).length;
@@ -752,6 +754,7 @@ export function initMapView(): void {
     toast(revealed > 0 ? `超頻廣域掃描額外點亮 ${revealed} 個星域` : '遠距離星域已完全掃描', 'success');
     updateTopHUD();
     updateMapHUD();
+    Hooks.scheduleAutoSave('scan');
   });
 
   document.getElementById('quick-battle-btn')?.addEventListener('click', () => {
