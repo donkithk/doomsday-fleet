@@ -19,8 +19,8 @@ import {
   getUnitPilot,
   renderCrewPortraits
 } from '../systems/crew';
+import { drawUnit3D } from '../systems/models3d';
 import { SFX } from '../systems/sfx';
-import { drawPixelShip } from '../systems/sprites';
 import {
   FORGE_COST_STEPS,
   Hooks,
@@ -241,7 +241,7 @@ function renderHangarBuild(container: HTMLElement): void {
       </div>
 
       <div class="px-box preview-card">
-        <canvas id="unit-preview-canvas" width="112" height="84" class="pixelated"></canvas>
+        <canvas id="unit-preview-canvas" width="224" height="168"></canvas>
         <div>
           ${(() => {
             const caps = getUnitStatCaps(cls);
@@ -461,7 +461,7 @@ function renderHangarRefit(container: HTMLElement): void {
         <button id="refit-back" class="px-btn" style="align-self:flex-start">← 返回艦隊清單</button>
         <div class="hangar-sticky-top">
         <div class="px-box preview-card">
-          <canvas id="unit-preview-canvas" width="112" height="84" class="pixelated"></canvas>
+          <canvas id="unit-preview-canvas" width="224" height="168"></canvas>
           <div>
             <div style="font-size:12px;font-weight:800;color:var(--cyan);margin-bottom:4px;display:flex;justify-content:space-between;align-items:center">
               <span>${editing.name}</span>
@@ -1082,41 +1082,66 @@ function drawPreviewUnit(unit: SpriteUnitLike): void {
   const ctx = cv.getContext('2d');
   if (!ctx) return;
   const W = cv.width, H = cv.height;
-  ctx.imageSmoothingEnabled = false;
+  ctx.imageSmoothingEnabled = true;
+
   // 分層深空底色 + 中心聚光
-  const bg = ctx.createRadialGradient(W / 2, H / 2, 6, W / 2, H / 2, W * 0.65);
+  const bg = ctx.createRadialGradient(W * 0.5, H * 0.52, 8, W * 0.5, H * 0.52, W * 0.65);
   bg.addColorStop(0, '#10254a');
-  bg.addColorStop(0.55, '#071228');
+  bg.addColorStop(0.58, '#071228');
   bg.addColorStop(1, '#030712');
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, W, H);
-  // 精密像素格線 + 十字準心
-  ctx.fillStyle = 'rgba(0,229,255,0.08)';
-  for (let x = 0; x < W; x += 8) ctx.fillRect(x, 0, 1, H);
-  for (let y = 0; y < H; y += 8) ctx.fillRect(0, y, W, 1);
-  ctx.fillStyle = 'rgba(0,229,255,0.18)';
-  ctx.fillRect(Math.floor(W / 2), 4, 1, H - 8);
-  ctx.fillRect(4, Math.floor(H / 2), W - 8, 1);
+
+  // 45° 斜視全息格線底座
+  ctx.save();
+  ctx.strokeStyle = 'rgba(0, 229, 255, 0.14)';
+  ctx.lineWidth = 1;
+  const baseY = H * 0.64;
+  for (let i = -4; i <= 4; i++) {
+    ctx.beginPath();
+    ctx.moveTo(W * 0.5 + i * 28, baseY - 38);
+    ctx.lineTo(W * 0.5 + i * 44, H + 6);
+    ctx.stroke();
+  }
+  for (let r = 0; r < 4; r++) {
+    const gy = baseY - 22 + r * 22;
+    ctx.beginPath();
+    ctx.moveTo(12, gy);
+    ctx.lineTo(W - 12, gy);
+    ctx.stroke();
+  }
+  ctx.restore();
+
   // 角落星點與掃描框角標
   ctx.fillStyle = 'rgba(255,255,255,0.55)';
-  [[10, 12], [26, 70], [92, 16], [100, 66], [76, 10], [18, 52], [86, 44]].forEach(([sx, sy]) => ctx.fillRect(sx, sy, 1, 1));
+  [[20, 24], [52, 140], [184, 32], [200, 132], [152, 20], [36, 104], [172, 88]].forEach(([sx, sy]) => {
+    ctx.fillRect(sx, sy, 2, 2);
+  });
   ctx.fillStyle = 'rgba(0,229,255,0.6)';
-  ctx.fillRect(2, 2, 6, 1); ctx.fillRect(2, 2, 1, 6);
-  ctx.fillRect(W - 8, 2, 6, 1); ctx.fillRect(W - 3, 2, 1, 6);
-  ctx.fillRect(2, H - 3, 6, 1); ctx.fillRect(2, H - 8, 1, 6);
-  ctx.fillRect(W - 8, H - 3, 6, 1); ctx.fillRect(W - 3, H - 8, 1, 6);
+  ctx.fillRect(4, 4, 12, 2); ctx.fillRect(4, 4, 2, 12);
+  ctx.fillRect(W - 16, 4, 12, 2); ctx.fillRect(W - 6, 4, 2, 12);
+  ctx.fillRect(4, H - 6, 12, 2); ctx.fillRect(4, H - 16, 2, 12);
+  ctx.fillRect(W - 16, H - 6, 12, 2); ctx.fillRect(W - 6, H - 16, 2, 12);
+
   // 單位底部微光
-  const glow = ctx.createRadialGradient(W / 2, H / 2, 2, W / 2, H / 2, 34);
+  const glow = ctx.createRadialGradient(W * 0.5, H * 0.62, 4, W * 0.5, H * 0.62, 68);
   glow.addColorStop(0, unit.cls === 'capital' ? 'rgba(0,229,255,0.22)' : 'rgba(56,242,141,0.20)');
   glow.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, W, H);
-  // 繪製精緻艦艇/機械人（微幅陰影襯底令像素更立體）
-  const sc = unit.cls === 'capital' ? 2.75 : (unit.cls === 'escort' ? 2.2 : 2.8);
-  ctx.save();
-  ctx.shadowColor = 'rgba(0,0,0,0.85)';
-  ctx.shadowBlur = 4;
-  ctx.shadowOffsetY = 3;
-  drawPixelShip(ctx, W / 2, H / 2, unit, { scale: sc, flicker: 0.85 });
-  ctx.restore();
+
+  // 以 3/4 斜視立體角度繪製艦艇／機械人（即時呈現所有換裝部件造型）
+  const sc = unit.cls === 'capital' ? 2.55 : (unit.cls === 'escort' ? 3.2 : 3.4);
+  drawUnit3D(ctx, W * 0.5, H * 0.62, unit, 'ally', {
+    pitch: 38,
+    yaw: 0,
+    heading: -0.45,
+    scale: sc,
+    perspectiveD: 420,
+    t: 1.2,
+    hover: unit.cls === 'bot' ? 3.5 : 6.0,
+    showShadow: true,
+    detail: 'high',
+    strokeWidth: 0.9,
+  });
 }
