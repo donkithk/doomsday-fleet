@@ -123,6 +123,12 @@ export function scheduleSave(State: GameState, delayMs = 1500): void {
   }, delayMs);
 }
 
+function assertDbOk(step: string, res: { error: { message: string; code?: string } | null }): void {
+  if (res.error) {
+    throw new Error(`[${step}] ${res.error.message}`);
+  }
+}
+
 export async function saveGameState(State: GameState): Promise<{ saved: boolean; reason?: string; at?: number }> {
   if (!sb) return { saved: false, reason: 'not_initialized' };
   const user = await getUser();
@@ -132,7 +138,7 @@ export async function saveGameState(State: GameState): Promise<{ saved: boolean;
 
   // 1. 玩家資源、科技等級、招募到期時間
   const recruitReadyAt = new Date(Date.now() + Math.max(0, State.recruitSecLeft || 0) * 1000).toISOString();
-  await sb.from('players').upsert({
+  assertDbOk('players', await sb.from('players').upsert({
     id: pid,
     metal: Math.round(State.metal || 0),
     coins: Math.round(State.coins || 0),
@@ -146,57 +152,59 @@ export async function saveGameState(State: GameState): Promise<{ saved: boolean;
     recruit_ready_at: recruitReadyAt,
     last_sync_at: nowIso,
     updated_at: nowIso
-  });
+  }));
 
   // 2. 艦隊單位
   const allUnits = [...State.fleet.capital, ...State.fleet.escort, ...State.fleet.bot];
-  await sb.from('fleet_units').delete().eq('player_id', pid);
+  assertDbOk('fleet_units:delete', await sb.from('fleet_units').delete().eq('player_id', pid));
   if (allUnits.length > 0) {
-    await sb.from('fleet_units').insert(allUnits.map(u => ({
+    assertDbOk('fleet_units:insert', await sb.from('fleet_units').insert(allUnits.map(u => ({
       id: u.id,
       player_id: pid,
       cls: u.cls,
       name: u.name,
       hp_ratio: u.hpRatio === undefined ? 1 : u.hpRatio,
       loadout: u.loadOut || {}
-    })));
+    }))));
   }
 
   // 3. 部件倉庫
   const invRows = Object.entries(State.inventory || {})
     .filter(([, qty]) => qty > 0)
     .map(([part_id, qty]) => ({ player_id: pid, part_id, qty }));
-  await sb.from('inventory').delete().eq('player_id', pid);
-  if (invRows.length > 0) await sb.from('inventory').insert(invRows);
+  assertDbOk('inventory:delete', await sb.from('inventory').delete().eq('player_id', pid));
+  if (invRows.length > 0) {
+    assertDbOk('inventory:insert', await sb.from('inventory').insert(invRows));
+  }
 
   // 4. 在編人員與候補名單
-  await sb.from('crew').delete().eq('player_id', pid);
+  assertDbOk('crew:delete', await sb.from('crew').delete().eq('player_id', pid));
   if ((State.crew || []).length > 0) {
-    await sb.from('crew').insert(State.crew.map(c => ({
+    assertDbOk('crew:insert', await sb.from('crew').insert(State.crew.map(c => ({
       id: c.id, player_id: pid, name: c.name, gender: c.gender || 'male',
       rank: c.rank, role: c.role, hp: c.hp ?? 100,
       atk: c.atk, def: c.def, spd: c.spd,
       skill: c.skill, skill2: c.skill2 || null,
       color: c.color, hair: c.hair, accent: c.accent,
       assigned_unit_id: c.assignedUnitId || null
-    })));
+    }))));
   }
 
-  await sb.from('crew_pool').delete().eq('player_id', pid);
+  assertDbOk('crew_pool:delete', await sb.from('crew_pool').delete().eq('player_id', pid));
   if ((State.crewPool || []).length > 0) {
-    await sb.from('crew_pool').insert(State.crewPool.map(c => ({
+    assertDbOk('crew_pool:insert', await sb.from('crew_pool').insert(State.crewPool.map(c => ({
       id: c.id, player_id: pid, name: c.name, gender: c.gender || 'male',
       rank: c.rank, role: c.role,
       atk: c.atk, def: c.def, spd: c.spd,
       skill: c.skill, skill2: c.skill2 || null,
       color: c.color, hair: c.hair, accent: c.accent
-    })));
+    }))));
   }
 
   // 5. 建造佇列（以 finish_at 時間戳保存，閂機都會繼續倒數）
-  await sb.from('build_queue').delete().eq('player_id', pid);
+  assertDbOk('build_queue:delete', await sb.from('build_queue').delete().eq('player_id', pid));
   if ((State.buildQueue || []).length > 0) {
-    await sb.from('build_queue').insert(State.buildQueue.map(j => ({
+    assertDbOk('build_queue:insert', await sb.from('build_queue').insert(State.buildQueue.map(j => ({
       id: String(j.id),
       player_id: pid,
       cls: j.cls,
@@ -208,28 +216,30 @@ export async function saveGameState(State: GameState): Promise<{ saved: boolean;
       finish_at: j.stage === 'building'
         ? new Date(Date.now() + Math.max(0, j.timeLeft || 0) * 1000).toISOString()
         : null
-    })));
+    }))));
   }
 
   // 6. 科技樹進度
   const techRows = Object.entries(State.tech || {}).map(([node_id, lv]) => ({
     player_id: pid, node_id, lv: lv || 0
   }));
-  if (techRows.length > 0) await sb.from('tech_progress').upsert(techRows);
+  if (techRows.length > 0) {
+    assertDbOk('tech_progress', await sb.from('tech_progress').upsert(techRows));
+  }
 
   // 7. 探索迷霧與補給站冷卻
   const stationCooldowns: Record<string, number> = {};
   (State.mapObjects || []).forEach(o => {
     if (o.type === 'station' && o.lastUsedAt) stationCooldowns[o.id] = o.lastUsedAt;
   });
-  await sb.from('world_progress').upsert({
+  assertDbOk('world_progress', await sb.from('world_progress').upsert({
     player_id: pid,
     player_lat: State.playerPos?.lat ?? 22.3027,
     player_lng: State.playerPos?.lng ?? 114.1772,
     explored_hexes: Array.from(State.exploredHexes || []),
     station_cooldowns: stationCooldowns,
     updated_at: nowIso
-  });
+  }));
 
   lastSavedAt = Date.now();
   return { saved: true, at: lastSavedAt };
@@ -252,6 +262,15 @@ export async function loadGameState(State: GameState, helpers: CloudLoadHelpers 
     sb.from('tech_progress').select('*').eq('player_id', pid),
     sb.from('world_progress').select('*').eq('player_id', pid).maybeSingle()
   ]);
+
+  assertDbOk('players:select', pRes);
+  assertDbOk('fleet_units:select', fRes);
+  assertDbOk('inventory:select', iRes);
+  assertDbOk('crew:select', cRes);
+  assertDbOk('crew_pool:select', cpRes);
+  assertDbOk('build_queue:select', qRes);
+  assertDbOk('tech_progress:select', tRes);
+  assertDbOk('world_progress:select', wRes);
 
   if (!pRes.data) return { loaded: false, reason: 'empty_profile' };
   const p = pRes.data;
@@ -575,8 +594,12 @@ export function initCloudUI(cb: CloudUICallbacks): void {
   document.getElementById('cloud-save-now')?.addEventListener('click', async () => {
     setStatus('上傳中…');
     try {
-      await FleetCloud.saveGameState(cb.state);
-      setStatus('✓ 已成功上傳存檔至 Supabase！');
+      const res = await FleetCloud.saveGameState(cb.state);
+      if (res.saved) {
+        setStatus('✓ 已成功上傳存檔至 Supabase！');
+      } else {
+        setStatus(`上傳失敗：${res.reason === 'not_signed_in' ? '尚未登入' : (res.reason || '未知原因')}`, true);
+      }
     } catch (e) {
       setStatus('上傳失敗：' + formatAuthError(e), true);
     }
