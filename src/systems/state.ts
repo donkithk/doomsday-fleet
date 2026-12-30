@@ -21,13 +21,54 @@ export const BUILD_TIME_SEC: Record<UnitClass, number> = { bot: 600, escort: 180
 export const REFIT_COST_STEPS = 100;
 export const BASE_FORGE_CAP = 1500;
 
-let nextUnitId = 1;
-let nextJobId = 1;
+let nextEntitySeq = 1;
 let nextPartUidSeq = 1;
 let lastCapWarnAt = 0;
 
+export function genUniqueId(prefix: string): string {
+  return `${prefix}_${Date.now().toString(36)}_${(nextEntitySeq++).toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
 export function allocJobId(): string {
-  return 'j' + (nextJobId++);
+  return genUniqueId('j');
+}
+
+export function dedupeEntityIds(state: GameState): void {
+  const seenUnits = new Set<string>();
+  const allUnits = [...state.fleet.capital, ...state.fleet.escort, ...state.fleet.bot];
+  for (const u of allUnits) {
+    if (!u.id || seenUnits.has(u.id)) {
+      u.id = genUniqueId('u');
+    }
+    seenUnits.add(u.id);
+  }
+
+  const seenCrew = new Set<string>();
+  for (const c of state.crew || []) {
+    if (!c.id || seenCrew.has(c.id)) {
+      c.id = genUniqueId('c');
+    }
+    seenCrew.add(c.id);
+  }
+
+  const seenPool = new Set<string>();
+  for (const c of state.crewPool || []) {
+    if (!c.id || seenPool.has(c.id) || seenCrew.has(c.id)) {
+      c.id = genUniqueId('cp');
+    }
+    seenPool.add(c.id);
+  }
+
+  const seenJobs = new Set<string>();
+  for (const j of state.buildQueue || []) {
+    const sid = String(j.id || '');
+    if (!sid || seenJobs.has(sid)) {
+      j.id = genUniqueId('j');
+    } else {
+      j.id = sid;
+    }
+    seenJobs.add(j.id);
+  }
 }
 
 export const State: GameState = {
@@ -526,7 +567,7 @@ export function computeUnitStats(cls: UnitClass, loadOut: LoadOut, loadOutMeta?:
 
 export function createUnit(cls: UnitClass, name: string, loadOut: LoadOut, loadOutMeta?: LoadOutMeta): FleetUnit {
   return {
-    id: 'u' + (nextUnitId++),
+    id: genUniqueId('u'),
     cls,
     name,
     loadOut: { ...loadOut },

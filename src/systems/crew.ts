@@ -1,6 +1,6 @@
 import type { CrewMember, CrewRank, CrewRole, CrewSkill, FleetUnit } from '../types';
 import { SFX } from './sfx';
-import { Hooks, State } from './state';
+import { Hooks, State, genUniqueId } from './state';
 import { toast } from './ui';
 
 export const CREW_RANK_META: Record<CrewRank, { label: string; color: string; mult: number; weight: number }> = {
@@ -31,7 +31,6 @@ const CREW_SUITS = ['#00e5ff', '#38f28d', '#ff5c7a', '#ffbe3b', '#c77dff', '#5da
 const CREW_HAIRS = ['#2c3e50', '#6c4f3d', '#1d1b2f', '#b5651d', '#d9d9d9', '#4a235a'];
 export const CREW_POOL_MAX = 6;
 export const RECRUIT_INTERVAL_SEC = 600;
-let nextCrewId = 4;
 
 export function rollCrewRank(): CrewRank {
   const r = Math.random() * 100;
@@ -58,7 +57,7 @@ export function generateCrewCandidate(): CrewMember {
   const skill2 = (rank === 'legendary') ? pickSkill() : null;
   const base = () => Math.round((4 + Math.random() * 6) * rm.mult);
   return {
-    id: 'c' + (nextCrewId++),
+    id: genUniqueId('c'),
     name, gender, rank, role,
     hp: 100,
     atk: base(), def: base(), spd: base(),
