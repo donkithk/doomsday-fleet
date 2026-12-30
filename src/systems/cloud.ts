@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { GameState, LoadOut, LoadOutMeta, PartInstance, UnitClass } from '../types';
 import {
+  dedupeEntityIds,
   ensureLoadOutMeta,
   migrateLegacyInventoryAndFleet,
   normalizePartInstance,
@@ -178,6 +179,18 @@ export function flushSave(State: GameState): void {
   void runQueuedSave(State);
 }
 
+let saveMutex: Promise<unknown> = Promise.resolve();
+
+function isDuplicateKeyError(err: { message?: string; code?: string } | null | undefined): boolean {
+  if (!err) return false;
+  return err.code === '23505' || /duplicate key|unique constraint/i.test(err.message || '');
+}
+
+function namespaceIdForPlayer(pid: string, rawId: string): string {
+  const tag = pid.slice(0, 8);
+  return rawId.startsWith(`${tag}_`) ? rawId : `${tag}_${rawId}`;
+}
+
 async function runQueuedSave(State: GameState): Promise<{ saved: boolean; reason?: string; at?: number }> {
   if (saveInFlight) {
     saveQueued = true;
@@ -236,11 +249,28 @@ function unpackLoadOutFromDb(raw: unknown): { loadOut: LoadOut; loadOutMeta: Loa
 }
 
 export async function saveGameState(State: GameState): Promise<{ saved: boolean; reason?: string; at?: number }> {
+  // 取消等待中嘅防抖自動存檔，並將所有手動／自動存檔排成單一序列，避免並發 delete+insert 撞 primary key
+  if (saveTimer) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+  const task = saveMutex.then(
+    () => saveGameStateImpl(State),
+    () => saveGameStateImpl(State)
+  );
+  saveMutex = task.catch(() => {});
+  return task;
+}
+
+async function saveGameStateImpl(State: GameState): Promise<{ saved: boolean; reason?: string; at?: number }> {
   if (!sb) return { saved: false, reason: 'not_initialized' };
   const user = await getUser();
   if (!user) return { saved: false, reason: 'not_signed_in' };
   const pid = user.id;
   const nowIso = new Date().toISOString();
+
+  // 寫入前先清除任何重複實體 ID（修正舊版本重載後 counter 重置導致同艦隊重複 u1/u2 嘅問題）
+  dedupeEntityIds(State);
 
   // 1. 玩家資源、科技等級、招募到期時間、晶石與零件實例
   const recruitReadyAt = new Date(Date.now() + Math.max(0, State.recruitSecLeft || 0) * 1000).toISOString();
@@ -271,16 +301,41 @@ export async function saveGameState(State: GameState): Promise<{ saved: boolean;
 
   // 2. 艦隊單位（含已裝備零件凹槽與晶石 __meta）
   const allUnits = [...State.fleet.capital, ...State.fleet.escort, ...State.fleet.bot];
+  const buildFleetRows = () => allUnits.map(u => ({
+    id: u.id,
+    player_id: pid,
+    cls: u.cls,
+    name: u.name,
+    hp_ratio: u.hpRatio === undefined ? 1 : u.hpRatio,
+    loadout: packLoadOutForDb(u.loadOut, u.loadOutMeta)
+  }));
   assertDbOk('fleet_units:delete', await sb.from('fleet_units').delete().eq('player_id', pid));
   if (allUnits.length > 0) {
-    assertDbOk('fleet_units:insert', await sb.from('fleet_units').insert(allUnits.map(u => ({
-      id: u.id,
-      player_id: pid,
-      cls: u.cls,
-      name: u.name,
-      hp_ratio: u.hpRatio === undefined ? 1 : u.hpRatio,
-      loadout: packLoadOutForDb(u.loadOut, u.loadOutMeta)
-    }))));
+    let fleetIns = await sb.from('fleet_units').insert(buildFleetRows());
+    if (isDuplicateKeyError(fleetIns.error)) {
+      // 若資料表主鍵為全域單欄 id 與其他玩家撞號，自動為本玩家單位加上 player 前綴並同步更新人員駐艦指派
+      const idMap = new Map<string, string>();
+      for (const u of allUnits) {
+        const nextId = namespaceIdForPlayer(pid, u.id);
+        if (nextId !== u.id) {
+          idMap.set(u.id, nextId);
+          u.id = nextId;
+        }
+      }
+      if (idMap.size > 0) {
+        for (const c of State.crew || []) {
+          if (c.assignedUnitId && idMap.has(c.assignedUnitId)) {
+            c.assignedUnitId = idMap.get(c.assignedUnitId) || c.assignedUnitId;
+          }
+        }
+        if (State.refitUnitId && idMap.has(State.refitUnitId)) {
+          State.refitUnitId = idMap.get(State.refitUnitId) || State.refitUnitId;
+        }
+      }
+      assertDbOk('fleet_units:delete', await sb.from('fleet_units').delete().eq('player_id', pid));
+      fleetIns = await sb.from('fleet_units').insert(buildFleetRows());
+    }
+    assertDbOk('fleet_units:insert', fleetIns);
   }
 
   // 3. 部件倉庫（同步鏡像數量）
@@ -294,45 +349,66 @@ export async function saveGameState(State: GameState): Promise<{ saved: boolean;
   }
 
   // 4. 在編人員與候補名單
+  const buildCrewRows = () => (State.crew || []).map(c => ({
+    id: c.id, player_id: pid, name: c.name, gender: c.gender || 'male',
+    rank: c.rank, role: c.role, hp: c.hp ?? 100,
+    atk: c.atk, def: c.def, spd: c.spd,
+    skill: c.skill, skill2: c.skill2 || null,
+    color: c.color, hair: c.hair, accent: c.accent,
+    assigned_unit_id: c.assignedUnitId || null
+  }));
   assertDbOk('crew:delete', await sb.from('crew').delete().eq('player_id', pid));
   if ((State.crew || []).length > 0) {
-    assertDbOk('crew:insert', await sb.from('crew').insert(State.crew.map(c => ({
-      id: c.id, player_id: pid, name: c.name, gender: c.gender || 'male',
-      rank: c.rank, role: c.role, hp: c.hp ?? 100,
-      atk: c.atk, def: c.def, spd: c.spd,
-      skill: c.skill, skill2: c.skill2 || null,
-      color: c.color, hair: c.hair, accent: c.accent,
-      assigned_unit_id: c.assignedUnitId || null
-    }))));
+    let crewIns = await sb.from('crew').insert(buildCrewRows());
+    if (isDuplicateKeyError(crewIns.error)) {
+      for (const c of State.crew || []) c.id = namespaceIdForPlayer(pid, c.id);
+      assertDbOk('crew:delete', await sb.from('crew').delete().eq('player_id', pid));
+      crewIns = await sb.from('crew').insert(buildCrewRows());
+    }
+    assertDbOk('crew:insert', crewIns);
   }
 
+  const buildPoolRows = () => (State.crewPool || []).map(c => ({
+    id: c.id, player_id: pid, name: c.name, gender: c.gender || 'male',
+    rank: c.rank, role: c.role,
+    atk: c.atk, def: c.def, spd: c.spd,
+    skill: c.skill, skill2: c.skill2 || null,
+    color: c.color, hair: c.hair, accent: c.accent
+  }));
   assertDbOk('crew_pool:delete', await sb.from('crew_pool').delete().eq('player_id', pid));
   if ((State.crewPool || []).length > 0) {
-    assertDbOk('crew_pool:insert', await sb.from('crew_pool').insert(State.crewPool.map(c => ({
-      id: c.id, player_id: pid, name: c.name, gender: c.gender || 'male',
-      rank: c.rank, role: c.role,
-      atk: c.atk, def: c.def, spd: c.spd,
-      skill: c.skill, skill2: c.skill2 || null,
-      color: c.color, hair: c.hair, accent: c.accent
-    }))));
+    let poolIns = await sb.from('crew_pool').insert(buildPoolRows());
+    if (isDuplicateKeyError(poolIns.error)) {
+      for (const c of State.crewPool || []) c.id = namespaceIdForPlayer(pid, c.id);
+      assertDbOk('crew_pool:delete', await sb.from('crew_pool').delete().eq('player_id', pid));
+      poolIns = await sb.from('crew_pool').insert(buildPoolRows());
+    }
+    assertDbOk('crew_pool:insert', poolIns);
   }
 
   // 5. 建造佇列（以 finish_at 時間戳保存，閂機都會繼續倒數）
+  const buildQueueRows = () => (State.buildQueue || []).map(j => ({
+    id: String(j.id),
+    player_id: pid,
+    cls: j.cls,
+    name: j.name,
+    loadout: packLoadOutForDb(j.loadOut, j.loadOutMeta),
+    stage: j.stage,
+    done_steps: j.done || 0,
+    need_steps: j.need || 0,
+    finish_at: j.stage === 'building'
+      ? new Date(Date.now() + Math.max(0, j.timeLeft || 0) * 1000).toISOString()
+      : null
+  }));
   assertDbOk('build_queue:delete', await sb.from('build_queue').delete().eq('player_id', pid));
   if ((State.buildQueue || []).length > 0) {
-    assertDbOk('build_queue:insert', await sb.from('build_queue').insert(State.buildQueue.map(j => ({
-      id: String(j.id),
-      player_id: pid,
-      cls: j.cls,
-      name: j.name,
-      loadout: packLoadOutForDb(j.loadOut, j.loadOutMeta),
-      stage: j.stage,
-      done_steps: j.done || 0,
-      need_steps: j.need || 0,
-      finish_at: j.stage === 'building'
-        ? new Date(Date.now() + Math.max(0, j.timeLeft || 0) * 1000).toISOString()
-        : null
-    }))));
+    let queueIns = await sb.from('build_queue').insert(buildQueueRows());
+    if (isDuplicateKeyError(queueIns.error)) {
+      for (const j of State.buildQueue || []) j.id = namespaceIdForPlayer(pid, String(j.id));
+      assertDbOk('build_queue:delete', await sb.from('build_queue').delete().eq('player_id', pid));
+      queueIns = await sb.from('build_queue').insert(buildQueueRows());
+    }
+    assertDbOk('build_queue:insert', queueIns);
   }
 
   // 6. 科技樹進度
@@ -515,6 +591,9 @@ export async function loadGameState(State: GameState, helpers: CloudLoadHelpers 
       State.outposts = wRes.data.outposts;
     }
   }
+
+  // 確保載入後所有單位、人員與佇列 ID 均不重複
+  dedupeEntityIds(State);
 
   return { loaded: true, offlineSec };
 }
