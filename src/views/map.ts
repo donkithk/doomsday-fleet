@@ -345,12 +345,28 @@ function renderMapFrame(ts: number): void {
   const ctx = mapCtx;
   const t = ts * 0.001;
   const z = mapZoom;
+
+  const ov = document.getElementById('map-ship-overlay') as HTMLCanvasElement | null;
+  const rect = mapCanvas.getBoundingClientRect();
+  if (rect.width > 0 && rect.height > 0) {
+    const expectedMapW = Math.max(80, Math.floor(rect.width / PIXEL_SCALE));
+    const expectedMapH = Math.max(100, Math.floor(rect.height / PIXEL_SCALE));
+    const expectedOvW = Math.round(rect.width);
+    const expectedOvH = Math.round(rect.height);
+    if (
+      mapCanvas.width !== expectedMapW ||
+      mapCanvas.height !== expectedMapH ||
+      (ov && (ov.width !== expectedOvW || ov.height !== expectedOvH))
+    ) {
+      resizeMapCanvas();
+    }
+  }
+
   const px = (State.playerPos.lng - 114.1772) * 14000;
   const py = (22.3027 - State.playerPos.lat) * 14000;
   const cx = mapW / 2;
   const cy = mapH / 2;
 
-  const ov = document.getElementById('map-ship-overlay') as HTMLCanvasElement | null;
   const cssW = (ov && ov.width) ? ov.width : mapW * PIXEL_SCALE;
   const cssH = (ov && ov.height) ? ov.height : mapH * PIXEL_SCALE;
   const scaleX = cssW / mapW;
