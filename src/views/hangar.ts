@@ -571,7 +571,7 @@ function renderHangarRefit(container: HTMLElement): void {
       return `
           <div class="slot-row ${isPreviewSlot ? 'previewing' : ''}">
             <div class="slot-head">
-              <span>${s.label} ${renderSocketPipsHtml(curInst)}</span>
+              <span>${s.label} ${renderSocketPipsHtml(curInst, { dataAttr: 'data-socket-slot', dataVal: s.key })}</span>
               <div style="display:flex;align-items:center;gap:4px">
                 ${curInst && curInst.sockets > 0 ? `<button class="px-btn primary socket-btn-mini" data-socket-slot="${s.key}">💎 鑲嵌</button>` : ''}
                 <span class="badge ${s.required ? 'badge-req' : 'badge-opt'}">${s.required ? '必須' : '選配'}</span>
@@ -656,7 +656,8 @@ function renderHangarRefit(container: HTMLElement): void {
       btn.addEventListener('click', () => {
         SFX.unlock();
         const slot = btn.dataset.socketSlot as SlotKey;
-        openCrystalModal({ kind: 'equipped', unitId: editing.id, slot });
+        const pipIdx = btn.dataset.pipIdx !== undefined ? Number(btn.dataset.pipIdx) : undefined;
+        openCrystalModal({ kind: 'equipped', unitId: editing.id, slot }, pipIdx);
       });
     });
     container.querySelectorAll<HTMLSelectElement>('.refit-sel').forEach(sel => {
@@ -1173,9 +1174,17 @@ type CrystalTarget =
   | { kind: 'equipped'; unitId: string; slot: SlotKey };
 
 let activeCrystalTarget: CrystalTarget | null = null;
+let activeSocketIdx: number | null = null;
+let selectedCrystalId: string | null = null;
 let crystalModalBound = false;
 
-function resolveCrystalTarget(): { inst: PartInstance; part: Part; locationLabel: string } | null {
+function resolveCrystalTarget(): {
+  inst: PartInstance;
+  part: Part;
+  locationLabel: string;
+  unit?: typeof State.fleet.capital[number];
+  slot?: SlotKey;
+} | null {
   const target = activeCrystalTarget;
   if (!target) return null;
   if (target.kind === 'warehouse') {
@@ -1194,16 +1203,18 @@ function resolveCrystalTarget(): { inst: PartInstance; part: Part; locationLabel
   const part = PART_BY_ID[inst.partId];
   if (!part) return null;
   const slotTxt = SLOT_LABEL_MAP[target.slot] || target.slot;
-  return { inst, part, locationLabel: `${unit.name} · ${slotTxt}` };
+  return { inst, part, locationLabel: `${unit.name} · ${slotTxt}`, unit, slot: target.slot };
 }
 
 function closeCrystalModal(): void {
   const modal = document.getElementById('crystal-modal');
   if (modal) modal.style.display = 'none';
   activeCrystalTarget = null;
+  activeSocketIdx = null;
+  selectedCrystalId = null;
 }
 
-function openCrystalModal(target: CrystalTarget): void {
+function openCrystalModal(target: CrystalTarget, initialSocketIdx?: number): void {
   const modal = document.getElementById('crystal-modal');
   if (!modal) return;
   if (!crystalModalBound) {
@@ -1217,6 +1228,8 @@ function openCrystalModal(target: CrystalTarget): void {
     });
   }
   activeCrystalTarget = target;
+  activeSocketIdx = (initialSocketIdx !== undefined && Number.isFinite(initialSocketIdx)) ? initialSocketIdx : null;
+  selectedCrystalId = null;
   renderCrystalModal();
   modal.style.display = 'flex';
 }
@@ -1231,57 +1244,155 @@ function renderCrystalModal(): void {
     closeCrystalModal();
     return;
   }
-  const { inst, part, locationLabel } = resolved;
+  const { inst, part, locationLabel, unit, slot } = resolved;
   const rm = RARITY_META[part.rarity];
   if (titleEl) {
     titleEl.textContent = `💎 技術晶石鑲嵌（${inst.sockets} 槽）`;
   }
 
+  if (activeSocketIdx !== null && (activeSocketIdx < 0 || activeSocketIdx >= inst.sockets)) {
+    activeSocketIdx = null;
+  }
+  if (selectedCrystalId && !(State.crystals[selectedCrystalId] > 0)) {
+    selectedCrystalId = null;
+  }
+
   const ownedCrystals = CRYSTAL_CATALOG.filter(c => (State.crystals[c.id] || 0) > 0);
 
-  const slotsHtml = Array.from({ length: inst.sockets }, (_, idx) => {
+  // 上方凹槽選擇卡：點擊任一凹槽展開該槽嘅晶石列表／卸下介面
+  const socketTabsHtml = Array.from({ length: inst.sockets }, (_, idx) => {
     const cid = inst.crystals[idx];
     const cry = cid ? CRYSTAL_BY_ID[cid] : null;
-    if (cry) {
+    const isActive = activeSocketIdx === idx;
+    return `
+      <button type="button" class="crystal-socket-tab ${cry ? 'filled' : 'empty'} ${isActive ? 'active' : ''}" data-select-socket="${idx}">
+        <div style="width:100%;display:flex;justify-content:space-between;align-items:center;gap:4px">
+          <span style="font-size:10px;color:${isActive ? '#00e5ff' : '#8bb4e8'};font-weight:700">凹槽 #${idx + 1}</span>
+          <span style="font-size:9px;color:${isActive ? '#38f28d' : 'var(--text-dim)'}">${isActive ? '● 已展開' : '點擊開啟'}</span>
+        </div>
+        ${cry
+          ? `<div style="color:${cry.color};font-weight:800;font-size:11px">◆ ${cry.name}</div>
+             <div style="font-size:9.5px;color:#b8d4f4">${cry.desc}</div>`
+          : `<div style="color:#a4c0e6;font-size:11px;font-weight:700">◇ 空槽</div>
+             <div style="font-size:9.5px;color:var(--text-dim)">點擊選擇持有晶石鑲嵌</div>`}
+      </button>`;
+  }).join('');
+
+  // 下方展開面板：根據所點凹槽顯示「持有晶石列表＋高亮加成預覽＋確定鑲嵌」或「已鑲嵌詳情＋卸下」
+  let detailHtml = '';
+  if (activeSocketIdx === null) {
+    detailHtml = `
+      <div class="crystal-slot-card" style="text-align:center;color:var(--text-dim);font-size:10.5px;padding:10px">
+        👆 請先點擊上方任一凹槽，展開持有嘅技術晶石列表進行鑲嵌或卸下。
+      </div>`;
+  } else {
+    const curCid = inst.crystals[activeSocketIdx];
+    const curCry = curCid ? CRYSTAL_BY_ID[curCid] : null;
+    if (curCry) {
       const canPay = State.coins >= CRYSTAL_UNSOCKET_COST;
-      return `
+      detailHtml = `
         <div class="crystal-slot-card filled">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
-            <span style="font-size:10px;color:#8bb4e8">凹槽 #${idx + 1} · 已鑲嵌</span>
-            <span style="color:${cry.color};font-weight:800;font-size:11px">◆ ${cry.name}</span>
+            <span style="font-size:10.5px;color:#8bb4e8;font-weight:700">凹槽 #${activeSocketIdx + 1} · 已鑲嵌晶石</span>
+            <span style="color:${curCry.color};font-weight:800;font-size:11.5px">◆ ${curCry.name}</span>
           </div>
-          <div style="font-size:10.5px;color:#d8ecff">${cry.desc}</div>
+          <div class="crystal-preview-box">
+            <div style="color:${curCry.color};font-weight:700">✦ 生效加成：${curCry.desc}</div>
+            <div style="font-size:9.5px;color:#9cb4d4">卸下後晶石會完整退回背包，唔會損毀。</div>
+          </div>
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
-            <span style="font-size:9.5px;color:var(--text-dim)">卸下後晶石會完整退回背包</span>
-            <button class="px-btn amber" data-unsocket="${idx}" ${canPay ? '' : 'disabled'} style="padding:4px 8px;font-size:10px">
-              卸下 (🪙 ${CRYSTAL_UNSOCKET_COST})
+            <span style="font-size:9.5px;color:var(--amber)">卸下費用：🪙 ${CRYSTAL_UNSOCKET_COST} 金幣</span>
+            <button type="button" class="px-btn amber" data-unsocket="${activeSocketIdx}" ${canPay ? '' : 'disabled'} style="padding:5px 10px;font-size:10.5px">
+              卸下晶石 (🪙 ${CRYSTAL_UNSOCKET_COST})
             </button>
           </div>
         </div>`;
+    } else {
+      const pickedCry = selectedCrystalId ? CRYSTAL_BY_ID[selectedCrystalId] : null;
+      // 若為艦艇已裝備部件，即時試算鑲嵌該晶石後嘅全艦數值變化
+      let liveDeltaHtml = '';
+      if (pickedCry && unit && slot) {
+        const beforeStats = computeUnitStats(unit.cls, unit.loadOut, unit.loadOutMeta);
+        const simInst: PartInstance = {
+          ...inst,
+          crystals: inst.crystals.map((c, i) => (i === activeSocketIdx ? pickedCry.id : c))
+        };
+        const simMeta: LoadOutMeta = { ...(unit.loadOutMeta || {}), [slot]: simInst };
+        const afterStats = computeUnitStats(unit.cls, unit.loadOut, simMeta);
+        const pairs: Array<[string, number, number, string]> = [
+          ['HP', beforeStats.hp, afterStats.hp, ''],
+          ['減傷', beforeStats.armor, afterStats.armor, ''],
+          ['主武', beforeStats.damage, afterStats.damage, ''],
+          ['副武', beforeStats.subDamage, afterStats.subDamage, ''],
+          ['航速', beforeStats.speed, afterStats.speed, ''],
+          ['閃避', beforeStats.evade, afterStats.evade, '%'],
+          ['命中', beforeStats.accuracy, afterStats.accuracy, '%'],
+          ['暴擊', beforeStats.crit, afterStats.crit, '%']
+        ];
+        const chips: string[] = [];
+        for (const [lb, a, b, suf] of pairs) {
+          if (b !== a) {
+            const d = b - a;
+            chips.push(`<span class="${d > 0 ? 'stat-delta-up' : 'stat-delta-dn'}">${lb} ${a}${suf}→${b}${suf} (${d > 0 ? '+' : ''}${d}${suf})</span>`);
+          }
+        }
+        const eDiff = afterStats.energyUse - beforeStats.energyUse;
+        if (eDiff !== 0) {
+          chips.push(`<span class="${eDiff < 0 ? 'stat-delta-up' : 'stat-delta-dn'}">耗電 ${beforeStats.energyUse}→${afterStats.energyUse}⚡ (${eDiff > 0 ? '+' : ''}${eDiff})</span>`);
+        }
+        if (chips.length) {
+          liveDeltaHtml = `<div class="crystal-preview-delta">${chips.join('')}</div>`;
+        }
+      }
+
+      detailHtml = `
+        <div class="crystal-slot-card">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <span style="font-size:10.5px;font-weight:700;color:#00e5ff">💎 凹槽 #${activeSocketIdx + 1} · 持有晶石列表</span>
+            <span style="font-size:9.5px;color:#38f28d">鑲嵌免費</span>
+          </div>
+          ${ownedCrystals.length ? `
+            <div class="crystal-pick-grid">
+              ${ownedCrystals.map(c => {
+                const isSel = selectedCrystalId === c.id;
+                return `
+                  <button type="button" class="px-btn crystal-pick-btn ${isSel ? 'selected' : ''}" data-pick-crystal="${c.id}">
+                    <span>
+                      <b style="color:${c.color}">◆ ${c.name}</b>
+                      <span style="color:#b8d4f4;font-size:9.5px;margin-left:4px">${c.desc}</span>
+                    </span>
+                    <span style="color:${isSel ? '#38f28d' : '#00e5ff'};font-weight:700;white-space:nowrap">
+                      ${isSel ? '✓ 已選' : `×${State.crystals[c.id]}`}
+                    </span>
+                  </button>`;
+              }).join('')}
+            </div>
+            ${pickedCry ? `
+              <div class="crystal-preview-box">
+                <div style="display:flex;justify-content:space-between;align-items:center">
+                  <b style="color:${pickedCry.color}">✨ 預覽加成：${pickedCry.name}</b>
+                  <span style="font-size:9.5px;color:#38f28d">持有 ×${State.crystals[pickedCry.id]}</span>
+                </div>
+                <div style="color:#e6f5ff">${pickedCry.desc}</div>
+                ${liveDeltaHtml}
+              </div>` : `
+              <div style="font-size:10px;color:var(--text-dim)">點選上方一粒晶石以高亮顯示加成，再撳下方確認鑲嵌。</div>`}
+            <div class="crystal-confirm-row">
+              <button type="button" id="btn-confirm-socket" class="px-btn primary" ${pickedCry ? '' : 'disabled'} style="flex:1;padding:6px 10px;font-size:11px">
+                ✓ 確定鑲嵌${pickedCry ? `（${pickedCry.name}）` : ''}
+              </button>
+              ${pickedCry ? `<button type="button" id="btn-clear-pick" class="px-btn" style="padding:6px 9px;font-size:10px">重選</button>` : ''}
+            </div>` : `
+            <div style="font-size:10px;color:var(--text-dim);line-height:1.5">
+              背包目前未有技術晶石。<br>
+              正式來源為後續 <b>Raid Boss</b> 合作戰掉落；你亦可以直接撳下面拎測試晶石即時試用：
+            </div>
+            <button type="button" id="btn-modal-demo-crystals" class="px-btn amber" style="padding:6px 10px;font-size:10.5px">
+              🎁 領取測試晶石（+2 顆晶石 ＋ 100 金幣）
+            </button>`}
+        </div>`;
     }
-    return `
-      <div class="crystal-slot-card">
-        <div style="display:flex;justify-content:space-between;align-items:center">
-          <span style="font-size:10.5px;font-weight:700;color:#9cc2f0">凹槽 #${idx + 1}（◇ 空槽）</span>
-          <span style="font-size:9.5px;color:#38f28d">鑲嵌免費</span>
-        </div>
-        ${ownedCrystals.length ? `
-          <div class="crystal-pick-grid">
-            ${ownedCrystals.map(c => `
-              <button class="px-btn crystal-pick-btn" data-socket-idx="${idx}" data-crystal-id="${c.id}">
-                <span>
-                  <b style="color:${c.color}">◆ ${c.name}</b>
-                  <span style="color:var(--text-dim);font-size:9.5px;margin-left:4px">${c.desc}</span>
-                </span>
-                <span style="color:#00e5ff;font-weight:700;white-space:nowrap">×${State.crystals[c.id]} 鑲嵌</span>
-              </button>`).join('')}
-          </div>` : `
-          <div style="font-size:10px;color:var(--text-dim);line-height:1.45">
-            背包目前未有技術晶石。<br>
-            正式來源為後續 <b>Raid Boss</b> 合作戰掉落；現可到倉庫按「🎁 測試補給」領取測試晶石。
-          </div>`}
-      </div>`;
-  }).join('');
+  }
 
   bodyEl.innerHTML = `
     <div class="outpost-summary-box">
@@ -1294,27 +1405,76 @@ function renderCrystalModal(): void {
         <span style="color:var(--amber)">🪙 ${State.coins.toLocaleString()}</span>
       </div>
     </div>
-    ${slotsHtml}
+    <div class="crystal-sockets-row">${socketTabsHtml}</div>
+    ${detailHtml}
   `;
 
-  bodyEl.querySelectorAll<HTMLButtonElement>('[data-socket-idx]').forEach(btn => {
+  bodyEl.querySelectorAll<HTMLButtonElement>('[data-select-socket]').forEach(btn => {
     btn.addEventListener('click', () => {
       SFX.unlock();
-      const idx = Number(btn.dataset.socketIdx);
-      const cid = btn.dataset.crystalId || '';
-      const res = socketCrystal(inst, idx, cid);
-      if (!res.ok) {
-        SFX.err();
-        toast(res.error || '鑲嵌失敗', 'danger');
-        return;
+      SFX.click();
+      const idx = Number(btn.dataset.selectSocket);
+      if (activeSocketIdx === idx) {
+        activeSocketIdx = null;
+        selectedCrystalId = null;
+      } else {
+        activeSocketIdx = idx;
+        selectedCrystalId = null;
       }
-      const cry = CRYSTAL_BY_ID[cid];
-      SFX.build();
-      toast(`💎 已鑲嵌「${cry?.name || cid}」至 ${part.name}！`, 'success');
-      updateTopHUD();
-      renderHangar();
       renderCrystalModal();
     });
+  });
+
+  bodyEl.querySelectorAll<HTMLButtonElement>('[data-pick-crystal]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      SFX.unlock();
+      SFX.click();
+      const cid = btn.dataset.pickCrystal || '';
+      selectedCrystalId = (selectedCrystalId === cid) ? null : cid;
+      renderCrystalModal();
+    });
+  });
+
+  bodyEl.querySelector<HTMLButtonElement>('#btn-clear-pick')?.addEventListener('click', () => {
+    SFX.unlock();
+    selectedCrystalId = null;
+    renderCrystalModal();
+  });
+
+  bodyEl.querySelector<HTMLButtonElement>('#btn-confirm-socket')?.addEventListener('click', () => {
+    SFX.unlock();
+    if (activeSocketIdx === null || !selectedCrystalId) return;
+    const cid = selectedCrystalId;
+    const res = socketCrystal(inst, activeSocketIdx, cid);
+    if (!res.ok) {
+      SFX.err();
+      toast(res.error || '鑲嵌失敗', 'danger');
+      return;
+    }
+    const cry = CRYSTAL_BY_ID[cid];
+    selectedCrystalId = null;
+    SFX.build();
+    toast(`💎 已鑲嵌「${cry?.name || cid}」至 ${part.name}（凹槽 #${activeSocketIdx + 1}）！`, 'success');
+    updateTopHUD();
+    renderHangar();
+    renderCrystalModal();
+  });
+
+  bodyEl.querySelector<HTMLButtonElement>('#btn-modal-demo-crystals')?.addEventListener('click', () => {
+    SFX.unlock();
+    SFX.pickup();
+    const cryNames: string[] = [];
+    for (let i = 0; i < 2; i++) {
+      const cry = rollRandomCrystal();
+      addCrystal(cry.id, 1);
+      cryNames.push(cry.name);
+    }
+    State.coins += 100;
+    toast(`🎁 已領取測試晶石：💎 ${cryNames.join('＋')}、+100 金幣`, 'loot');
+    updateTopHUD();
+    renderHangar();
+    renderCrystalModal();
+    Hooks.scheduleAutoSave('demo_crystals');
   });
 
   bodyEl.querySelectorAll<HTMLButtonElement>('[data-unsocket]').forEach(btn => {
@@ -1328,6 +1488,7 @@ function renderCrystalModal(): void {
         return;
       }
       const cry = res.crystalId ? CRYSTAL_BY_ID[res.crystalId] : null;
+      selectedCrystalId = null;
       SFX.pickup();
       toast(`🪙 已消耗 ${CRYSTAL_UNSOCKET_COST} 金幣卸下「${cry?.name || '技術晶石'}」（已退回背包）`, 'loot');
       updateTopHUD();
@@ -1455,7 +1616,7 @@ function renderHangarInv(container: HTMLElement): void {
           <div class="inv-item ${isLeg ? 'legendary-card' : ''}" style="border-left-color:${rm.color}">
             <div>
               <div class="inv-name" style="color:${rm.color}">
-                <span class="slot-type-badge">${catTxt}·${slotTxt}</span>${isLeg ? '★ ' : ''}[${rm.label}] ${part.name} ${renderSocketPipsHtml(inst)}
+                <span class="slot-type-badge">${catTxt}·${slotTxt}</span>${isLeg ? '★ ' : ''}[${rm.label}] ${part.name} ${renderSocketPipsHtml(inst, inst ? { dataAttr: 'data-socket-uid', dataVal: inst.uid } : undefined)}
               </div>
               <div class="inv-stats">${describePartShort(part)} · ${pwr}</div>
               ${cryDesc ? `<div style="font-size:9.5px;margin-top:2px">${cryDesc}</div>` : ''}
@@ -1480,7 +1641,8 @@ function renderHangarInv(container: HTMLElement): void {
     btn.addEventListener('click', () => {
       SFX.unlock();
       const uid = btn.dataset.socketUid;
-      if (uid) openCrystalModal({ kind: 'warehouse', uid });
+      const pipIdx = btn.dataset.pipIdx !== undefined ? Number(btn.dataset.pipIdx) : undefined;
+      if (uid) openCrystalModal({ kind: 'warehouse', uid }, pipIdx);
     });
   });
   document.getElementById('inv-grant-demo')?.addEventListener('click', () => {

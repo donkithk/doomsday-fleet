@@ -1551,9 +1551,29 @@ canvas.pixelated {
   font-size: 11px;
   line-height: 1;
 }
+.socket-pip.clickable {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(12, 27, 56, 0.92);
+  border: 1px solid #35578c;
+  padding: 1px 4px;
+  min-width: 18px;
+  height: 18px;
+  font-size: 11px;
+  cursor: pointer;
+  font-family: inherit;
+  transition: transform 0.1s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+}
+.socket-pip.clickable:hover,
+.socket-pip.clickable:active {
+  border-color: var(--cyan);
+  box-shadow: 0 0 8px rgba(0, 229, 255, 0.45);
+  transform: scale(1.06);
+}
 .socket-pip.empty {
   color: #88a4cc;
-  opacity: 0.9;
+  opacity: 0.92;
 }
 .socket-pip.filled {
   text-shadow: 0 0 6px currentColor;
@@ -1594,13 +1614,43 @@ canvas.pixelated {
   font-size: 11px;
   text-shadow: 0 0 5px currentColor;
 }
+.crystal-sockets-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  gap: 6px;
+}
+.crystal-socket-tab {
+  background: rgba(8, 18, 40, 0.92);
+  border: 2px solid #2a4673;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  text-align: left;
+  cursor: pointer;
+  color: #d8ecff;
+  font-family: inherit;
+  transition: border-color 0.12s ease, box-shadow 0.12s ease, background 0.12s ease;
+}
+.crystal-socket-tab:hover {
+  border-color: #4f86d4;
+}
+.crystal-socket-tab.active {
+  border-color: var(--cyan);
+  background: rgba(9, 31, 62, 0.96);
+  box-shadow: 0 0 12px rgba(0, 229, 255, 0.25), inset 0 0 10px rgba(0, 229, 255, 0.12);
+}
+.crystal-socket-tab.filled:not(.active) {
+  border-color: #3b6ea6;
+}
 .crystal-slot-card {
   background: rgba(8, 18, 40, 0.92);
   border: 1px solid #2a4673;
   padding: 8px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 7px;
 }
 .crystal-slot-card.filled {
   border-color: #00e5ff;
@@ -1608,7 +1658,7 @@ canvas.pixelated {
 .crystal-pick-grid {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
 }
 .crystal-pick-btn {
   display: flex;
@@ -1616,8 +1666,37 @@ canvas.pixelated {
   align-items: center;
   gap: 6px;
   text-align: left;
-  padding: 5px 8px;
+  padding: 6px 8px;
   font-size: 10.5px;
+  border: 1px solid #2f4f82;
+  background: rgba(11, 24, 52, 0.9);
+  transition: border-color 0.12s ease, box-shadow 0.12s ease, background 0.12s ease;
+}
+.crystal-pick-btn.selected {
+  border-color: #00e5ff;
+  background: rgba(0, 120, 165, 0.26);
+  box-shadow: 0 0 12px rgba(0, 229, 255, 0.35), inset 0 0 10px rgba(0, 229, 255, 0.16);
+}
+.crystal-preview-box {
+  background: rgba(6, 26, 46, 0.95);
+  border: 1px solid #38f28d;
+  box-shadow: inset 0 0 12px rgba(56, 242, 141, 0.12);
+  padding: 7px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 10.5px;
+}
+.crystal-preview-delta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 10px;
+}
+.crystal-confirm-row {
+  display: flex;
+  gap: 6px;
+  margin-top: 2px;
 }
 .inv-right-col {
   display: flex;
