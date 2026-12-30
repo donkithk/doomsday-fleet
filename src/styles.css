@@ -1105,3 +1105,202 @@ canvas.pixelated {
   from { opacity: 0; transform: translateY(-8px); }
   to { opacity: 1; transform: translateY(0); }
 }
+
+/* === 帳號登入與 Google / Apple 綁定彈窗 === */
+#cloud-btn {
+  position: relative;
+}
+#cloud-btn.is-authed {
+  border-color: var(--green);
+  color: var(--green);
+}
+#cloud-btn.is-authed::after {
+  content: "";
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 6px;
+  height: 6px;
+  background: var(--green);
+  box-shadow: 0 0 6px var(--green);
+}
+.acct-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 999;
+  background: rgba(3, 8, 20, 0.84);
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.acct-modal-card {
+  width: 100%;
+  max-width: 356px;
+  background: #0a162c;
+  border: 2px solid var(--cyan);
+  padding: 14px;
+  box-shadow: 0 0 24px rgba(0, 229, 255, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: #e6f2ff;
+  font-size: 11px;
+}
+.acct-modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: var(--cyan);
+  font-size: 13px;
+}
+.acct-status {
+  font-size: 10px;
+  color: #9ad1ff;
+  background: #060e1f;
+  border: 1px solid #1e355a;
+  padding: 6px 8px;
+  line-height: 1.4;
+}
+.acct-meta {
+  font-size: 9.5px;
+  color: var(--text-dim);
+  padding: 0 2px;
+}
+.acct-meta:empty {
+  display: none;
+}
+.acct-section {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.acct-subtitle {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--cyan);
+}
+.acct-oauth-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  width: 100%;
+}
+.acct-oauth-google {
+  background: #f8fbff;
+  color: #16243b;
+  border-color: #c8d8f0;
+}
+.acct-oauth-google:hover {
+  background: #e9f2ff;
+}
+.acct-oauth-apple {
+  background: #10141d;
+  color: #ffffff;
+  border-color: #5b6b86;
+}
+.acct-oauth-apple:hover {
+  background: #1c2434;
+}
+.acct-provider-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  font-size: 13px;
+  font-weight: 900;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  flex-shrink: 0;
+}
+.acct-provider-ico.acct-google {
+  background: #4285f4;
+  color: #fff;
+  border-color: #2f6bd6;
+}
+.acct-provider-ico.acct-apple {
+  background: #111827;
+  color: #fff;
+  border-color: #6b7280;
+}
+.acct-divider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 9.5px;
+  color: var(--text-dim);
+  margin: 2px 0;
+}
+.acct-divider::before,
+.acct-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: #1e355a;
+}
+.acct-input {
+  background: #060e1f;
+  border: 1px solid #355078;
+  color: #fff;
+  padding: 7px 8px;
+  font-size: 11px;
+  font-family: inherit;
+}
+.acct-bindings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.acct-bind-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: #060e1f;
+  border: 1px solid #1e355a;
+  padding: 7px 8px;
+}
+.acct-bind-info {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.acct-bind-text {
+  min-width: 0;
+  font-size: 10.5px;
+}
+.acct-bind-sub {
+  font-size: 9px;
+  color: var(--text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.acct-badge {
+  font-size: 8.5px;
+  padding: 1px 4px;
+  border: 1px solid #355078;
+  color: var(--text-dim);
+  margin-left: 3px;
+}
+.acct-badge.linked {
+  border-color: var(--green);
+  color: var(--green);
+}
+.acct-link-btn,
+.acct-unlink-btn {
+  padding: 4px 8px;
+  font-size: 10px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.acct-footnote {
+  font-size: 9px;
+  color: #7c97be;
+  line-height: 1.35;
+}
+
