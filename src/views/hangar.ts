@@ -903,6 +903,7 @@ function renderHangarTech(container: HTMLElement): void {
       State.techPoints += 2;
       SFX.build();
       toast(`🔬 [測試] 科技等級升至 Lv.${State.techLevel}（+2 科技點）`, 'success');
+      updateTopHUD();
       renderHangar();
     });
   }
@@ -939,6 +940,7 @@ function renderHangarTech(container: HTMLElement): void {
       State.techPoints += 2;
       SFX.build();
       toast(`🔬 晉升成功！科技等級升至 Lv.${State.techLevel}，獲得 +2 科技點`, 'success');
+      updateTopHUD();
       renderHangar();
       Hooks.scheduleAutoSave('tech_promote');
     });

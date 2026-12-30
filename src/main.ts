@@ -10,13 +10,15 @@ import {
 } from './systems/crew';
 import { SFX } from './systems/sfx';
 import {
+  DEFAULT_FLEET_NAME,
   Hooks,
   State,
   createUnit,
   fmtSec,
   getFleetLimit,
   getTechLv,
-  initGameData
+  initGameData,
+  setFleetName
 } from './systems/state';
 import { toast, updateTopHUD } from './systems/ui';
 import type { ActiveTab, HangarTab } from './types';
@@ -83,6 +85,60 @@ function bindAppShellEvents(): void {
       State.refitUnitId = null;
       renderHangar();
     });
+  });
+
+  // Header：點擊科技等級／經驗條直接跳轉科技樹
+  document.getElementById('hud-tech-btn')?.addEventListener('click', () => {
+    SFX.unlock();
+    SFX.click();
+    State.hangarTab = 'tech';
+    State.refitUnitId = null;
+    switchTab('hangar');
+  });
+
+  // Header：點擊艦隊名稱開啟改名彈窗
+  const nameModal = document.getElementById('fleet-name-modal');
+  const nameInput = document.getElementById('fleet-name-input') as HTMLInputElement | null;
+  const closeNameModal = () => {
+    if (nameModal) nameModal.style.display = 'none';
+  };
+  const submitFleetName = () => {
+    if (!nameInput) return;
+    const raw = nameInput.value.trim();
+    if (!raw) {
+      SFX.err();
+      toast('請輸入艦隊名稱', 'danger');
+      return;
+    }
+    const nextName = setFleetName(raw);
+    SFX.build();
+    toast(`✓ 艦隊名稱已更新為「${nextName}」`, 'success');
+    closeNameModal();
+  };
+  document.getElementById('fleet-name-btn')?.addEventListener('click', () => {
+    SFX.unlock();
+    SFX.click();
+    if (!nameModal || !nameInput) return;
+    nameInput.value = State.fleetName || DEFAULT_FLEET_NAME;
+    nameModal.style.display = 'flex';
+    setTimeout(() => {
+      nameInput.focus();
+      nameInput.select();
+    }, 30);
+  });
+  document.getElementById('fleet-name-save')?.addEventListener('click', submitFleetName);
+  document.getElementById('fleet-name-cancel')?.addEventListener('click', closeNameModal);
+  document.getElementById('fleet-name-close')?.addEventListener('click', closeNameModal);
+  nameModal?.addEventListener('click', (e) => {
+    if (e.target === nameModal) closeNameModal();
+  });
+  nameInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      submitFleetName();
+    } else if (e.key === 'Escape') {
+      closeNameModal();
+    }
   });
 
   document.getElementById('mute-btn')?.addEventListener('click', (e) => {

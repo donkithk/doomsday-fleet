@@ -71,7 +71,35 @@ export function dedupeEntityIds(state: GameState): void {
   }
 }
 
+export const DEFAULT_FLEET_NAME = '末日艦隊';
+const FLEET_NAME_LOCAL_KEY = 'df_fleet_name_v1';
+
+export function saveFleetNameLocal(): void {
+  try {
+    window.localStorage.setItem(FLEET_NAME_LOCAL_KEY, State.fleetName || DEFAULT_FLEET_NAME);
+  } catch (_) {}
+}
+
+export function loadFleetNameLocal(): void {
+  try {
+    const saved = window.localStorage.getItem(FLEET_NAME_LOCAL_KEY);
+    if (saved && saved.trim()) {
+      State.fleetName = saved.trim().slice(0, 16);
+    }
+  } catch (_) {}
+}
+
+export function setFleetName(raw: string): string {
+  const clean = raw.trim().slice(0, 16) || DEFAULT_FLEET_NAME;
+  State.fleetName = clean;
+  saveFleetNameLocal();
+  Hooks.updateTopHUD();
+  Hooks.scheduleAutoSave('fleet_rename');
+  return clean;
+}
+
 export const State: GameState = {
+  fleetName: DEFAULT_FLEET_NAME,
   metal: 420,
   coins: 150, // 贈送 150 初始金幣方便立刻體驗科技研發
   tech: { build_cost: 0, forge_cap: 0, fleet_cap: 0, radar_amp: 0, outpost_base: 0, build_time: 0, combat_core: 0, ruin_sensor: 0, step_overflow: 0 },
@@ -365,6 +393,7 @@ export function addTechExp(amount: number): void {
   if (!amount || amount <= 0) return;
   State.techExp += amount;
   State.missionStats.battleExp = (State.missionStats.battleExp || 0) + amount;
+  Hooks.updateTopHUD();
   if (isTechLevelUpReady()) {
     Hooks.toast(`🔬 Lv.${State.techLevel + 1} 升級任務全部完成！可前往「科技樹」晉升`, 'success');
   }
@@ -626,6 +655,7 @@ export function addWalkingSteps(rawSteps: number): void {
 }
 
 export function initGameData(createInitialCandidate?: () => GameState['crewPool'][number]): void {
+  loadFleetNameLocal();
   // 初始艦隊：1 艘已組裝主艦
   const initFlagship = createUnit('capital', '曙光號 I', {
     hull: 'sh_cap_std',

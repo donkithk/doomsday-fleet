@@ -229,6 +229,7 @@ export interface OutpostState {
 }
 
 export interface GameState {
+  fleetName: string;
   metal: number;
   coins: number;
   tech: Record<string, number>;

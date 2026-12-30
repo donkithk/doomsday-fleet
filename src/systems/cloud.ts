@@ -5,6 +5,7 @@ import {
   ensureLoadOutMeta,
   migrateLegacyInventoryAndFleet,
   normalizePartInstance,
+  saveFleetNameLocal,
   saveSocketsLocal,
   syncInventoryFromInstances
 } from './state';
@@ -284,7 +285,7 @@ async function saveGameStateImpl(State: GameState): Promise<{ saved: boolean; re
     tech_level: State.techLevel || 1,
     tech_exp: State.techExp || 0,
     tech_points: State.techPoints || 0,
-    mission_stats: State.missionStats || {},
+    mission_stats: { ...(State.missionStats || {}), __fleetName: State.fleetName || '末日艦隊' },
     crystals: State.crystals || {},
     part_instances: State.partInstances || [],
     recruit_ready_at: recruitReadyAt,
@@ -488,7 +489,21 @@ export async function loadGameState(State: GameState, helpers: CloudLoadHelpers 
   State.techLevel = p.tech_level;
   State.techExp = p.tech_exp;
   State.techPoints = p.tech_points;
-  State.missionStats = p.mission_stats || State.missionStats;
+  const rawStats = (p.mission_stats && typeof p.mission_stats === 'object')
+    ? { ...(p.mission_stats as Record<string, unknown>) }
+    : {};
+  if (typeof rawStats.__fleetName === 'string' && rawStats.__fleetName.trim()) {
+    State.fleetName = rawStats.__fleetName.trim().slice(0, 16);
+    saveFleetNameLocal();
+  }
+  delete rawStats.__fleetName;
+  State.missionStats = {
+    battleExp: Number(rawStats.battleExp || 0),
+    explored: Number(rawStats.explored || 0),
+    ruins: Number(rawStats.ruins || 0),
+    wins: Number(rawStats.wins || 0),
+    stations: Number(rawStats.stations || 0)
+  };
 
   // 科技樹
   if (tRes.data?.length) {

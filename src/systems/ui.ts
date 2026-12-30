@@ -1,5 +1,6 @@
+import { getNextTechExpTarget } from '../data/techTree';
 import type { UnitClass } from '../types';
-import { State, getFleetLimit, getForgeStepCap } from './state';
+import { DEFAULT_FLEET_NAME, State, getFleetLimit, getForgeStepCap, isTechLevelUpReady } from './state';
 
 /* =========================================================
  * 3. UI 工具 (Toast, HUD 更新, 數值條)
@@ -16,6 +17,12 @@ export function toast(msg: string, type = ''): void {
 }
 
 export function updateTopHUD(): void {
+  const nameEl = document.getElementById('hud-fleet-name');
+  const techLvEl = document.getElementById('hud-tech-lv');
+  const techExpEl = document.getElementById('hud-tech-exp');
+  const expFillEl = document.getElementById('hud-exp-fill');
+  const techReadyEl = document.getElementById('hud-tech-ready');
+  const techBtnEl = document.getElementById('hud-tech-btn');
   const capEl = document.getElementById('cnt-cap');
   const escEl = document.getElementById('cnt-esc');
   const botEl = document.getElementById('cnt-bot');
@@ -23,6 +30,17 @@ export function updateTopHUD(): void {
   const coinEl = document.getElementById('res-coins');
   const energyEl = document.getElementById('res-energy');
   const stpEl = document.getElementById('res-steps');
+
+  if (nameEl) nameEl.textContent = State.fleetName || DEFAULT_FLEET_NAME;
+  if (techLvEl) techLvEl.textContent = `Lv.${State.techLevel || 1}`;
+  const curExp = Math.max(State.techExp || 0, State.missionStats?.battleExp || 0);
+  const nextExp = getNextTechExpTarget(State.techLevel || 1);
+  const expPct = Math.max(0, Math.min(100, Math.round((curExp / Math.max(1, nextExp)) * 100)));
+  if (techExpEl) techExpEl.textContent = `${curExp}/${nextExp}`;
+  if (expFillEl) expFillEl.style.width = `${expPct}%`;
+  const ready = isTechLevelUpReady();
+  if (techReadyEl) techReadyEl.style.display = ready ? 'inline-block' : 'none';
+  if (techBtnEl) techBtnEl.classList.toggle('ready', ready);
 
   if (capEl) capEl.textContent = `${State.fleet.capital.length}/${getFleetLimit('capital')}`;
   if (escEl) escEl.textContent = `${State.fleet.escort.length}/${getFleetLimit('escort')}`;

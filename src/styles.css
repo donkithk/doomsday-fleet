@@ -132,15 +132,41 @@ canvas.pixelated {
   font-size: 11px;
   font-weight: 800;
   color: var(--cyan);
-  letter-spacing: 1px;
+  letter-spacing: 0.6px;
   display: flex;
   align-items: center;
   gap: 5px;
   white-space: nowrap;
+  min-width: 0;
+}
+.hud-name-btn {
+  background: rgba(11, 25, 52, 0.72);
+  border: 1px solid #264473;
+  padding: 2px 6px;
+  font-family: inherit;
+  cursor: pointer;
+  max-width: 158px;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+.hud-name-btn:hover,
+.hud-name-btn:active {
+  border-color: var(--cyan);
+  background: rgba(12, 42, 74, 0.92);
+}
+.hud-fleet-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hud-edit-ico {
+  font-size: 10px;
+  color: #7ea8dc;
+  flex-shrink: 0;
 }
 .hud-title .dot {
   width: 6px;
   height: 6px;
+  flex-shrink: 0;
   background: var(--green);
   box-shadow: 0 0 6px var(--green);
   animation: pulse 1.6s infinite;
@@ -151,9 +177,10 @@ canvas.pixelated {
 }
 .fleet-counts {
   display: flex;
-  gap: 6px;
+  gap: 5px;
   font-size: 11px;
   font-weight: 700;
+  flex-shrink: 0;
 }
 .count-pill {
   padding: 2px 5px;
@@ -167,8 +194,73 @@ canvas.pixelated {
 .count-pill span.c-esc { color: var(--green); }
 .count-pill span.c-bot { color: var(--amber); }
 
+.hud-techrow {
+  margin-top: 4px;
+}
+.hud-tech-strip {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  background: rgba(9, 20, 42, 0.88);
+  border: 1px solid #243f6b;
+  padding: 3px 7px;
+  font-family: inherit;
+  font-size: 10.5px;
+  color: var(--text);
+  cursor: pointer;
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+.hud-tech-strip:hover,
+.hud-tech-strip:active {
+  border-color: var(--cyan);
+}
+.hud-tech-strip.ready {
+  border-color: #38f28d;
+  box-shadow: 0 0 8px rgba(56, 242, 141, 0.25);
+}
+.hud-tech-lv {
+  color: var(--cyan);
+  font-weight: 700;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.hud-tech-ready {
+  font-size: 9px;
+  color: #062115;
+  background: #38f28d;
+  padding: 0 4px;
+  font-weight: 800;
+}
+.hud-exp-track {
+  flex: 1;
+  height: 6px;
+  background: #0a1428;
+  border: 1px solid #243f6b;
+  overflow: hidden;
+  position: relative;
+}
+.hud-exp-fill {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #00b4ff 0%, #38f28d 100%);
+  box-shadow: 0 0 6px rgba(0, 229, 255, 0.5);
+  transition: width 0.25s ease;
+}
+.hud-tech-exp {
+  color: #9ec5f0;
+  font-size: 10px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.hud-tech-exp b {
+  color: #e6f6ff;
+}
+
 .hud-subrow {
-  margin-top: 5px;
+  margin-top: 4px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1164,7 +1256,7 @@ canvas.pixelated {
 /* Toast 通知 */
 #toast-container {
   position: fixed;
-  top: 86px;
+  top: 104px;
   left: 50%;
   transform: translateX(-50%);
   width: calc(100% - 24px);

@@ -10,13 +10,24 @@
   <!-- 上方常駐艦隊狀態列 -->
   <header id="hud-top">
     <div class="hud-row">
-      <div class="hud-title"><span class="dot"></span>末日艦隊 · 大宇宙探索</div>
+      <button type="button" id="fleet-name-btn" class="hud-title hud-name-btn" title="點擊修改艦隊名稱">
+        <span class="dot"></span>
+        <span id="hud-fleet-name" class="hud-fleet-name">末日艦隊</span>
+        <span class="hud-edit-ico" aria-hidden="true">✎</span>
+      </button>
       <div class="fleet-counts">
         <div class="count-pill" title="主艦">主<span class="c-cap" id="cnt-cap">1/2</span></div>
         <div class="count-pill" title="副艦">副<span class="c-esc" id="cnt-esc">0/8</span></div>
         <div class="count-pill" title="戰鬥機械人">機<span class="c-bot" id="cnt-bot">0/20</span></div>
         <button id="cloud-btn" class="px-btn" title="雲端存檔" style="padding:2px 6px;font-size:11px;margin-right:3px">☁</button><button id="mute-btn" class="px-btn" title="音效開關">🔊</button>
       </div>
+    </div>
+    <div class="hud-techrow">
+      <button type="button" id="hud-tech-btn" class="hud-tech-strip" title="點擊前往科技樹查看升級任務">
+        <span class="hud-tech-lv">🔬 科技 <b id="hud-tech-lv">Lv.1</b><span id="hud-tech-ready" class="hud-tech-ready" style="display:none">↑可晉升</span></span>
+        <span class="hud-exp-track"><span id="hud-exp-fill" class="hud-exp-fill" style="width:0%"></span></span>
+        <span class="hud-tech-exp">EXP <b id="hud-tech-exp">0/60</b></span>
+      </button>
     </div>
     <div class="hud-subrow">
       <div class="res-strip">
@@ -266,6 +277,22 @@
       <button id="crystal-close-btn" class="px-btn" style="padding:2px 7px;font-size:10px">✕</button>
     </div>
     <div id="crystal-modal-body" class="outpost-modal-body"></div>
+  </div>
+</div>
+
+<!-- 艦隊名稱修改彈窗 -->
+<div id="fleet-name-modal" class="acct-modal-backdrop" style="display:none">
+  <div class="acct-modal-card" style="max-width:320px">
+    <div class="acct-modal-header">
+      <b>✎ 修改艦隊名稱</b>
+      <button id="fleet-name-close" class="px-btn" style="padding:2px 7px;font-size:10px">✕</button>
+    </div>
+    <div style="font-size:10px;color:var(--text-dim)">輸入你嘅專屬艦隊名稱（最多 16 字，會自動同步雲端存檔）。</div>
+    <input id="fleet-name-input" type="text" maxlength="16" placeholder="輸入艦隊名稱…" class="acct-input">
+    <div style="display:flex;gap:6px">
+      <button id="fleet-name-save" class="px-btn primary" style="flex:1;padding:7px;font-size:11px">✓ 確定修改</button>
+      <button id="fleet-name-cancel" class="px-btn" style="padding:7px 12px;font-size:11px">取消</button>
+    </div>
   </div>
 </div>
 
