@@ -1,12 +1,12 @@
 import { shadeHex } from './sprites';
-import { Hooks, State, saveOutpostsLocal } from './state';
+import { HEX_METERS, Hooks, State, saveOutpostsLocal } from './state';
 import type { OutpostState } from '../types';
 
 /* =========================================================
  * 玩家駐點系統 (Outpost / Home Base)
- * - 科技 Lv5 解鎖（支援多駐點陣列擴展）
+ * - 經科技樹 T2 解鎖（支援多駐點陣列擴展）
  * - 2×2 斜向平行四邊形佔地（4 格）
- * - 互動距離 3 格（150m）
+ * - 互動距離 3 格（60m）
  * - 每個駐點獨立 30 分鐘免費全艦隊修復
  * - 遷址冷卻 24 小時（消耗 120 金屬 + 80 金幣）
  * ========================================================= */
@@ -87,8 +87,9 @@ export function validateOutpostPlacement(q: number, r: number, excludeOutpostId?
       const dist = distanceToOutpostHexes(cell.q, cell.r, op);
       if (dist < OUTPOST_MIN_SEPARATION_HEX) {
         blockedKeys.add(k);
-        if (!reasons.includes(`與其他駐點需相隔至少 ${OUTPOST_MIN_SEPARATION_HEX} 格（250m）`)) {
-          reasons.push(`與其他駐點需相隔至少 ${OUTPOST_MIN_SEPARATION_HEX} 格（250m）`);
+        const minSepMeters = OUTPOST_MIN_SEPARATION_HEX * HEX_METERS;
+        if (!reasons.includes(`與其他駐點需相隔至少 ${OUTPOST_MIN_SEPARATION_HEX} 格（${minSepMeters}m）`)) {
+          reasons.push(`與其他駐點需相隔至少 ${OUTPOST_MIN_SEPARATION_HEX} 格（${minSepMeters}m）`);
         }
       }
     }

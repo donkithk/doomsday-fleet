@@ -21,6 +21,7 @@ import {
 } from '../systems/outpost';
 import { SFX } from '../systems/sfx';
 import {
+  HEX_METERS,
   Hooks,
   State,
   addPart,
@@ -55,7 +56,6 @@ const PIXEL_SCALE = 3; // 1/3 低解析度像素渲染
 const HEX_SIZE = 18;
 const ORIGIN_LAT = 22.3027;
 const ORIGIN_LNG = 114.1772;
-const HEX_METERS = 50; // 每格六角中心距 ≈ 50 米真實距離
 const METERS_PER_DEG_LAT = 111320;
 const METERS_PER_DEG_LNG = METERS_PER_DEG_LAT * Math.cos(ORIGIN_LAT * Math.PI / 180);
 const HEX_WORLD_SPACING = Math.sqrt(3) * HEX_SIZE;
@@ -1625,7 +1625,7 @@ export function initMapView(): void {
       revealOutpostArea(cur.q, cur.r);
       SFX.build();
       State.radarPulse = 1.0;
-      toast(`🏰 駐點「${op.name}」落成！進入 3 格（150m）內即可每 30 分鐘免費全艦隊修復`, 'loot');
+      toast(`🏰 駐點「${op.name}」落成！進入 ${OUTPOST_INTERACT_HEX_RANGE} 格（${OUTPOST_INTERACT_HEX_RANGE * HEX_METERS}m）內即可每 30 分鐘免費全艦隊修復`, 'loot');
       exitOutpostPlaceMode();
       updateMapHUD();
     }
@@ -1710,6 +1710,7 @@ function renderOutpostModal(): void {
   const moveLeft = getOutpostMoveLeftMs(op);
   const damagedCnt = getDamagedUnitCount();
   const totalUnits = State.fleet.capital.length + State.fleet.escort.length + State.fleet.bot.length;
+  const interactMeters = OUTPOST_INTERACT_HEX_RANGE * HEX_METERS;
 
   const canRepair = inRange && repairLeft === 0;
   const canRelocate = moveLeft === 0 && State.metal >= OUTPOST_RELOCATE_COST.metal && State.coins >= OUTPOST_RELOCATE_COST.coins;
@@ -1729,7 +1730,7 @@ function renderOutpostModal(): void {
         <b style="color:var(--cyan)">${op.lat.toFixed(4)}, ${op.lng.toFixed(4)}</b>
       </div>
       <div class="outpost-summary-row">
-        <span>目前距離（3 格 / 150m 內可操作）</span>
+        <span>目前距離（${OUTPOST_INTERACT_HEX_RANGE} 格 / ${interactMeters}m 內可操作）</span>
         <span class="${inRange ? 'outpost-badge-ok' : 'outpost-badge-far'}">
           ${inRange ? `✓ 範圍內（${distHex} 格 · 約 ${distHex * HEX_METERS}m）` : `✕ 過遠（${distHex} 格 · 約 ${distHex * HEX_METERS}m）`}
         </span>
@@ -1752,7 +1753,7 @@ function renderOutpostModal(): void {
         </div>
         <div class="outpost-mod-desc">每 30 分鐘可免費將全體主艦、副艦及機械人裝甲修復至 100%（各駐點獨立計算冷卻）。</div>
         <button id="outpost-repair-btn" class="px-btn primary" ${canRepair ? '' : 'disabled'} style="padding:7px;font-size:11px">
-          ${!inRange ? `需進入 ${OUTPOST_INTERACT_HEX_RANGE} 格（150m）內方可修復` : (repairLeft > 0 ? `⏳ 修復冷卻中（${formatDurationMs(repairLeft)}）` : '🔧 免費全艦隊 100% 修復')}
+          ${!inRange ? `需進入 ${OUTPOST_INTERACT_HEX_RANGE} 格（${interactMeters}m）內方可修復` : (repairLeft > 0 ? `⏳ 修復冷卻中（${formatDurationMs(repairLeft)}）` : '🔧 免費全艦隊 100% 修復')}
         </button>
       </div>
 
@@ -1815,7 +1816,7 @@ function renderOutpostModal(): void {
     const curNow = worldToHex(State.playerPos.lat, State.playerPos.lng);
     if (distanceToOutpostHexes(curNow.q, curNow.r, op) > OUTPOST_INTERACT_HEX_RANGE) {
       SFX.err();
-      toast(`距離駐點超過 ${OUTPOST_INTERACT_HEX_RANGE} 格（150m），無法進行修復`, 'danger');
+      toast(`距離駐點超過 ${OUTPOST_INTERACT_HEX_RANGE} 格（${interactMeters}m），無法進行修復`, 'danger');
       renderOutpostModal();
       return;
     }
