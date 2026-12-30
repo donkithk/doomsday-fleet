@@ -37,6 +37,12 @@ const POI_HIT_RADIUS_MAX = 60;
 const POI_HIT_RADIUS_DEFAULT = 26;
 const POI_HIT_STORAGE_KEY = 'df_poi_hit_radius';
 
+const MAP_PITCH_MIN = 0;
+const MAP_PITCH_MAX = 60;
+const MAP_PITCH_STEP = 10;
+const MAP_PITCH_DEFAULT = 40;
+const MAP_PITCH_STORAGE_KEY = 'df_map_pitch';
+let mapPitch = MAP_PITCH_DEFAULT;
 let mapZoom = 1.0;
 let poiHitRadiusCss = POI_HIT_RADIUS_DEFAULT;
 let showHitboxPreview = false;
@@ -48,6 +54,10 @@ try {
   const savedZoom = parseFloat(window.localStorage.getItem(MAP_ZOOM_STORAGE_KEY) || '');
   if (!Number.isNaN(savedZoom)) {
     mapZoom = Math.max(MAP_ZOOM_MIN, Math.min(MAP_ZOOM_MAX, savedZoom));
+  }
+  const savedPitch = parseFloat(window.localStorage.getItem(MAP_PITCH_STORAGE_KEY) || '');
+  if (!Number.isNaN(savedPitch)) {
+    mapPitch = Math.max(MAP_PITCH_MIN, Math.min(MAP_PITCH_MAX, savedPitch));
   }
   const savedHit = parseInt(window.localStorage.getItem(POI_HIT_STORAGE_KEY) || '', 10);
   if (!Number.isNaN(savedHit)) {
@@ -71,6 +81,15 @@ export function setMapZoom(nextZoom: number): void {
     const label = mapZoom % 1 === 0 ? mapZoom.toFixed(1) : String(mapZoom);
     resetBtn.textContent = `${label}×`;
   }
+}
+
+export function setMapPitch(next: number): void {
+  mapPitch = Math.round(Math.max(MAP_PITCH_MIN, Math.min(MAP_PITCH_MAX, next)));
+  try {
+    window.localStorage.setItem(MAP_PITCH_STORAGE_KEY, String(mapPitch));
+  } catch (_) {}
+  const el = document.getElementById('tilt-readout');
+  if (el) el.textContent = `${mapPitch}°`;
 }
 
 export function setPoiHitRadius(px: number): void {
@@ -302,10 +321,11 @@ function traceHex(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: numb
   ctx.closePath();
 }
 
-function drawMapPlayerFlagship(ctx: CanvasRenderingContext2D, cx: number, cy: number, t: number, hiRes = false): void {
+function drawMapPlayerFlagship(ctx: CanvasRenderingContext2D, cx: number, cy: number, t: number, hiRes = false, pitch = 0): void {
   const f = Math.floor(t * 10) % 2;
   ctx.save();
   ctx.translate(cx, cy);
+  ctx.scale(1, 0.4 + 0.6 * Math.cos(pitch * Math.PI / 180));
   // 自動被動雷達掃描波（隨移動與時間持續脈衝）
   const sweep = (t * 0.75) % 1;
   const sweepR = (hiRes ? 20 : 8) + Math.round(sweep * (hiRes ? 72 : 26));
@@ -349,6 +369,128 @@ function drawMapPlayerFlagship(ctx: CanvasRenderingContext2D, cx: number, cy: nu
   ctx.restore();
 }
 
+// ───────────────── HD-2D 地圖：傾斜視角投影 + 星空背景 + POI 立體精靈 ─────────────────
+interface Star { x: number; y: number; r: number; ph: number; layer: number; hue: number }
+let starField: Star[] = [];
+function ensureStars(): void {
+  if (starField.length) return;
+  for (let i = 0; i < 240; i++) {
+    const a = hash2(i * 7 + 1, 13), b = hash2(i * 3 + 5, 29), c = hash2(i * 11 + 2, 7);
+    starField.push({
+      x: a, y: b,
+      r: 0.5 + c * c * 1.6,
+      ph: c * 40,
+      layer: i % 3,
+      hue: hash2(i, 101),
+    });
+  }
+}
+
+function polyPath(c: CanvasRenderingContext2D, u: number, pts: number[]): void {
+  c.beginPath();
+  c.moveTo(pts[0] * u, pts[1] * u);
+  for (let i = 2; i < pts.length; i += 2) c.lineTo(pts[i] * u, pts[i + 1] * u);
+  c.closePath();
+}
+
+function drawGroundShadow(c: CanvasRenderingContext2D, x: number, y: number, rx: number, ry: number, col: string): void {
+  c.save();
+  c.fillStyle = col;
+  c.beginPath();
+  c.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+  c.fill();
+  c.restore();
+}
+
+function drawRuinSprite(c: CanvasRenderingContext2D, x: number, y: number, u: number, t: number): void {
+  c.save();
+  c.translate(x, y);
+  const g = c.createRadialGradient(0, -10 * u, 1, 0, -10 * u, 26 * u);
+  g.addColorStop(0, 'rgba(255,190,59,0.35)');
+  g.addColorStop(1, 'rgba(255,190,59,0)');
+  c.fillStyle = g;
+  c.fillRect(-28 * u, -38 * u, 56 * u, 56 * u);
+  c.fillStyle = '#6b4f14';
+  polyPath(c, u, [-12, 0, -12, -14, -8, -19, -5, -12, -5, 0]); c.fill();
+  c.fillStyle = '#9a7420';
+  polyPath(c, u, [-4, 0, -4, -26, 0, -31, 3, -22, 3, 0]); c.fill();
+  c.fillStyle = '#c79a2e';
+  polyPath(c, u, [4, 0, 4, -12, 8, -17, 12, -9, 12, 0]); c.fill();
+  c.strokeStyle = '#ffe08a';
+  c.lineWidth = Math.max(1, u * 0.9);
+  c.beginPath();
+  c.moveTo(-4 * u, 0); c.lineTo(-4 * u, -26 * u);
+  c.moveTo(4 * u, 0); c.lineTo(4 * u, -12 * u);
+  c.moveTo(-12 * u, 0); c.lineTo(-12 * u, -14 * u);
+  c.stroke();
+  const bob = Math.sin(t * 2 + x * 0.05) * 2 * u;
+  c.fillStyle = '#ffbe3b';
+  c.shadowColor = '#ffbe3b';
+  c.shadowBlur = 8 * u;
+  polyPath(c, u, [0, -42 + bob / u, 4, -37 + bob / u, 0, -32 + bob / u, -4, -37 + bob / u]); c.fill();
+  c.restore();
+}
+
+function drawStationSprite(c: CanvasRenderingContext2D, x: number, y: number, u: number, t: number, ready: boolean): void {
+  const col = ready ? '#38f28d' : '#64748b';
+  c.save();
+  c.translate(x, y);
+  c.fillStyle = ready ? '#0b3d28' : '#1b2838';
+  c.strokeStyle = col;
+  c.lineWidth = Math.max(1, u * 1.2);
+  c.beginPath(); c.ellipse(0, 0, 15 * u, 6 * u, 0, 0, Math.PI * 2); c.fill(); c.stroke();
+  const tg = c.createLinearGradient(-5 * u, 0, 5 * u, 0);
+  tg.addColorStop(0, '#1f3a4d'); tg.addColorStop(0.5, '#3f6b86'); tg.addColorStop(1, '#16293a');
+  c.fillStyle = tg;
+  c.fillRect(-5 * u, -24 * u, 10 * u, 24 * u);
+  c.fillStyle = col;
+  polyPath(c, u, [-6, -24, 6, -24, 0, -31]); c.fill();
+  if (ready) {
+    const pulse = 0.5 + 0.5 * Math.sin(t * 4);
+    const bg = c.createLinearGradient(0, -31 * u, 0, -62 * u);
+    bg.addColorStop(0, `rgba(56,242,141,${0.45 + pulse * 0.25})`);
+    bg.addColorStop(1, 'rgba(56,242,141,0)');
+    c.fillStyle = bg;
+    polyPath(c, u, [-4, -31, 4, -31, 8, -62, -8, -62]); c.fill();
+  }
+  const ry = -16 + Math.sin(t * 2) * 3;
+  c.strokeStyle = col;
+  c.lineWidth = Math.max(1, u * 1.8);
+  c.beginPath(); c.ellipse(0, ry * u, 13 * u, 4 * u, 0, 0, Math.PI * 2); c.stroke();
+  c.fillStyle = ready ? '#d6ffe9' : '#94a3b8';
+  c.beginPath(); c.arc(0, -31 * u, 2.2 * u, 0, Math.PI * 2); c.fill();
+  c.restore();
+}
+
+function drawEnemySprite(c: CanvasRenderingContext2D, x: number, y: number, u: number, t: number): void {
+  const bob = Math.sin(t * 3 + x * 0.05) * 2.5 * u;
+  c.save();
+  c.translate(x, y - 20 * u + bob);
+  const ug = c.createRadialGradient(0, 8 * u, 1, 0, 8 * u, 18 * u);
+  ug.addColorStop(0, 'rgba(255,59,92,0.45)');
+  ug.addColorStop(1, 'rgba(255,59,92,0)');
+  c.fillStyle = ug;
+  c.fillRect(-20 * u, -6 * u, 40 * u, 36 * u);
+  c.fillStyle = '#7a1028';
+  for (const sx of [-8, 0, 8]) polyPath(c, u, [sx - 3, 4, sx + 3, 4, sx, 13 + Math.sin(t * 5 + sx) * 2]), c.fill();
+  const bg = c.createLinearGradient(0, -6 * u, 0, 8 * u);
+  bg.addColorStop(0, '#ff7a92'); bg.addColorStop(1, '#8a1230');
+  c.fillStyle = bg;
+  c.beginPath(); c.ellipse(0, 0, 14 * u, 6 * u, 0, 0, Math.PI * 2); c.fill();
+  c.fillStyle = 'rgba(255,200,210,0.85)';
+  c.beginPath(); c.ellipse(0, -2 * u, 7 * u, 6 * u, 0, Math.PI, Math.PI * 2); c.fill();
+  c.fillStyle = '#ffe14a';
+  c.shadowColor = '#ffe14a'; c.shadowBlur = 6 * u;
+  c.beginPath(); c.arc(-3 * u, -3 * u, 1.6 * u, 0, Math.PI * 2); c.arc(3 * u, -3 * u, 1.6 * u, 0, Math.PI * 2); c.fill();
+  c.shadowBlur = 0;
+  c.strokeStyle = '#ff3b5c';
+  c.lineWidth = Math.max(1, u);
+  c.beginPath(); c.moveTo(-4 * u, -8 * u); c.lineTo(-7 * u, -15 * u); c.moveTo(4 * u, -8 * u); c.lineTo(7 * u, -15 * u); c.stroke();
+  c.fillStyle = '#ff3b5c';
+  c.beginPath(); c.arc(-7 * u, -15 * u, 1.5 * u, 0, Math.PI * 2); c.arc(7 * u, -15 * u, 1.5 * u, 0, Math.PI * 2); c.fill();
+  c.restore();
+}
+
 function renderMapFrame(ts: number): void {
   const ctx = mapCtx;
   const t = ts * 0.001;
@@ -370,202 +512,294 @@ function renderMapFrame(ts: number): void {
     }
   }
 
-  const px = (State.playerPos.lng - 114.1772) * 14000;
-  const py = (22.3027 - State.playerPos.lat) * 14000;
-  const cx = mapW / 2;
-  const cy = mapH / 2;
-
-  const cssW = (ov && ov.width) ? ov.width : mapW * PIXEL_SCALE;
-  const cssH = (ov && ov.height) ? ov.height : mapH * PIXEL_SCALE;
-  const scaleX = cssW / mapW;
-  const scaleY = cssH / mapH;
-
-  // 1. 深空暗藍水域基底
-  ctx.fillStyle = '#071026';
+  ctx.fillStyle = '#030714';
   ctx.fillRect(0, 0, mapW, mapH);
 
-  // 2. 廢墟紫灰建築輪廓 + 發光青色星際航道 (無文字地名)
-  const tile = 16;
-  const scaledTile = tile * z;
-  const halfViewW = cx / z;
-  const halfViewH = cy / z;
-  const startWX = Math.floor((px - halfViewW) / tile) * tile - tile;
-  const startWY = Math.floor((py - halfViewH) / tile) * tile - tile;
+  const octx = ov && ov.width && ov.height ? ov.getContext('2d') : null;
+  if (!ov || !octx) {
+    drawMapPlayerFlagship(ctx, mapW / 2, mapH / 2, t, false, 0);
+    return;
+  }
+  const c = octx;
+  const W = ov.width;
+  const H = ov.height;
+  c.clearRect(0, 0, W, H);
+  c.imageSmoothingEnabled = true;
 
-  for (let wy = startWY; wy < py + halfViewH + tile; wy += tile) {
-    for (let wx = startWX; wx < px + halfViewW + tile; wx += tile) {
-      const sx = Math.round(cx + (wx - px) * z);
-      const sy = Math.round(cy + (wy - py) * z);
-      const gx = Math.floor(wx / tile);
-      const gy = Math.floor(wy / tile);
+  const pitchRad = mapPitch * Math.PI / 180;
+  const sinP = Math.sin(pitchRad);
+  const cosP = Math.cos(pitchRad);
+  const D = H * 0.9;
+  const DENOM_MIN = 0.35;
+  const DENOM_MAX = 2.4;
+
+  const px = (State.playerPos.lng - 114.1772) * 14000;
+  const py = (22.3027 - State.playerPos.lat) * 14000;
+  const cx = W / 2;
+  const cy = H / 2 + H * 0.1 * sinP;
+
+  // 世界座標 → 螢幕（傾斜透視）。far = 遠景縮小，null = 超出可視範圍
+  const proj = (wx: number, wy: number): { x: number; y: number; s: number } | null => {
+    const dx = (wx - px) * z;
+    const dy = (wy - py) * z;
+    const denom = 1 - dy * sinP / D;
+    if (denom < DENOM_MIN || denom > DENOM_MAX * 1.5) return null;
+    const s = 1 / denom;
+    return { x: cx + dx * s, y: cy + dy * cosP * s, s };
+  };
+
+  // ── 1. 星空背景 ──
+  const sky = c.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, '#02040d');
+  sky.addColorStop(0.55, '#08122c');
+  sky.addColorStop(1, '#0b1a3d');
+  c.fillStyle = sky;
+  c.fillRect(0, 0, W, H);
+  const neb1 = c.createRadialGradient(W * 0.25 - px * 0.05 % W, H * 0.22, 0, W * 0.25, H * 0.22, W * 0.7);
+  neb1.addColorStop(0, 'rgba(120,60,200,0.28)'); neb1.addColorStop(1, 'rgba(120,60,200,0)');
+  c.fillStyle = neb1; c.fillRect(0, 0, W, H);
+  const neb2 = c.createRadialGradient(W * 0.85, H * 0.45, 0, W * 0.85, H * 0.45, W * 0.65);
+  neb2.addColorStop(0, 'rgba(0,160,220,0.2)'); neb2.addColorStop(1, 'rgba(0,160,220,0)');
+  c.fillStyle = neb2; c.fillRect(0, 0, W, H);
+  ensureStars();
+  const skyShift = sinP * H * 0.12;
+  for (const st of starField) {
+    const par = 0.012 * (st.layer + 1);
+    const sx = (((st.x - px * par / W) % 1) + 1) % 1 * W;
+    const sy = (((st.y + py * par / H * 0.6) % 1) + 1) % 1 * H + skyShift * (st.layer + 1) * 0.3;
+    const tw = 0.55 + 0.45 * Math.sin(t * (1.2 + st.layer * 0.7) + st.ph);
+    c.globalAlpha = Math.max(0.15, tw) * (0.5 + st.layer * 0.25);
+    c.fillStyle = st.hue > 0.8 ? '#ffd9a0' : st.hue < 0.25 ? '#9fd8ff' : '#ffffff';
+    c.beginPath(); c.arc(sx, sy % H, st.r * (0.7 + st.layer * 0.25), 0, Math.PI * 2); c.fill();
+  }
+  c.globalAlpha = 1;
+
+  // ── 2. 地面（全息平面）──
+  const farScreenDy = ((DENOM_MAX - 1) * D) / Math.max(sinP, 0.12);
+  const farY = cy - farScreenDy * cosP / DENOM_MAX;
+  const farWorld = Math.min(farScreenDy / z, (cy + 80) * DENOM_MAX / (z * Math.max(cosP, 0.2)));
+  const nearWorld = Math.min((H - cy + 80) / (z * Math.max(cosP, 0.2)), (1 - DENOM_MIN) * D / (z * Math.max(sinP, 0.01)));
+  const groundTop = Math.max(0, farY);
+  const gg = c.createLinearGradient(0, groundTop, 0, H);
+  gg.addColorStop(0, 'rgba(14,28,64,0.35)');
+  gg.addColorStop(1, 'rgba(10,22,54,0.72)');
+  c.fillStyle = gg;
+  c.fillRect(0, groundTop, W, H - groundTop);
+
+  const T = 40;
+  const gyMin = Math.floor((py - farWorld) / T);
+  const gyMax = Math.ceil((py + nearWorld) / T);
+  const curHex = worldToHex(State.playerPos.lat, State.playerPos.lng);
+  const exploredAt = (wx: number, wy: number): boolean => {
+    const qf = (Math.sqrt(3) / 3 * wx - wy / 3) / HEX_SIZE;
+    const rf = (2 / 3 * wy) / HEX_SIZE;
+    const h = axialRound(qf, rf);
+    return State.exploredHexes.has(hexKey(h.q, h.r));
+  };
+
+  // 航道（發光青色線）
+  c.lineWidth = 1;
+  const gxHalf = Math.ceil(((W / 2 + 60) * DENOM_MAX / z) / T) + 1;
+  const gxCenter = Math.floor(px / T);
+  c.strokeStyle = 'rgba(0,229,255,0.22)';
+  c.beginPath();
+  for (let gx = gxCenter - gxHalf; gx <= gxCenter + gxHalf; gx++) {
+    if (Math.abs(gx) % 4 !== 0) continue;
+    const a = proj(gx * T, py - farWorld);
+    const b = proj(gx * T, py + nearWorld);
+    if (a && b) { c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); }
+  }
+  for (let gy = gyMin; gy <= gyMax; gy++) {
+    if (Math.abs(gy) % 4 !== 0) continue;
+    const dyW = gy * T - py;
+    const denom = 1 - dyW * z * sinP / D;
+    if (denom < DENOM_MIN || denom > DENOM_MAX) continue;
+    const half = ((W / 2 + 60) * denom / z);
+    const a = proj(px - half, gy * T);
+    const b = proj(px + half, gy * T);
+    if (a && b) { c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); }
+  }
+  c.stroke();
+
+  // 廢墟立體建築（由遠到近排序）
+  const inset = 6;
+  const hFactor = 0.15 + 0.85 * sinP;
+  for (let gy = gyMin; gy <= gyMax; gy++) {
+    const wy0 = gy * T;
+    const dyW = (wy0 + T / 2 - py) * z;
+    const denomRow = 1 - dyW * sinP / D;
+    if (denomRow < DENOM_MIN || denomRow > DENOM_MAX) continue;
+    const halfCols = Math.ceil(((W / 2 + 60) * denomRow / z) / T) + 1;
+    for (let gx = gxCenter - halfCols; gx <= gxCenter + halfCols; gx++) {
       const v = hash2(gx, gy);
-
-      // 模擬大陸塊 / 維多利亞港海岸帶
-      const harbourBand = Math.sin(gx * 0.19) * 1.4;
-      const isWater = Math.abs(gy - harbourBand) < 2.2;
-
-      if (!isWater && v > 0.34) {
-        const pad = Math.max(1, Math.round(2 * z));
-        const bw = Math.max(1, Math.round(scaledTile - pad * 2));
-        ctx.fillStyle = v > 0.72 ? '#3d3157' : '#2a223d';
-        ctx.fillRect(sx + pad, sy + pad, bw, bw);
-        if (v > 0.85 && bw >= 4) {
-          const pad2 = Math.max(1, Math.round(4 * z));
-          const bw2 = Math.max(1, Math.round(scaledTile - pad2 * 2));
-          ctx.fillStyle = '#57457a';
-          ctx.fillRect(sx + pad2, sy + pad2, bw2, bw2);
-        }
+      const harbourBand = Math.sin(gx * 0.19) * 1.4 * 2.5;
+      const isWater = Math.abs(gy - harbourBand) < 2.2 * 0.8;
+      const wx0 = gx * T;
+      if (!exploredAt(wx0 + T / 2, wy0 + T / 2)) continue;
+      const A = proj(wx0 + inset, wy0 + inset);
+      const B = proj(wx0 + T - inset, wy0 + inset);
+      const C = proj(wx0 + T - inset, wy0 + T - inset);
+      const Dd = proj(wx0 + inset, wy0 + T - inset);
+      if (!A || !B || !C || !Dd) continue;
+      if (Math.max(A.x, B.x, C.x, Dd.x) < -20 || Math.min(A.x, B.x, C.x, Dd.x) > W + 20) continue;
+      if (isWater) {
+        c.fillStyle = 'rgba(20,90,160,0.3)';
+        c.beginPath(); c.moveTo(A.x, A.y); c.lineTo(B.x, B.y); c.lineTo(C.x, C.y); c.lineTo(Dd.x, Dd.y); c.closePath(); c.fill();
+        continue;
       }
-      // 發光青色星際航道 (道路網格)
-      if (Math.abs(gx) % 4 === 0) {
-        ctx.fillStyle = 'rgba(0, 229, 255, 0.28)';
-        ctx.fillRect(sx, sy, 1, Math.max(1, Math.ceil(scaledTile)));
-      }
-      if (Math.abs(gy) % 4 === 0) {
-        ctx.fillStyle = 'rgba(0, 229, 255, 0.28)';
-        ctx.fillRect(sx, sy, Math.max(1, Math.ceil(scaledTile)), 1);
+      if (v <= 0.34) continue;
+      const hgt = (10 + v * 34) * z * hFactor * C.s;
+      const tall = v > 0.72;
+      // 正面 + 側面
+      c.fillStyle = tall ? '#2a2044' : '#1d1632';
+      c.beginPath(); c.moveTo(Dd.x, Dd.y); c.lineTo(C.x, C.y); c.lineTo(C.x, C.y - hgt); c.lineTo(Dd.x, Dd.y - hgt); c.closePath(); c.fill();
+      const sideX = (A.x + B.x) / 2 < cx ? B : A;
+      const sideN = (A.x + B.x) / 2 < cx ? C : Dd;
+      c.fillStyle = '#150f26';
+      c.beginPath(); c.moveTo(sideX.x, sideX.y); c.lineTo(sideN.x, sideN.y); c.lineTo(sideN.x, sideN.y - hgt); c.lineTo(sideX.x, sideX.y - hgt); c.closePath(); c.fill();
+      // 頂面
+      c.fillStyle = tall ? '#5a4784' : '#3d3159';
+      c.beginPath(); c.moveTo(A.x, A.y - hgt); c.lineTo(B.x, B.y - hgt); c.lineTo(C.x, C.y - hgt); c.lineTo(Dd.x, Dd.y - hgt); c.closePath(); c.fill();
+      if (v > 0.85) {
+        c.strokeStyle = 'rgba(0,229,255,0.55)';
+        c.beginPath(); c.moveTo(Dd.x, Dd.y - hgt); c.lineTo(C.x, C.y - hgt); c.stroke();
       }
     }
   }
 
-  // 3. 繪製已探索區域周圍的可點擊物件（超過 2 格範圍會變暗顯示不可點擊）
-  const curHex = worldToHex(State.playerPos.lat, State.playerPos.lng);
-  const screenObjects: ScreenObject[] = [];
-  const iconScale = Math.max(0.75, Math.min(1.35, z));
-  for (const obj of State.mapObjects) {
-    const ox = cx + ((obj.lng - 114.1772) * 14000 - px) * z;
-    const oy = cy + ((22.3027 - obj.lat) * 14000 - py) * z;
-    if (ox < -12 || ox > mapW + 12 || oy < -12 || oy > mapH + 12) continue;
-    const hk = hexKey(obj.q, obj.r);
-    if (!State.exploredHexes.has(hk)) continue;
-
-    const inRange = hexDistance(curHex.q, curHex.r, obj.q, obj.r) <= INTERACT_HEX_RANGE;
-    const rx = Math.round(ox);
-    const ry = Math.round(oy);
-    screenObjects.push({ obj, sx: rx, sy: ry, cssX: ox * scaleX, cssY: oy * scaleY });
-
-    ctx.save();
-    if (!inRange) ctx.globalAlpha = 0.42;
-
-    if (obj.type === 'ruin') {
-      const bob = inRange && Math.sin(t * 3 + rx) > 0 ? 0 : -1;
-      const r3 = Math.max(2, Math.round(3 * iconScale));
-      const r2 = Math.max(1, Math.round(2 * iconScale));
-      ctx.fillStyle = '#7c5c10';
-      ctx.fillRect(rx - r3, ry - r3 + bob, r3 * 2, r3 * 2);
-      ctx.fillStyle = '#ffbe3b';
-      ctx.fillRect(rx - r2, ry - r2 + bob, r2 * 2, r2 * 2);
-      ctx.fillStyle = '#fff5c2';
-      ctx.fillRect(rx - 1, ry - 1 + bob, 2, 1);
-    } else if (obj.type === 'station') {
-      const ready = (Date.now() - (obj.lastUsedAt || 0)) >= 20 * 60 * 1000;
-      const r4 = Math.max(3, Math.round(4 * iconScale));
-      const r3 = Math.max(2, Math.round(3 * iconScale));
-      const r6 = Math.max(5, Math.round(6 * iconScale));
-      ctx.fillStyle = ready ? '#0b3d28' : '#1b2838';
-      ctx.fillRect(rx - r4, ry - r4, r4 * 2, r4 * 2);
-      ctx.fillStyle = ready ? '#38f28d' : '#64748b';
-      ctx.fillRect(rx - 1, ry - r3, 2, r3 * 2);
-      ctx.fillRect(rx - r3, ry - 1, r3 * 2, 2);
-      if (inRange && ready && Math.floor(t * 2) % 2 === 0) {
-        ctx.strokeStyle = 'rgba(56, 242, 141, 0.7)';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(rx - r6, ry - r6, r6 * 2, r6 * 2);
+  // ── 3. 六角戰爭迷霧（批次繪製）──
+  const hexExtent = 1.4 * D;
+  const rMin = Math.floor((py - farWorld) / (1.5 * HEX_SIZE)) - 1;
+  const rMax = Math.ceil((py + nearWorld) / (1.5 * HEX_SIZE)) + 1;
+  const hexHalfCols = Math.ceil(((W / 2 + 60) * DENOM_MAX / z) / (HEX_SIZE * 1.73)) + 2;
+  void hexExtent;
+  const pathUnexplored = new Path2D();
+  const pathNear = new Path2D();
+  const pathFar = new Path2D();
+  const pathStars = new Path2D();
+  for (let r = rMin; r <= rMax; r++) {
+    const hwy = HEX_SIZE * 1.5 * r;
+    const qCenter = Math.round((px - HEX_SIZE * Math.sqrt(3) / 2 * r) / (HEX_SIZE * Math.sqrt(3)));
+    for (let q = qCenter - hexHalfCols; q <= qCenter + hexHalfCols; q++) {
+      const hwx = HEX_SIZE * (Math.sqrt(3) * q + Math.sqrt(3) / 2 * r);
+      const cc = proj(hwx, hwy);
+      if (!cc || cc.x < -40 || cc.x > W + 40 || cc.y < -40 || cc.y > H + 60) continue;
+      const explored = State.exploredHexes.has(hexKey(q, r));
+      const dist = hexDistance(curHex.q, curHex.r, q, r);
+      const target = !explored ? pathUnexplored : dist <= INTERACT_HEX_RANGE ? pathNear : pathFar;
+      let ok = true;
+      const pts: Array<{ x: number; y: number }> = [];
+      for (let i = 0; i < 6; i++) {
+        const ang = Math.PI / 180 * (60 * i - 30);
+        const p = proj(hwx + (HEX_SIZE - 0.4) * Math.cos(ang), hwy + (HEX_SIZE - 0.4) * Math.sin(ang));
+        if (!p) { ok = false; break; }
+        pts.push(p);
       }
-    } else {
-      const pulse = Math.floor(t * 4) % 2 === 0;
-      const r3 = Math.max(2, Math.round(3 * iconScale));
-      const r6 = Math.max(5, Math.round(6 * iconScale));
-      ctx.fillStyle = pulse ? '#ff3b5c' : '#ff7a92';
-      ctx.fillRect(rx - r3, ry - r3, r3 * 2, r3 * 2);
-      if (inRange && pulse) {
-        ctx.strokeStyle = 'rgba(255, 59, 92, 0.65)';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(rx - r6, ry - r6, r6 * 2, r6 * 2);
+      if (!ok) continue;
+      target.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < 6; i++) target.lineTo(pts[i].x, pts[i].y);
+      target.closePath();
+      if (!explored) {
+        const sv = hash2(q * 11, r * 17);
+        if (sv > 0.6 && Math.sin(t * 2.5 + q + r) > 0.25) {
+          pathStars.rect(cc.x + (sv - 0.7) * 20 * z * cc.s, cc.y - (sv - 0.6) * 10 * z * cc.s, 1.5, 1.5);
+        }
       }
     }
-    ctx.restore();
+  }
+  c.fillStyle = 'rgba(3,6,15,0.84)';
+  c.fill(pathUnexplored);
+  c.strokeStyle = 'rgba(40,70,130,0.5)';
+  c.lineWidth = 1;
+  c.stroke(pathUnexplored);
+  c.fillStyle = '#8ea8d8';
+  c.fill(pathStars);
+  c.fillStyle = 'rgba(0,229,255,0.07)';
+  c.fill(pathNear);
+  c.strokeStyle = 'rgba(0,229,255,0.4)';
+  c.stroke(pathNear);
+  c.strokeStyle = 'rgba(0,229,255,0.12)';
+  c.stroke(pathFar);
+
+  // 遠景霧化（水平線漸隱到星空）
+  if (sinP > 0.05) {
+    const fadeH = H * (0.25 + 0.2 * sinP);
+    const fg = c.createLinearGradient(0, groundTop, 0, groundTop + fadeH);
+    fg.addColorStop(0, 'rgba(6,12,30,0.95)');
+    fg.addColorStop(1, 'rgba(6,12,30,0)');
+    c.fillStyle = fg;
+    c.fillRect(0, groundTop, W, fadeH);
+    if (farY > 0) {
+      c.fillStyle = 'rgba(0,229,255,0.35)';
+      c.fillRect(0, farY, W, 1);
+    }
+  }
+
+  // ── 4. POI 精靈（遠 → 近排序）──
+  const screenObjects: ScreenObject[] = [];
+  const drawList: Array<{ obj: typeof State.mapObjects[number]; x: number; y: number; s: number; inRange: boolean }> = [];
+  for (const obj of State.mapObjects) {
+    if (!State.exploredHexes.has(hexKey(obj.q, obj.r))) continue;
+    const p = proj((obj.lng - 114.1772) * 14000, (22.3027 - obj.lat) * 14000);
+    if (!p || p.x < -60 || p.x > W + 60 || p.y < -80 || p.y > H + 60) continue;
+    drawList.push({ obj, x: p.x, y: p.y, s: p.s, inRange: hexDistance(curHex.q, curHex.r, obj.q, obj.r) <= INTERACT_HEX_RANGE });
+  }
+  drawList.sort((a, b) => a.y - b.y);
+  const sizeBase = Math.max(0.75, Math.min(1.4, z)) * 1.05;
+  for (const d of drawList) {
+    const u = sizeBase * d.s;
+    const { obj } = d;
+    const shRy = 6 * u * Math.max(0.4, cosP);
+    c.save();
+    if (!d.inRange) c.globalAlpha = 0.45;
+    if (obj.type === 'ruin') {
+      drawGroundShadow(c, d.x, d.y, 13 * u, shRy, 'rgba(0,0,0,0.45)');
+      drawRuinSprite(c, d.x, d.y, u, t);
+    } else if (obj.type === 'station') {
+      const ready = (Date.now() - (obj.lastUsedAt || 0)) >= 20 * 60 * 1000;
+      drawGroundShadow(c, d.x, d.y, 15 * u, shRy, 'rgba(0,0,0,0.45)');
+      drawStationSprite(c, d.x, d.y, u, t, ready);
+    } else {
+      drawGroundShadow(c, d.x, d.y, 11 * u, shRy * 0.8, 'rgba(0,0,0,0.35)');
+      if (d.inRange) {
+        const pr = 0.5 + 0.5 * Math.sin(t * 4);
+        c.strokeStyle = `rgba(255,59,92,${0.35 + pr * 0.4})`;
+        c.lineWidth = Math.max(1, u);
+        c.beginPath(); c.ellipse(d.x, d.y, (14 + pr * 4) * u, (14 + pr * 4) * u * Math.max(0.4, cosP) * 0.9, 0, 0, Math.PI * 2); c.stroke();
+      }
+      drawEnemySprite(c, d.x, d.y, u, t);
+    }
+    c.restore();
+    const hitY = d.y - 16 * u;
+    screenObjects.push({ obj, sx: d.x, sy: hitY, cssX: d.x, cssY: hitY });
   }
   screenObjectsCache = screenObjects;
 
-  // 4. AOE H3 六角戰爭迷霧層
-  const scaledHex = HEX_SIZE * z;
-  const rangeQ = Math.ceil(mapW / (scaledHex * 1.4)) + 2;
-  const rangeR = Math.ceil(mapH / (scaledHex * 1.4)) + 2;
-
-  for (let r = curHex.r - rangeR; r <= curHex.r + rangeR; r++) {
-    for (let q = curHex.q - rangeQ; q <= curHex.q + rangeQ; q++) {
-      const hwx = HEX_SIZE * (Math.sqrt(3) * q + Math.sqrt(3) / 2 * r);
-      const hwy = HEX_SIZE * (3 / 2 * r);
-      const sx = cx + (hwx - px) * z;
-      const sy = cy + (hwy - py) * z;
-      if (sx < -scaledHex * 2 || sx > mapW + scaledHex * 2 || sy < -scaledHex * 2 || sy > mapH + scaledHex * 2) continue;
-
-      const explored = State.exploredHexes.has(hexKey(q, r));
-      const distHex = hexDistance(curHex.q, curHex.r, q, r);
-      traceHex(ctx, sx, sy, Math.max(2, scaledHex - 0.3));
-      if (!explored) {
-        ctx.fillStyle = '#03060f';
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(25, 42, 78, 0.6)';
-        ctx.lineWidth = 1;
-        ctx.stroke();
-        // 閃爍像素星塵
-        const sv = hash2(q * 11, r * 17);
-        if (sv > 0.6 && Math.sin(t * 2.5 + q + r) > 0.25) {
-          ctx.fillStyle = sv > 0.85 ? '#00e5ff' : '#8ea8d8';
-          ctx.fillRect(Math.round(sx + (sv - 0.7) * 20 * z), Math.round(sy - (sv - 0.6) * 14 * z), 1, 1);
-        }
-      } else if (distHex <= INTERACT_HEX_RANGE) {
-        ctx.strokeStyle = distHex === INTERACT_HEX_RANGE ? 'rgba(0, 229, 255, 0.42)' : 'rgba(0, 229, 255, 0.22)';
-        ctx.lineWidth = 1;
-        ctx.stroke();
-      } else {
-        ctx.strokeStyle = 'rgba(0, 229, 255, 0.12)';
-        ctx.lineWidth = 1;
-        ctx.stroke();
-      }
+  // ── 5. 點擊範圍預覽 + 主艦 ──
+  if (showHitboxPreview) {
+    c.save();
+    c.lineWidth = 1.5;
+    c.setLineDash([4, 3]);
+    for (const item of screenObjects) {
+      const inRange = hexDistance(curHex.q, curHex.r, item.obj.q, item.obj.r) <= INTERACT_HEX_RANGE;
+      c.strokeStyle = !inRange
+        ? 'rgba(140, 160, 185, 0.45)'
+        : item.obj.type === 'ruin' ? 'rgba(255, 190, 59, 0.85)'
+        : item.obj.type === 'station' ? 'rgba(56, 242, 141, 0.85)'
+        : 'rgba(255, 59, 92, 0.85)';
+      c.fillStyle = !inRange
+        ? 'rgba(140, 160, 185, 0.06)'
+        : item.obj.type === 'ruin' ? 'rgba(255, 190, 59, 0.12)'
+        : item.obj.type === 'station' ? 'rgba(56, 242, 141, 0.12)'
+        : 'rgba(255, 59, 92, 0.12)';
+      c.beginPath();
+      c.arc(item.cssX, item.cssY, poiHitRadiusCss, 0, Math.PI * 2);
+      c.fill();
+      c.stroke();
     }
+    c.restore();
   }
-
-  // 5. 在高清晰度疊層畫布繪製主艦與可選點擊範圍預覽圈
-  if (ov && ov.width && ov.height) {
-    const octx = ov.getContext('2d');
-    if (octx) {
-      octx.clearRect(0, 0, ov.width, ov.height);
-      octx.imageSmoothingEnabled = false;
-      if (showHitboxPreview) {
-        octx.save();
-        octx.lineWidth = 1.5;
-        octx.setLineDash([4, 3]);
-        for (const item of screenObjects) {
-          const inRange = hexDistance(curHex.q, curHex.r, item.obj.q, item.obj.r) <= INTERACT_HEX_RANGE;
-          octx.strokeStyle = !inRange
-            ? 'rgba(140, 160, 185, 0.45)'
-            : item.obj.type === 'ruin'
-              ? 'rgba(255, 190, 59, 0.85)'
-              : item.obj.type === 'station'
-                ? 'rgba(56, 242, 141, 0.85)'
-                : 'rgba(255, 59, 92, 0.85)';
-          octx.fillStyle = !inRange
-            ? 'rgba(140, 160, 185, 0.06)'
-            : item.obj.type === 'ruin'
-              ? 'rgba(255, 190, 59, 0.12)'
-              : item.obj.type === 'station'
-                ? 'rgba(56, 242, 141, 0.12)'
-                : 'rgba(255, 59, 92, 0.12)';
-          octx.beginPath();
-          octx.arc(item.cssX, item.cssY, poiHitRadiusCss, 0, Math.PI * 2);
-          octx.fill();
-          octx.stroke();
-        }
-        octx.restore();
-      }
-      drawMapPlayerFlagship(octx, ov.width / 2, ov.height / 2, t, true);
-    }
-  } else {
-    drawMapPlayerFlagship(ctx, cx, cy, t, false);
-  }
+  drawMapPlayerFlagship(c, cx, cy, t, true, mapPitch);
 }
 
 export function startMapLoop(): void {
@@ -771,6 +1005,19 @@ export function initMapView(): void {
 
   // 綁定地圖縮放按鈕與事件可點擊範圍控制面板
   setMapZoom(mapZoom);
+  setMapPitch(mapPitch);
+  document.getElementById('tilt-up-btn')?.addEventListener('click', (e) => {
+    e.stopPropagation(); SFX.unlock(); SFX.click();
+    setMapPitch(mapPitch + MAP_PITCH_STEP);
+  });
+  document.getElementById('tilt-down-btn')?.addEventListener('click', (e) => {
+    e.stopPropagation(); SFX.unlock(); SFX.click();
+    setMapPitch(mapPitch - MAP_PITCH_STEP);
+  });
+  document.getElementById('tilt-readout')?.addEventListener('click', (e) => {
+    e.stopPropagation(); SFX.unlock(); SFX.click();
+    setMapPitch(MAP_PITCH_DEFAULT);
+  });
   setPoiHitRadius(poiHitRadiusCss);
 
   document.getElementById('zoom-in-btn')?.addEventListener('click', (e) => {
