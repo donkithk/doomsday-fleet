@@ -43,6 +43,8 @@ const MAP_PITCH_STEP = 10;
 const MAP_PITCH_DEFAULT = 40;
 const MAP_PITCH_STORAGE_KEY = 'df_map_pitch';
 let mapPitch = MAP_PITCH_DEFAULT;
+let mapYaw = 0; // 地圖旋轉（弧度），兩指轉動
+let lastPinchAngle = 0;
 let mapZoom = 1.0;
 let poiHitRadiusCss = POI_HIT_RADIUS_DEFAULT;
 let showHitboxPreview = false;
@@ -90,6 +92,15 @@ export function setMapPitch(next: number): void {
   } catch (_) {}
   const el = document.getElementById('tilt-readout');
   if (el) el.textContent = `${mapPitch}°`;
+}
+
+export function setMapYaw(next: number): void {
+  let y = next;
+  while (y > Math.PI) y -= Math.PI * 2;
+  while (y <= -Math.PI) y += Math.PI * 2;
+  mapYaw = y;
+  const el = document.getElementById('yaw-reset-btn');
+  if (el) el.textContent = `🧭${Math.round(mapYaw * 180 / Math.PI)}°`;
 }
 
 export function setPoiHitRadius(px: number): void {
@@ -321,11 +332,17 @@ function traceHex(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: numb
   ctx.closePath();
 }
 
-function drawMapPlayerFlagship(ctx: CanvasRenderingContext2D, cx: number, cy: number, t: number, hiRes = false, pitch = 0): void {
+let shipSpriteCv: HTMLCanvasElement | null = null;
+let shipSpriteDark: HTMLCanvasElement | null = null;
+
+function drawMapPlayerFlagship(ctx: CanvasRenderingContext2D, cx: number, cy: number, t: number, hiRes = false, pitch = 0, yaw = 0): void {
   const f = Math.floor(t * 10) % 2;
+  const pr = pitch * Math.PI / 180;
+  const k = 0.4 + 0.6 * Math.cos(pr);
   ctx.save();
   ctx.translate(cx, cy);
-  ctx.scale(1, 0.4 + 0.6 * Math.cos(pitch * Math.PI / 180));
+  ctx.save();
+  ctx.scale(1, k);
   // 自動被動雷達掃描波（隨移動與時間持續脈衝）
   const sweep = (t * 0.75) % 1;
   const sweepR = (hiRes ? 20 : 8) + Math.round(sweep * (hiRes ? 72 : 26));
@@ -341,6 +358,12 @@ function drawMapPlayerFlagship(ctx: CanvasRenderingContext2D, cx: number, cy: nu
     ctx.stroke();
     State.radarPulse = Math.max(0, State.radarPulse - 0.03);
   }
+  // 地面陰影
+  ctx.fillStyle = 'rgba(0,0,0,0.4)';
+  ctx.beginPath();
+  ctx.ellipse(0, 0, hiRes ? 30 : 12, hiRes ? 20 : 8, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
 
   // 平滑插值轉向至目標角度
   let diff = State.targetHeading - State.playerHeading;
@@ -348,24 +371,60 @@ function drawMapPlayerFlagship(ctx: CanvasRenderingContext2D, cx: number, cy: nu
   while (diff < -Math.PI) diff += Math.PI * 2;
   State.playerHeading += diff * 0.22;
 
-  // 同步玩家實際主艦外觀（依移動方向旋轉，drawPixelShip 原圖朝右）
-  ctx.rotate(State.playerHeading);
+  // 先將主艦畫到離屏畫布（朝右），再以「疊層」方式做出立體厚度
+  const SZ = 128;
+  if (!shipSpriteCv) {
+    shipSpriteCv = document.createElement('canvas');
+    shipSpriteDark = document.createElement('canvas');
+    shipSpriteCv.width = shipSpriteCv.height = SZ;
+    shipSpriteDark!.width = shipSpriteDark!.height = SZ;
+  }
+  const sc = shipSpriteCv.getContext('2d')!;
+  sc.clearRect(0, 0, SZ, SZ);
+  sc.imageSmoothingEnabled = false;
+  sc.save();
+  sc.translate(SZ / 2, SZ / 2);
   const flagship = State.fleet.capital[0];
+  const opts = { scale: hiRes ? 1.25 : 0.9, flicker: f ? 0.9 : 0.35 };
   if (flagship && flagship.loadOut) {
     const hullP = flagship.loadOut.hull ? PART_BY_ID[flagship.loadOut.hull] : null;
     const armorP = flagship.loadOut.armor ? PART_BY_ID[flagship.loadOut.armor] : null;
     const w1P = flagship.loadOut.weapon1 ? PART_BY_ID[flagship.loadOut.weapon1] : null;
-    drawPixelShip(ctx, 0, 0, {
+    drawPixelShip(sc, 0, 0, {
       cls: 'capital',
       hullColor: hullP ? hullP.color : '#6ea8fe',
       hullStyle: hullP ? hullP.style : '',
       armorColor: armorP ? armorP.color : null,
       weaponColor: w1P ? w1P.color : '#00e5ff',
       size: 1
-    }, { scale: hiRes ? 1.25 : 0.9, flicker: f ? 0.9 : 0.35 });
+    }, opts);
   } else {
-    drawPixelShip(ctx, 0, 0, { cls: 'capital', hullColor: '#6ea8fe', size: 1 }, { scale: hiRes ? 1.25 : 0.9, flicker: f ? 0.9 : 0.35 });
+    drawPixelShip(sc, 0, 0, { cls: 'capital', hullColor: '#6ea8fe', size: 1 }, opts);
   }
+  sc.restore();
+  const dc = shipSpriteDark!.getContext('2d')!;
+  dc.clearRect(0, 0, SZ, SZ);
+  dc.globalCompositeOperation = 'source-over';
+  dc.drawImage(shipSpriteCv, 0, 0);
+  dc.globalCompositeOperation = 'source-atop';
+  dc.fillStyle = 'rgba(2,6,24,0.55)';
+  dc.fillRect(0, 0, SZ, SZ);
+  dc.globalCompositeOperation = 'source-over';
+
+  const layers = hiRes ? 7 : 4;
+  const lift = (hiRes ? 1.5 : 0.6) * Math.sin(pr);
+  const ang = State.playerHeading + yaw;
+  const prevSmooth = ctx.imageSmoothingEnabled;
+  ctx.imageSmoothingEnabled = false;
+  for (let i = 0; i < layers; i++) {
+    ctx.save();
+    ctx.translate(0, -i * lift - (hiRes ? 6 : 2) * Math.sin(pr));
+    ctx.scale(1, k);
+    ctx.rotate(ang);
+    ctx.drawImage(i === layers - 1 ? shipSpriteCv : shipSpriteDark!, -SZ / 2, -SZ / 2);
+    ctx.restore();
+  }
+  ctx.imageSmoothingEnabled = prevSmooth;
   ctx.restore();
 }
 
@@ -517,7 +576,7 @@ function renderMapFrame(ts: number): void {
 
   const octx = ov && ov.width && ov.height ? ov.getContext('2d') : null;
   if (!ov || !octx) {
-    drawMapPlayerFlagship(ctx, mapW / 2, mapH / 2, t, false, 0);
+    drawMapPlayerFlagship(ctx, mapW / 2, mapH / 2, t, false, 0, 0);
     return;
   }
   const c = octx;
@@ -539,9 +598,13 @@ function renderMapFrame(ts: number): void {
   const cy = H / 2 + H * 0.1 * sinP;
 
   // 世界座標 → 螢幕（傾斜透視）。far = 遠景縮小，null = 超出可視範圍
+  const yawC = Math.cos(mapYaw);
+  const yawS = Math.sin(mapYaw);
   const proj = (wx: number, wy: number): { x: number; y: number; s: number } | null => {
-    const dx = (wx - px) * z;
-    const dy = (wy - py) * z;
+    const ddx = (wx - px) * z;
+    const ddy = (wy - py) * z;
+    const dx = ddx * yawC - ddy * yawS;
+    const dy = ddx * yawS + ddy * yawC;
     const denom = 1 - dy * sinP / D;
     if (denom < DENOM_MIN || denom > DENOM_MAX * 1.5) return null;
     const s = 1 / denom;
@@ -587,8 +650,16 @@ function renderMapFrame(ts: number): void {
   c.fillRect(0, groundTop, W, H - groundTop);
 
   const T = 40;
-  const gyMin = Math.floor((py - farWorld) / T);
-  const gyMax = Math.ceil((py + nearWorld) / T);
+  const yawRotated = Math.abs(mapYaw) > 0.001;
+  const halfWorldX = (W / 2 + 60) * DENOM_MAX / z;
+  const Rw = Math.min(Math.hypot(Math.max(farWorld, nearWorld), halfWorldX), 2600);
+  const extXw = yawRotated ? Rw : halfWorldX;
+  const extYfar = yawRotated ? Rw : farWorld;
+  const extYnear = yawRotated ? Rw : nearWorld;
+  const gyMin = Math.floor((py - extYfar) / T);
+  const gyMax = Math.ceil((py + extYnear) / T);
+  const gxCenter = Math.floor(px / T);
+  const gxHalf = Math.ceil(extXw / T) + 1;
   const curHex = worldToHex(State.playerPos.lat, State.playerPos.lng);
   const exploredAt = (wx: number, wy: number): boolean => {
     const qf = (Math.sqrt(3) / 3 * wx - wy / 3) / HEX_SIZE;
@@ -597,81 +668,95 @@ function renderMapFrame(ts: number): void {
     return State.exploredHexes.has(hexKey(h.q, h.r));
   };
 
-  // 航道（發光青色線）
+  // 航道（發光青色線，沿線取樣以支援旋轉）
   c.lineWidth = 1;
-  const gxHalf = Math.ceil(((W / 2 + 60) * DENOM_MAX / z) / T) + 1;
-  const gxCenter = Math.floor(px / T);
   c.strokeStyle = 'rgba(0,229,255,0.22)';
   c.beginPath();
+  const SAMPLE = 120;
   for (let gx = gxCenter - gxHalf; gx <= gxCenter + gxHalf; gx++) {
     if (Math.abs(gx) % 4 !== 0) continue;
-    const a = proj(gx * T, py - farWorld);
-    const b = proj(gx * T, py + nearWorld);
-    if (a && b) { c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); }
+    let pen = false;
+    for (let wy = py - extYfar; wy <= py + extYnear; wy += SAMPLE) {
+      const p = proj(gx * T, wy);
+      if (!p) { pen = false; continue; }
+      if (pen) c.lineTo(p.x, p.y); else { c.moveTo(p.x, p.y); pen = true; }
+    }
   }
   for (let gy = gyMin; gy <= gyMax; gy++) {
     if (Math.abs(gy) % 4 !== 0) continue;
-    const dyW = gy * T - py;
-    const denom = 1 - dyW * z * sinP / D;
-    if (denom < DENOM_MIN || denom > DENOM_MAX) continue;
-    const half = ((W / 2 + 60) * denom / z);
-    const a = proj(px - half, gy * T);
-    const b = proj(px + half, gy * T);
-    if (a && b) { c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); }
+    let pen = false;
+    for (let wx = px - extXw; wx <= px + extXw; wx += SAMPLE) {
+      const p = proj(wx, gy * T);
+      if (!p) { pen = false; continue; }
+      if (pen) c.lineTo(p.x, p.y); else { c.moveTo(p.x, p.y); pen = true; }
+    }
   }
   c.stroke();
 
-  // 廢墟立體建築（由遠到近排序）
+  // 廢墟立體建築（依螢幕深度由遠到近排序）
   const inset = 6;
   const hFactor = 0.15 + 0.85 * sinP;
+  const tiles: Array<{ gx: number; gy: number; depth: number }> = [];
   for (let gy = gyMin; gy <= gyMax; gy++) {
-    const wy0 = gy * T;
-    const dyW = (wy0 + T / 2 - py) * z;
-    const denomRow = 1 - dyW * sinP / D;
-    if (denomRow < DENOM_MIN || denomRow > DENOM_MAX) continue;
-    const halfCols = Math.ceil(((W / 2 + 60) * denomRow / z) / T) + 1;
-    for (let gx = gxCenter - halfCols; gx <= gxCenter + halfCols; gx++) {
-      const v = hash2(gx, gy);
-      const harbourBand = Math.sin(gx * 0.19) * 1.4 * 2.5;
-      const isWater = Math.abs(gy - harbourBand) < 2.2 * 0.8;
+    for (let gx = gxCenter - gxHalf; gx <= gxCenter + gxHalf; gx++) {
       const wx0 = gx * T;
+      const wy0 = gy * T;
       if (!exploredAt(wx0 + T / 2, wy0 + T / 2)) continue;
-      const A = proj(wx0 + inset, wy0 + inset);
-      const B = proj(wx0 + T - inset, wy0 + inset);
-      const C = proj(wx0 + T - inset, wy0 + T - inset);
-      const Dd = proj(wx0 + inset, wy0 + T - inset);
-      if (!A || !B || !C || !Dd) continue;
-      if (Math.max(A.x, B.x, C.x, Dd.x) < -20 || Math.min(A.x, B.x, C.x, Dd.x) > W + 20) continue;
-      if (isWater) {
-        c.fillStyle = 'rgba(20,90,160,0.3)';
-        c.beginPath(); c.moveTo(A.x, A.y); c.lineTo(B.x, B.y); c.lineTo(C.x, C.y); c.lineTo(Dd.x, Dd.y); c.closePath(); c.fill();
-        continue;
-      }
-      if (v <= 0.34) continue;
-      const hgt = (10 + v * 34) * z * hFactor * C.s;
-      const tall = v > 0.72;
-      // 正面 + 側面
-      c.fillStyle = tall ? '#2a2044' : '#1d1632';
-      c.beginPath(); c.moveTo(Dd.x, Dd.y); c.lineTo(C.x, C.y); c.lineTo(C.x, C.y - hgt); c.lineTo(Dd.x, Dd.y - hgt); c.closePath(); c.fill();
-      const sideX = (A.x + B.x) / 2 < cx ? B : A;
-      const sideN = (A.x + B.x) / 2 < cx ? C : Dd;
-      c.fillStyle = '#150f26';
-      c.beginPath(); c.moveTo(sideX.x, sideX.y); c.lineTo(sideN.x, sideN.y); c.lineTo(sideN.x, sideN.y - hgt); c.lineTo(sideX.x, sideX.y - hgt); c.closePath(); c.fill();
-      // 頂面
-      c.fillStyle = tall ? '#5a4784' : '#3d3159';
-      c.beginPath(); c.moveTo(A.x, A.y - hgt); c.lineTo(B.x, B.y - hgt); c.lineTo(C.x, C.y - hgt); c.lineTo(Dd.x, Dd.y - hgt); c.closePath(); c.fill();
-      if (v > 0.85) {
-        c.strokeStyle = 'rgba(0,229,255,0.55)';
-        c.beginPath(); c.moveTo(Dd.x, Dd.y - hgt); c.lineTo(C.x, C.y - hgt); c.stroke();
-      }
+      const pc = proj(wx0 + T / 2, wy0 + T / 2);
+      if (!pc || pc.x < -80 || pc.x > W + 80 || pc.y < -120 || pc.y > H + 80) continue;
+      tiles.push({ gx, gy, depth: pc.y });
+    }
+  }
+  tiles.sort((a, b) => a.depth - b.depth);
+  for (const tl of tiles) {
+    const { gx, gy } = tl;
+    const v = hash2(gx, gy);
+    const harbourBand = Math.sin(gx * 0.19) * 1.4 * 2.5;
+    const isWater = Math.abs(gy - harbourBand) < 2.2 * 0.8;
+    const wx0 = gx * T;
+    const wy0 = gy * T;
+    const corners = [
+      proj(wx0 + inset, wy0 + inset),
+      proj(wx0 + T - inset, wy0 + inset),
+      proj(wx0 + T - inset, wy0 + T - inset),
+      proj(wx0 + inset, wy0 + T - inset),
+    ];
+    if (corners.some(p => !p)) continue;
+    const P = corners as Array<{ x: number; y: number; s: number }>;
+    if (isWater) {
+      c.fillStyle = 'rgba(20,90,160,0.3)';
+      c.beginPath(); c.moveTo(P[0].x, P[0].y); for (let i = 1; i < 4; i++) c.lineTo(P[i].x, P[i].y); c.closePath(); c.fill();
+      continue;
+    }
+    if (v <= 0.34) continue;
+    const avgS = (P[0].s + P[1].s + P[2].s + P[3].s) / 4;
+    const hgt = (10 + v * 34) * z * hFactor * avgS;
+    const tall = v > 0.72;
+    const mcx = (P[0].x + P[1].x + P[2].x + P[3].x) / 4;
+    const mcy = (P[0].y + P[1].y + P[2].y + P[3].y) / 4;
+    for (let i = 0; i < 4; i++) {
+      const a = P[i];
+      const b = P[(i + 1) % 4];
+      const mx = (a.x + b.x) / 2 - mcx;
+      const my = (a.y + b.y) / 2 - mcy;
+      if (my <= 0.5 && Math.abs(mx) < Math.abs(my) * 2) continue;
+      if (my <= 0 && Math.abs(my) >= Math.abs(mx)) continue;
+      c.fillStyle = Math.abs(my) > Math.abs(mx) ? (tall ? '#2a2044' : '#1d1632') : '#150f26';
+      c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); c.lineTo(b.x, b.y - hgt); c.lineTo(a.x, a.y - hgt); c.closePath(); c.fill();
+    }
+    c.fillStyle = tall ? '#5a4784' : '#3d3159';
+    c.beginPath(); c.moveTo(P[0].x, P[0].y - hgt); for (let i = 1; i < 4; i++) c.lineTo(P[i].x, P[i].y - hgt); c.closePath(); c.fill();
+    if (v > 0.85) {
+      c.strokeStyle = 'rgba(0,229,255,0.55)';
+      c.beginPath(); c.moveTo(P[0].x, P[0].y - hgt); for (let i = 1; i < 4; i++) c.lineTo(P[i].x, P[i].y - hgt); c.closePath(); c.stroke();
     }
   }
 
   // ── 3. 六角戰爭迷霧（批次繪製）──
   const hexExtent = 1.4 * D;
-  const rMin = Math.floor((py - farWorld) / (1.5 * HEX_SIZE)) - 1;
-  const rMax = Math.ceil((py + nearWorld) / (1.5 * HEX_SIZE)) + 1;
-  const hexHalfCols = Math.ceil(((W / 2 + 60) * DENOM_MAX / z) / (HEX_SIZE * 1.73)) + 2;
+  const rMin = Math.floor((py - extYfar) / (1.5 * HEX_SIZE)) - 1;
+  const rMax = Math.ceil((py + extYnear) / (1.5 * HEX_SIZE)) + 1;
+  const hexHalfCols = Math.ceil(extXw / (HEX_SIZE * 1.73)) + 2;
   void hexExtent;
   const pathUnexplored = new Path2D();
   const pathNear = new Path2D();
@@ -799,7 +884,7 @@ function renderMapFrame(ts: number): void {
     }
     c.restore();
   }
-  drawMapPlayerFlagship(c, cx, cy, t, true, mapPitch);
+  drawMapPlayerFlagship(c, cx, cy, t, true, mapPitch, mapYaw);
 }
 
 export function startMapLoop(): void {
@@ -1006,6 +1091,17 @@ export function initMapView(): void {
   // 綁定地圖縮放按鈕與事件可點擊範圍控制面板
   setMapZoom(mapZoom);
   setMapPitch(mapPitch);
+  setMapYaw(mapYaw);
+  document.getElementById('yaw-reset-btn')?.addEventListener('click', (e) => {
+    e.stopPropagation(); SFX.unlock(); SFX.click();
+    setMapYaw(0);
+  });
+  // 桌面版：Shift + 滾輪 / Q、E 旋轉地圖
+  window.addEventListener('keydown', (e) => {
+    if (State.activeTab !== 'explore') return;
+    if (e.key === 'q' || e.key === 'Q') setMapYaw(mapYaw - Math.PI / 12);
+    if (e.key === 'e' || e.key === 'E') setMapYaw(mapYaw + Math.PI / 12);
+  });
   document.getElementById('tilt-up-btn')?.addEventListener('click', (e) => {
     e.stopPropagation(); SFX.unlock(); SFX.click();
     setMapPitch(mapPitch + MAP_PITCH_STEP);
@@ -1077,6 +1173,7 @@ export function initMapView(): void {
       isPinching = true;
       const [t0, t1] = [e.touches[0], e.touches[1]];
       lastPinchDist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+      lastPinchAngle = Math.atan2(t1.clientY - t0.clientY, t1.clientX - t0.clientX);
     }
   }, { passive: true });
   mapCanvas.addEventListener('touchmove', (e) => {
@@ -1089,6 +1186,13 @@ export function initMapView(): void {
         setMapZoom(mapZoom * ratio);
       }
       lastPinchDist = dist;
+      // 兩指轉動 → 旋轉地圖
+      const ang = Math.atan2(t1.clientY - t0.clientY, t1.clientX - t0.clientX);
+      let dA = ang - lastPinchAngle;
+      while (dA > Math.PI) dA -= Math.PI * 2;
+      while (dA < -Math.PI) dA += Math.PI * 2;
+      lastPinchAngle = ang;
+      if (dist > 30) setMapYaw(mapYaw + dA);
     }
   }, { passive: false });
   mapCanvas.addEventListener('touchend', (e) => {
