@@ -133,9 +133,17 @@ function axialRound(q: number, r: number): { q: number; r: number } {
   return { q: rq, r: rr };
 }
 
+export const INTERACT_HEX_RANGE = 2; // 玩家主艦周圍最多 2 格六角形範圍內先可點擊互動
+
 function hexNeighbors(q: number, r: number): Array<{ q: number; r: number }> {
   const dirs = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
   return dirs.map(([dq, dr]) => ({ q: q + dq, r: r + dr }));
+}
+
+function hexDistance(q1: number, r1: number, q2: number, r2: number): number {
+  const s1 = -q1 - r1;
+  const s2 = -q2 - r2;
+  return Math.max(Math.abs(q1 - q2), Math.abs(r1 - r2), Math.abs(s1 - s2));
 }
 
 // 偽隨機雜訊，用來生成穩定的「深空暗藍水域 / 廢墟紫灰建築 / 發光青色航道」
@@ -420,7 +428,8 @@ function renderMapFrame(ts: number): void {
     }
   }
 
-  // 3. 繪製已探索區域周圍的可點擊物件
+  // 3. 繪製已探索區域周圍的可點擊物件（超過 2 格範圍會變暗顯示不可點擊）
+  const curHex = worldToHex(State.playerPos.lat, State.playerPos.lng);
   const screenObjects: ScreenObject[] = [];
   const iconScale = Math.max(0.75, Math.min(1.35, z));
   for (const obj of State.mapObjects) {
@@ -430,12 +439,16 @@ function renderMapFrame(ts: number): void {
     const hk = hexKey(obj.q, obj.r);
     if (!State.exploredHexes.has(hk)) continue;
 
+    const inRange = hexDistance(curHex.q, curHex.r, obj.q, obj.r) <= INTERACT_HEX_RANGE;
     const rx = Math.round(ox);
     const ry = Math.round(oy);
     screenObjects.push({ obj, sx: rx, sy: ry, cssX: ox * scaleX, cssY: oy * scaleY });
 
+    ctx.save();
+    if (!inRange) ctx.globalAlpha = 0.42;
+
     if (obj.type === 'ruin') {
-      const bob = Math.sin(t * 3 + rx) > 0 ? 0 : -1;
+      const bob = inRange && Math.sin(t * 3 + rx) > 0 ? 0 : -1;
       const r3 = Math.max(2, Math.round(3 * iconScale));
       const r2 = Math.max(1, Math.round(2 * iconScale));
       ctx.fillStyle = '#7c5c10';
@@ -454,7 +467,7 @@ function renderMapFrame(ts: number): void {
       ctx.fillStyle = ready ? '#38f28d' : '#64748b';
       ctx.fillRect(rx - 1, ry - r3, 2, r3 * 2);
       ctx.fillRect(rx - r3, ry - 1, r3 * 2, 2);
-      if (ready && Math.floor(t * 2) % 2 === 0) {
+      if (inRange && ready && Math.floor(t * 2) % 2 === 0) {
         ctx.strokeStyle = 'rgba(56, 242, 141, 0.7)';
         ctx.lineWidth = 1;
         ctx.strokeRect(rx - r6, ry - r6, r6 * 2, r6 * 2);
@@ -465,17 +478,17 @@ function renderMapFrame(ts: number): void {
       const r6 = Math.max(5, Math.round(6 * iconScale));
       ctx.fillStyle = pulse ? '#ff3b5c' : '#ff7a92';
       ctx.fillRect(rx - r3, ry - r3, r3 * 2, r3 * 2);
-      if (pulse) {
+      if (inRange && pulse) {
         ctx.strokeStyle = 'rgba(255, 59, 92, 0.65)';
         ctx.lineWidth = 1;
         ctx.strokeRect(rx - r6, ry - r6, r6 * 2, r6 * 2);
       }
     }
+    ctx.restore();
   }
   screenObjectsCache = screenObjects;
 
   // 4. AOE H3 六角戰爭迷霧層
-  const curHex = worldToHex(State.playerPos.lat, State.playerPos.lng);
   const scaledHex = HEX_SIZE * z;
   const rangeQ = Math.ceil(mapW / (scaledHex * 1.4)) + 2;
   const rangeR = Math.ceil(mapH / (scaledHex * 1.4)) + 2;
@@ -489,6 +502,7 @@ function renderMapFrame(ts: number): void {
       if (sx < -scaledHex * 2 || sx > mapW + scaledHex * 2 || sy < -scaledHex * 2 || sy > mapH + scaledHex * 2) continue;
 
       const explored = State.exploredHexes.has(hexKey(q, r));
+      const distHex = hexDistance(curHex.q, curHex.r, q, r);
       traceHex(ctx, sx, sy, Math.max(2, scaledHex - 0.3));
       if (!explored) {
         ctx.fillStyle = '#03060f';
@@ -502,8 +516,12 @@ function renderMapFrame(ts: number): void {
           ctx.fillStyle = sv > 0.85 ? '#00e5ff' : '#8ea8d8';
           ctx.fillRect(Math.round(sx + (sv - 0.7) * 20 * z), Math.round(sy - (sv - 0.6) * 14 * z), 1, 1);
         }
+      } else if (distHex <= INTERACT_HEX_RANGE) {
+        ctx.strokeStyle = distHex === INTERACT_HEX_RANGE ? 'rgba(0, 229, 255, 0.42)' : 'rgba(0, 229, 255, 0.22)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
       } else {
-        ctx.strokeStyle = 'rgba(0, 229, 255, 0.16)';
+        ctx.strokeStyle = 'rgba(0, 229, 255, 0.12)';
         ctx.lineWidth = 1;
         ctx.stroke();
       }
@@ -521,14 +539,17 @@ function renderMapFrame(ts: number): void {
         octx.lineWidth = 1.5;
         octx.setLineDash([4, 3]);
         for (const item of screenObjects) {
-          octx.strokeStyle =
-            item.obj.type === 'ruin'
+          const inRange = hexDistance(curHex.q, curHex.r, item.obj.q, item.obj.r) <= INTERACT_HEX_RANGE;
+          octx.strokeStyle = !inRange
+            ? 'rgba(140, 160, 185, 0.45)'
+            : item.obj.type === 'ruin'
               ? 'rgba(255, 190, 59, 0.85)'
               : item.obj.type === 'station'
                 ? 'rgba(56, 242, 141, 0.85)'
                 : 'rgba(255, 59, 92, 0.85)';
-          octx.fillStyle =
-            item.obj.type === 'ruin'
+          octx.fillStyle = !inRange
+            ? 'rgba(140, 160, 185, 0.06)'
+            : item.obj.type === 'ruin'
               ? 'rgba(255, 190, 59, 0.12)'
               : item.obj.type === 'station'
                 ? 'rgba(56, 242, 141, 0.12)'
@@ -851,6 +872,13 @@ export function initMapView(): void {
     if (!hitItem) return;
 
     const item = hitItem;
+    const curHex = worldToHex(State.playerPos.lat, State.playerPos.lng);
+    const hexDist = hexDistance(curHex.q, curHex.r, item.obj.q, item.obj.r);
+    if (hexDist > INTERACT_HEX_RANGE) {
+      SFX.err();
+      toast(`距離過遠（${hexDist} 格），需移動至 ${INTERACT_HEX_RANGE} 格範圍內先可互動`, 'danger');
+      return;
+    }
     {
       {
         const sensorLv = getTechLv('ruin_sensor');
