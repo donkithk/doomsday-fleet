@@ -26,6 +26,14 @@ interface ScreenObject {
 
 const PIXEL_SCALE = 3; // 1/3 低解析度像素渲染
 const HEX_SIZE = 18;
+const ORIGIN_LAT = 22.3027;
+const ORIGIN_LNG = 114.1772;
+const HEX_METERS = 50; // 每格六角中心距 ≈ 50 米真實距離
+const METERS_PER_DEG_LAT = 111320;
+const METERS_PER_DEG_LNG = METERS_PER_DEG_LAT * Math.cos(ORIGIN_LAT * Math.PI / 180);
+const HEX_WORLD_SPACING = Math.sqrt(3) * HEX_SIZE;
+const WORLD_SCALE_LAT = HEX_WORLD_SPACING * METERS_PER_DEG_LAT / HEX_METERS;
+const WORLD_SCALE_LNG = HEX_WORLD_SPACING * METERS_PER_DEG_LNG / HEX_METERS;
 
 const MAP_ZOOM_MIN = 0.5;
 const MAP_ZOOM_MAX = 2.5;
@@ -132,10 +140,10 @@ interface DeviceMotionEventiOS extends DeviceMotionEvent {
   requestPermission?: () => Promise<'granted' | 'denied'>;
 }
 
-// 簡易六角網格座標系統 (模擬 H3 解析度層級，離線/跨環境皆可運作)
+// 簡易六角網格座標系統 (模擬 H3 解析度層級，每格中心距 ≈ 50 米真實距離)
 export function worldToHex(lat: number, lng: number): { q: number; r: number } {
-  const x = (lng - 114.1772) * 14000;
-  const y = (22.3027 - lat) * 14000;
+  const x = (lng - ORIGIN_LNG) * WORLD_SCALE_LNG;
+  const y = (ORIGIN_LAT - lat) * WORLD_SCALE_LAT;
   const q = (Math.sqrt(3) / 3 * x - 1 / 3 * y) / HEX_SIZE;
   const r = (2 / 3 * y) / HEX_SIZE;
   return axialRound(q, r);
@@ -145,8 +153,8 @@ export function hexToWorld(q: number, r: number): { lat: number; lng: number } {
   const x = HEX_SIZE * (Math.sqrt(3) * q + Math.sqrt(3) / 2 * r);
   const y = HEX_SIZE * (3 / 2 * r);
   return {
-    lat: 22.3027 - y / 14000,
-    lng: 114.1772 + x / 14000
+    lat: ORIGIN_LAT - y / WORLD_SCALE_LAT,
+    lng: ORIGIN_LNG + x / WORLD_SCALE_LNG
   };
 }
 
@@ -546,8 +554,8 @@ function renderMapFrame(ts: number): void {
   const DENOM_MIN = 0.35;
   const DENOM_MAX = 2.4;
 
-  const px = (State.playerPos.lng - 114.1772) * 14000;
-  const py = (22.3027 - State.playerPos.lat) * 14000;
+  const px = (State.playerPos.lng - ORIGIN_LNG) * WORLD_SCALE_LNG;
+  const py = (ORIGIN_LAT - State.playerPos.lat) * WORLD_SCALE_LAT;
   const cx = W / 2;
   const cy = H / 2 + H * 0.1 * sinP;
 
@@ -779,7 +787,9 @@ function renderMapFrame(ts: number): void {
   const drawList: Array<{ obj: typeof State.mapObjects[number]; x: number; y: number; s: number; inRange: boolean }> = [];
   for (const obj of State.mapObjects) {
     if (!State.exploredHexes.has(hexKey(obj.q, obj.r))) continue;
-    const p = proj((obj.lng - 114.1772) * 14000, (22.3027 - obj.lat) * 14000);
+    const owx = HEX_SIZE * (Math.sqrt(3) * obj.q + Math.sqrt(3) / 2 * obj.r);
+    const owy = HEX_SIZE * (3 / 2 * obj.r);
+    const p = proj(owx, owy);
     if (!p || p.x < -60 || p.x > W + 60 || p.y < -80 || p.y > H + 60) continue;
     drawList.push({ obj, x: p.x, y: p.y, s: p.s, inRange: hexDistance(curHex.q, curHex.r, obj.q, obj.r) <= INTERACT_HEX_RANGE });
   }
@@ -890,12 +900,13 @@ export function initMapView(): void {
   if (moveIntervalId !== null) clearInterval(moveIntervalId);
   moveIntervalId = setInterval(() => {
     if (State.activeTab !== 'explore' || Hooks.isBattleActive() || !State.simMode) return;
-    const step = 0.00024;
+    const stepLat = 3.4 / WORLD_SCALE_LAT;
+    const stepLng = 3.4 / WORLD_SCALE_LNG;
     let dx = 0, dy = 0;
-    if (moveState.up)    { State.playerPos.lat += step; dy -= 1; }
-    if (moveState.down)  { State.playerPos.lat -= step; dy += 1; }
-    if (moveState.left)  { State.playerPos.lng -= step; dx -= 1; }
-    if (moveState.right) { State.playerPos.lng += step; dx += 1; }
+    if (moveState.up)    { State.playerPos.lat += stepLat; dy -= 1; }
+    if (moveState.down)  { State.playerPos.lat -= stepLat; dy += 1; }
+    if (moveState.left)  { State.playerPos.lng -= stepLng; dx -= 1; }
+    if (moveState.right) { State.playerPos.lng += stepLng; dx += 1; }
     if (dx !== 0 || dy !== 0) {
       State.targetHeading = Math.atan2(dy, dx);
       addWalkingSteps(28); // 模擬移動同步累積鍛造動能步數
