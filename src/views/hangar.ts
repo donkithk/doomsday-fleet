@@ -23,6 +23,7 @@ import { SFX } from '../systems/sfx';
 import { drawPixelShip } from '../systems/sprites';
 import {
   FORGE_COST_STEPS,
+  Hooks,
   REFIT_COST_STEPS,
   State,
   addPart,
@@ -146,6 +147,7 @@ export function updateQueueDom(): void {
       }
       updateTopHUD();
       renderHangar();
+      Hooks.scheduleAutoSave('build_inject');
     });
   });
   box.querySelectorAll<HTMLButtonElement>('[data-finish]').forEach(btn => {
@@ -161,6 +163,7 @@ export function updateQueueDom(): void {
       }
       updateTopHUD();
       renderHangar();
+      Hooks.scheduleAutoSave('build_finish');
     });
   });
 }
@@ -321,6 +324,7 @@ function renderHangarBuild(container: HTMLElement): void {
         initDraftForClass(cls);
         updateTopHUD();
         renderHangar();
+        Hooks.scheduleAutoSave('build');
       }
     });
   }
@@ -335,6 +339,7 @@ function renderHangarBuild(container: HTMLElement): void {
         initDraftForClass(cls);
         updateTopHUD();
         renderHangar();
+        Hooks.scheduleAutoSave('build_batch');
       }
     });
   }
@@ -548,6 +553,7 @@ function renderHangarRefit(container: HTMLElement): void {
         updateTopHUD();
         toast(`已消耗 ${REFIT_COST_STEPS} 步鍛造動能，換裝 ${PART_BY_ID[newPid].name}`, 'success');
         renderHangar();
+        Hooks.scheduleAutoSave('refit');
       });
     });
     return;
@@ -753,6 +759,7 @@ function renderHangarTech(container: HTMLElement): void {
       toast(`↺ 已重置科技配點，退還 ${refund} 科技點`, 'success');
       updateTopHUD();
       renderHangar();
+      Hooks.scheduleAutoSave('tech_reset');
     });
   }
 
@@ -766,6 +773,7 @@ function renderHangarTech(container: HTMLElement): void {
       SFX.build();
       toast(`🔬 晉升成功！科技等級升至 Lv.${State.techLevel}，獲得 +2 科技點`, 'success');
       renderHangar();
+      Hooks.scheduleAutoSave('tech_promote');
     });
   }
 
@@ -793,6 +801,7 @@ function renderHangarTech(container: HTMLElement): void {
       toast(`🔬 ${td.name} 升至 Lv.${lv + 1}${maxedMsg}`, 'success');
       updateTopHUD();
       renderHangar();
+      Hooks.scheduleAutoSave('tech_upgrade');
     });
   });
 }
@@ -953,6 +962,7 @@ function renderHangarCrew(container: HTMLElement): void {
       toast(`✓ ${cand.name} 已加入艦隊${freeU ? `，並自動駐艦 ${freeU.name}` : ''}`, 'success');
       renderCrewPortraits();
       renderHangar();
+      Hooks.scheduleAutoSave('crew_hire');
     });
   });
 
@@ -964,6 +974,7 @@ function renderHangarCrew(container: HTMLElement): void {
       const cand = State.crewPool.splice(idx, 1)[0];
       toast(`已放棄候補人員 ${cand.name}`, 'info');
       renderHangar();
+      Hooks.scheduleAutoSave('crew_dismiss');
     });
   });
 
@@ -981,6 +992,7 @@ function renderHangarCrew(container: HTMLElement): void {
       cr.assignedUnitId = uid;
       SFX.click();
       renderHangar();
+      Hooks.scheduleAutoSave('crew_assign');
     });
   });
 }

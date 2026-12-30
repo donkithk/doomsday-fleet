@@ -195,6 +195,11 @@
       <div class="acct-subtitle">帳號綁定狀態</div>
       <div id="cloud-bindings-list" class="acct-bindings-list"></div>
       <div class="acct-divider"><span>雲端存檔同步</span></div>
+      <label class="acct-autosave-row">
+        <span>自動存檔（操作後 2 秒／離開頁面／每 30 秒）</span>
+        <input id="cloud-autosave-toggle" type="checkbox" checked>
+      </label>
+      <div id="cloud-autosave-status" class="acct-autosave-status">自動存檔：已開啟</div>
       <div style="display:flex;gap:6px">
         <button id="cloud-save-now" class="px-btn primary" style="flex:1;padding:7px;font-size:11px">⬆ 立即上傳</button>
         <button id="cloud-load-now" class="px-btn" style="flex:1;padding:7px;font-size:11px">⬇ 下載雲端</button>

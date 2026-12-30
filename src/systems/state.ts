@@ -85,6 +85,7 @@ export interface StateHooks {
   startBattle: (opts?: { mode?: 'sim' | 'explore'; useMaxPreset?: boolean; sourceObjId?: string | null; level?: number }) => void;
   isBattleActive: () => boolean;
   resizeBattleCanvas: () => void;
+  scheduleAutoSave: (reason?: string) => void;
 }
 
 const noop = () => {};
@@ -97,7 +98,8 @@ export const Hooks: StateHooks = {
   switchTab: noop,
   startBattle: noop,
   isBattleActive: () => false,
-  resizeBattleCanvas: noop
+  resizeBattleCanvas: noop,
+  scheduleAutoSave: noop
 };
 
 export function fmtSec(sec: number): string {

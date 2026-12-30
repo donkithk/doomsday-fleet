@@ -861,6 +861,7 @@ function showBattleResult(victory: boolean): void {
     }
     updateTopHUD();
     Hooks.updateMapHUD();
+    Hooks.scheduleAutoSave('battle_victory');
 
     list.innerHTML = `
         <div style="color:#9ad1ff">⬡ 金屬物資 +${metalGain}</div>
@@ -870,6 +871,7 @@ function showBattleResult(victory: boolean): void {
         ${drops.map(p => `<div style="color:${RARITY_META[p.rarity].color}">📦 掉落部件：[${RARITY_META[p.rarity].label}] ${p.name}</div>`).join('')}
       `;
   } else {
+    Hooks.scheduleAutoSave('battle_defeat');
     title.textContent = '艦隊受創撤離';
     title.style.color = 'var(--red)';
     sub.textContent = '建議前往「艦隊編組」強化部件或增加編制';
