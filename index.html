@@ -61,6 +61,7 @@
         <div><i style="background:#38f28d"></i>補給站 (20分)</div>
         <div><i style="background:#ff3b5c"></i>未知生物</div>
         <div><i style="background:#f5c542;border:1px solid #00e5ff"></i>玩家駐點 (30分)</div>
+        <div><i style="background:#c77dff;border:1px solid #ff3b5c"></i>Raid Boss (4格·10分)</div>
       </div>
 
       <!-- 地圖縮放與事件可點擊範圍控制 -->
@@ -115,6 +116,7 @@
         <button id="pedometer-btn" class="px-btn">🏃 計步感應: 關</button>
         <button id="mode-toggle-btn" class="px-btn amber">🕹 模擬模式</button>
         <button id="outpost-btn" class="px-btn">🔒 駐點 (科技T2)</button>
+        <button id="raid-summon-btn" class="px-btn raid-btn">👹 召喚測試 Boss</button>
         <button id="scan-btn" class="px-btn primary">📡 超頻廣域掃描</button>
         <button id="quick-battle-btn" class="px-btn danger">⚔ 模擬對戰測試</button>
       </div>
@@ -293,6 +295,17 @@
       <button id="fleet-name-save" class="px-btn primary" style="flex:1;padding:7px;font-size:11px">✓ 確定修改</button>
       <button id="fleet-name-cancel" class="px-btn" style="padding:7px 12px;font-size:11px">取消</button>
     </div>
+  </div>
+</div>
+
+<!-- 多人合作 Raid Boss 討伐戰情室彈窗 -->
+<div id="raid-modal" class="acct-modal-backdrop" style="display:none">
+  <div class="acct-modal-card outpost-modal-card" style="border-color:#c77dff">
+    <div class="acct-modal-header">
+      <b id="raid-modal-title">👹 合作討伐戰情室</b>
+      <button id="raid-close-btn" class="px-btn" style="padding:2px 7px;font-size:10px">✕</button>
+    </div>
+    <div id="raid-modal-body" class="outpost-modal-body"></div>
   </div>
 </div>
 

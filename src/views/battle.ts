@@ -1,7 +1,17 @@
 import { renderSocketPipsHtml } from '../data/crystals';
 import { RARITY_META, rollRandomPart } from '../data/parts';
+import { RAID_ENTRY_ENERGY, RAID_SORTIE_DURATION_SEC, RAID_TIER_SPECS } from '../data/raids';
 import { CREW_RANK_META, addCrewCandidate } from '../systems/crew';
 import { drawUnit3D } from '../systems/models3d';
+import { formatDurationMs } from '../systems/outpost';
+import {
+  claimRaidReward,
+  formatRaidRewardHtml,
+  getRaidById,
+  getRaidTimeLeftMs,
+  refreshRaidStatusLocal,
+  syncRaidDamage
+} from '../systems/raid';
 import { SFX } from '../systems/sfx';
 import {
   Hooks,
@@ -11,7 +21,7 @@ import {
   computeUnitStats,
   createUnit
 } from '../systems/state';
-import { updateTopHUD } from '../systems/ui';
+import { toast, updateTopHUD } from '../systems/ui';
 import type { BattleOptions, Fighter, FleetUnit, UnitClass } from '../types';
 
 /* =========================================================
@@ -34,11 +44,21 @@ let bOverlay!: HTMLElement;
 let bCanvas!: HTMLCanvasElement;
 let bCtx!: CanvasRenderingContext2D;
 
+const RAID_BOSS_FIGHTER_ID = 'raid_boss_main';
+
 export const Battle = {
   active: false,
-  mode: 'sim' as 'sim' | 'explore',
+  mode: 'sim' as 'sim' | 'explore' | 'raid',
   useMaxPreset: true,
   sourceObjId: null as string | null,
+  raidId: null as string | null,
+  raidSessionDamage: 0,
+  raidPendingSyncDamage: 0,
+  raidSyncTimer: 0,
+  raidSyncInFlight: false,
+  raidNovaTimer: 12,
+  raidNovaWarned: false,
+  raidDroneTimer: 17,
   level: 1,
   rafId: null as number | null,
   lastTs: 0,
@@ -266,7 +286,71 @@ function spawnBattleEntities(sourceUnits: FleetUnit[], enemyLevel: number): void
     spawnAlly(u, W * (0.35 + col * 0.045), y);
   });
 
-  // 右側敵方未知生物艦隊
+  // 右側敵方艦隊（合作 Raid Boss 或一般未知生物艦隊）
+  if (Battle.mode === 'raid' && Battle.raidId) {
+    const raid = getRaidById(Battle.raidId);
+    const spec = RAID_TIER_SPECS[raid?.tier || 1];
+    const bossHp = Math.max(1, raid?.hp ?? spec.maxHp);
+    const bossMaxHp = Math.max(bossHp, raid?.maxHp ?? spec.maxHp);
+    const boss = makeFighter(
+      { id: RAID_BOSS_FIGHTER_ID, cls: 'capital', name: raid?.name || spec.name },
+      {
+        hp: bossMaxHp,
+        armor: spec.armor,
+        damage: spec.damage,
+        fireRate: 0.9,
+        range: 290,
+        speed: 14,
+        evade: 4,
+        accuracy: 80,
+        crit: 12,
+        weaponType: 'heavyLaser',
+        subDamage: spec.subDamage,
+        subRate: 0.6,
+        subType: 'missile',
+        hullColor: spec.color,
+        hullStyle: 'titan',
+        armorColor: '#2c1342',
+        weaponColor: spec.accent,
+        weaponStyle: 'prism',
+        engineColor: spec.color,
+        size: 2.05
+      },
+      'enemy',
+      W * 0.72,
+      H * 0.50
+    );
+    boss.hp = bossHp;
+    Battle.enemies.push(boss);
+
+    // 護衛無人機群
+    for (let i = 0; i < spec.droneCount; i++) {
+      const y = H * (0.18 + (i + 0.5) / Math.max(1, spec.droneCount) * 0.64);
+      Battle.enemies.push(makeFighter(
+        { id: `rd_${i}`, cls: 'bot', name: '深淵護衛機' },
+        {
+          hp: Math.round(35 + spec.tier * 12),
+          armor: 1,
+          damage: Math.round(3 + spec.tier * 1.5),
+          fireRate: 1.0,
+          range: 130,
+          speed: 44,
+          evade: 10,
+          accuracy: 68,
+          crit: 4,
+          weaponType: 'kinetic',
+          hullColor: spec.accent,
+          weaponColor: spec.color,
+          size: 0.95
+        },
+        'enemy',
+        W * 0.68,
+        y
+      ));
+    }
+    return;
+  }
+
   const scaleMult = 0.85 + (enemyLevel - 1) * 0.22;
   const isMax = Battle.useMaxPreset;
   const eCaps = isMax ? 2 : Math.min(2, Math.max(1, Math.floor(caps.length + (enemyLevel >= 3 ? 1 : 0))));
@@ -308,8 +392,18 @@ function spawnBattleEntities(sourceUnits: FleetUnit[], enemyLevel: number): void
 export function startBattle(opts: BattleOptions = {}): void {
   Battle.mode = opts.mode || 'sim';
   Battle.sourceObjId = opts.sourceObjId || null;
+  Battle.raidId = opts.raidId || null;
+  Battle.raidSessionDamage = 0;
+  Battle.raidPendingSyncDamage = 0;
+  Battle.raidSyncTimer = 0;
+  Battle.raidSyncInFlight = false;
+  Battle.raidNovaTimer = 11;
+  Battle.raidNovaWarned = false;
+  Battle.raidDroneTimer = 17;
   Battle.level = opts.level || 1;
-  Battle.useMaxPreset = opts.useMaxPreset !== undefined ? opts.useMaxPreset : (Battle.mode === 'sim');
+  Battle.useMaxPreset = Battle.mode === 'raid'
+    ? false
+    : (opts.useMaxPreset !== undefined ? opts.useMaxPreset : (Battle.mode === 'sim'));
 
   bOverlay?.classList.add('active');
   document.getElementById('battle-result-modal')?.classList.remove('active');
@@ -319,11 +413,32 @@ export function startBattle(opts: BattleOptions = {}): void {
   const sourceUnits = Battle.useMaxPreset ? buildMaxPresetFleet() : (myUnits.length ? myUnits : buildMaxPresetFleet());
   spawnBattleEntities(sourceUnits, Battle.level);
 
-  document.getElementById('b-preset-my')?.classList.toggle('primary', !Battle.useMaxPreset);
-  document.getElementById('b-preset-max')?.classList.toggle('primary', Battle.useMaxPreset);
+  const presetMy = document.getElementById('b-preset-my');
+  const presetMax = document.getElementById('b-preset-max');
+  const isRaid = Battle.mode === 'raid';
+  if (presetMy) {
+    presetMy.style.display = isRaid ? 'none' : '';
+    presetMy.classList.toggle('primary', !Battle.useMaxPreset);
+  }
+  if (presetMax) {
+    presetMax.style.display = isRaid ? 'none' : '';
+    presetMax.classList.toggle('primary', Battle.useMaxPreset);
+  }
   const titleEl = document.getElementById('battle-title');
   if (titleEl) {
-    titleEl.textContent = Battle.mode === 'explore' ? `⚔ 遭遇未知生物 Lv.${Battle.level}` : '⚔ 像素艦隊即時對戰';
+    if (isRaid && Battle.raidId) {
+      const raid = getRaidById(Battle.raidId);
+      const spec = RAID_TIER_SPECS[raid?.tier || 1];
+      titleEl.textContent = `👹 ${spec.stars} ${raid?.name || '合作 Raid Boss'}`;
+    } else {
+      titleEl.textContent = Battle.mode === 'explore' ? `⚔ 遭遇未知生物 Lv.${Battle.level}` : '⚔ 像素艦隊即時對戰';
+    }
+  }
+  const logEl = document.getElementById('battle-log');
+  if (logEl) {
+    logEl.textContent = isRaid
+      ? `限時 ${RAID_SORTIE_DURATION_SEC} 秒合作討伐！每 5 秒同步伺服器共享血量與友軍支援`
+      : '艦隊接戰中，可使用下方艦長技能支援！';
   }
 
   Battle.active = true;
@@ -345,10 +460,16 @@ function persistFleetDamage(): void {
 
 export function closeBattle(): void {
   persistFleetDamage();
+  if (Battle.mode === 'raid' && Battle.raidId && !Battle.finished && Battle.raidPendingSyncDamage > 0) {
+    const flushDmg = Battle.raidPendingSyncDamage;
+    Battle.raidPendingSyncDamage = 0;
+    void syncRaidDamage(Battle.raidId, flushDmg, true);
+  }
   Battle.active = false;
   if (Battle.rafId !== null) cancelAnimationFrame(Battle.rafId);
   bOverlay?.classList.remove('active');
   document.getElementById('battle-result-modal')?.classList.remove('active');
+  Hooks.updateMapHUD();
   if (State.activeTab === 'battle') {
     Hooks.switchTab('explore');
   } else if (State.activeTab === 'hangar') {
@@ -356,7 +477,11 @@ export function closeBattle(): void {
   }
 }
 
-function findTarget(u: { x: number; y: number }, list: Fighter[]): Fighter | null {
+function findTarget(u: { x: number; y: number }, list: Fighter[], preferBoss = false): Fighter | null {
+  if (preferBoss) {
+    const boss = list.find(e => e.alive && e.id === RAID_BOSS_FIGHTER_ID);
+    if (boss) return boss;
+  }
   let best: Fighter | null = null;
   let bestD = Infinity;
   for (const e of list) {
@@ -402,7 +527,12 @@ function applyDamage(target: Fighter, rawDmg: number, attacker: Fighter | null):
     target.shield -= absorbed;
     dmg -= absorbed;
   }
-  target.hp -= dmg;
+  const applied = Math.min(target.hp, Math.max(0, dmg));
+  target.hp -= applied;
+  if (Battle.mode === 'raid' && target.id === RAID_BOSS_FIGHTER_ID && applied > 0) {
+    Battle.raidSessionDamage += applied;
+    Battle.raidPendingSyncDamage += applied;
+  }
   Battle.floats.push({
     x: target.x + (Math.random() - 0.5) * 6,
     y: target.y - 10,
@@ -459,14 +589,16 @@ function stepBattle(dt: number): void {
     for (const u of team) {
       if (!u.alive) continue;
       if (u.regen > 0 && u.hp < u.maxHp) u.hp = Math.min(u.maxHp, u.hp + u.regen * dt);
-      if (!u.target || !u.target.alive) u.target = findTarget(u, foes);
+      const preferBoss = Battle.mode === 'raid' && u.team === 'ally' && u.cls !== 'bot';
+      if (!u.target || !u.target.alive) u.target = findTarget(u, foes, preferBoss);
       const t = u.target;
       if (!t) continue;
 
       const dx = t.x - u.x;
       const dy = t.y - u.y;
       const dist = Math.hypot(dx, dy) || 1;
-      const desiredDist = u.range * 0.88;
+      const effRange = t.id === RAID_BOSS_FIGHTER_ID ? u.range + 65 : u.range;
+      const desiredDist = effRange * 0.88;
 
       // 平滑轉向目標（主艦保持穩重斜角，副艦與機械人靈活瞄準）
       let aimAngle = Math.atan2(dy, dx);
@@ -497,7 +629,7 @@ function stepBattle(dt: number): void {
 
       // 主武器開火
       u.cdMain -= dt;
-      if (u.cdMain <= 0 && dist <= u.range * 1.15) {
+      if (u.cdMain <= 0 && dist <= effRange * 1.15) {
         u.cdMain = Math.max(0.28, 1 / u.fireRate);
         if (u.weaponType === 'laser' || u.weaponType === 'heavyLaser' || u.weaponType === 'melee') {
           Battle.beams.push({
@@ -583,7 +715,7 @@ function stepBattle(dt: number): void {
     const foes = p.team === 'ally' ? Battle.enemies : Battle.allies;
     for (const f of foes) {
       if (!f.alive) continue;
-      const r = f.cls === 'capital' ? 17 : (f.cls === 'escort' ? 10 : 6);
+      const r = f.id === RAID_BOSS_FIGHTER_ID ? 34 : (f.cls === 'capital' ? 17 : (f.cls === 'escort' ? 10 : 6));
       if (Math.hypot(p.x - f.x, p.y - f.y) <= r) {
         applyDamage(f, p.damage, p.attacker);
         spawnExplosion(p.x, p.y, p.color, p.homing ? 6 : 3);
@@ -613,7 +745,132 @@ function stepBattle(dt: number): void {
     if (Battle.floats[i].life <= 0) Battle.floats.splice(i, 1);
   }
 
-  // 勝負判定
+  // 合作 Raid Boss 專屬機制（蓄力全體重砲、護衛機增援、每 5 秒同步共享血量與友軍軌道支援光束）
+  if (Battle.mode === 'raid' && Battle.raidId && !Battle.finished) {
+    const raid = getRaidById(Battle.raidId);
+    const boss = Battle.enemies.find(e => e.id === RAID_BOSS_FIGHTER_ID);
+    if (raid && boss && boss.alive) {
+      const spec = RAID_TIER_SPECS[raid.tier];
+
+      // 1. Boss 蓄力暗物質重砲（每 14 秒一次）
+      Battle.raidNovaTimer -= dt;
+      if (Battle.raidNovaTimer <= 2.4 && !Battle.raidNovaWarned) {
+        Battle.raidNovaWarned = true;
+        const logEl = document.getElementById('battle-log');
+        if (logEl) logEl.textContent = `⚠ 警報：${boss.name} 暗物質主砲蓄力中！建議展開護盾！`;
+        Battle.shockwaves.push({
+          x: boss.x, y: boss.y, r: 8, maxR: 72,
+          color: spec.color, life: 0.7, maxLife: 0.7
+        });
+      }
+      if (Battle.raidNovaTimer <= 0) {
+        Battle.raidNovaTimer = 14;
+        Battle.raidNovaWarned = false;
+        const targets = Battle.allies.filter(u => u.alive).slice(0, 3);
+        if (targets.length > 0) {
+          SFX.salvo();
+          Battle.shake = 5;
+          Battle.screenFlash = 0.24;
+          Battle.flashColor = spec.color;
+          for (const al of targets) {
+            Battle.beams.push({ x1: boss.x, y1: boss.y, x2: al.x, y2: al.y, color: spec.color, width: 5, life: 0.34 });
+            applyDamage(al, spec.novaDamage, boss);
+            spawnExplosion(al.x, al.y, spec.accent, 8);
+          }
+        }
+      }
+
+      // 2. 護衛機週期增援
+      Battle.raidDroneTimer -= dt;
+      if (Battle.raidDroneTimer <= 0) {
+        Battle.raidDroneTimer = 18;
+        const aliveDrones = Battle.enemies.filter(e => e.alive && e.id !== RAID_BOSS_FIGHTER_ID).length;
+        const toAdd = Math.min(2, Math.max(0, spec.droneCount - aliveDrones));
+        for (let k = 0; k < toAdd; k++) {
+          Battle.enemies.push(makeFighter(
+            { id: `rd_${Date.now()}_${k}`, cls: 'bot', name: '深淵護衛機' },
+            {
+              hp: Math.round(55 + spec.tier * 25),
+              armor: 2,
+              damage: Math.round(8 + spec.tier * 3),
+              fireRate: 1.2,
+              range: 130,
+              speed: 50,
+              evade: 14,
+              accuracy: 72,
+              crit: 6,
+              weaponType: 'kinetic',
+              hullColor: spec.accent,
+              weaponColor: spec.color,
+              size: 0.95
+            },
+            'enemy',
+            boss.x - 32,
+            boss.y + (k === 0 ? -46 : 46)
+          ));
+        }
+      }
+
+      // 3. 每 5 秒與伺服器原子同步共享血量＋演出友軍軌道支援光束
+      Battle.raidSyncTimer += dt;
+      if (Battle.raidSyncTimer >= 5 && !Battle.raidSyncInFlight) {
+        Battle.raidSyncTimer = 0;
+        Battle.raidSyncInFlight = true;
+        const sendDmg = Battle.raidPendingSyncDamage;
+        Battle.raidPendingSyncDamage = 0;
+        void syncRaidDamage(raid.id, sendDmg, false).then(res => {
+          Battle.raidSyncInFlight = false;
+          if (!res || !Battle.active || Battle.finished) return;
+          boss.hp = Math.min(boss.hp, res.hp);
+          if (res.externalAllyDamage > 0) {
+            SFX.shield();
+            Battle.beams.push({ x1: boss.x - 18, y1: 12, x2: boss.x - 6, y2: boss.y, color: '#00e5ff', width: 5, life: 0.42 });
+            Battle.beams.push({ x1: boss.x + 18, y1: 12, x2: boss.x + 6, y2: boss.y, color: '#ffbe3b', width: 4, life: 0.42 });
+            spawnExplosion(boss.x, boss.y, '#00e5ff', 14);
+            Battle.floats.push({
+              x: boss.x, y: boss.y - 36,
+              txt: `🛰 友軍支援 -${res.externalAllyDamage}`,
+              color: '#00e5ff',
+              life: 1.1
+            });
+            const logEl = document.getElementById('battle-log');
+            if (logEl) logEl.textContent = `🛰 友軍軌道支援命中！共計 ${res.totalPlayers} 支艦隊聯手集火中`;
+          }
+          if (res.status === 'defeated' || res.hp <= 0) {
+            boss.hp = 0;
+            boss.alive = false;
+            Battle.finished = true;
+            void finishRaidSortie('defeated');
+          } else if (res.status === 'expired') {
+            Battle.finished = true;
+            void finishRaidSortie('raid_expired');
+          }
+        }).catch(() => {
+          Battle.raidSyncInFlight = false;
+        });
+      }
+    }
+
+    // 勝負／60 秒出擊時限／10 分鐘 Boss 撤離判定
+    const aAliveRaid = Battle.allies.filter(u => u.alive).length;
+    if (raid) refreshRaidStatusLocal(raid);
+    if (!boss || !boss.alive || boss.hp <= 0) {
+      Battle.finished = true;
+      void finishRaidSortie('defeated');
+    } else if (raid && raid.status === 'expired') {
+      Battle.finished = true;
+      void finishRaidSortie('raid_expired');
+    } else if (Battle.elapsed >= RAID_SORTIE_DURATION_SEC) {
+      Battle.finished = true;
+      void finishRaidSortie('timeout_60s');
+    } else if (aAliveRaid === 0) {
+      Battle.finished = true;
+      void finishRaidSortie('wiped');
+    }
+    return;
+  }
+
+  // 一般戰鬥勝負判定
   const aAlive = Battle.allies.filter(u => u.alive).length;
   const eAlive = Battle.enemies.filter(u => u.alive).length;
   if (!Battle.finished && (aAlive === 0 || eAlive === 0)) {
@@ -945,21 +1202,35 @@ function renderBattle(): void {
   const eAlive = Battle.enemies.filter(u => u.alive);
   const aHp = aAlive.reduce((s, u) => s + u.hp, 0);
   const aMax = Battle.allies.reduce((s, u) => s + u.maxHp, 0) || 1;
-  const eHp = eAlive.reduce((s, u) => s + u.hp, 0);
-  const eMax = Battle.enemies.reduce((s, u) => s + u.maxHp, 0) || 1;
 
   const setTxt = (id: string, txt: string) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
   const setW = (id: string, w: string) => { const el = document.getElementById(id); if (el) el.style.width = w; };
 
   setTxt('b-ally-cnt', String(aAlive.length));
-  setTxt('b-enemy-cnt', String(eAlive.length));
   setW('b-ally-hp', `${Math.round(aHp / aMax * 100)}%`);
-  setW('b-enemy-hp', `${Math.round(eHp / eMax * 100)}%`);
   setTxt('b-ally-hp-txt', `${Math.round(aHp / aMax * 100)}%`);
-  setTxt('b-enemy-hp-txt', `${Math.round(eHp / eMax * 100)}%`);
 
-  const sec = Math.floor(Battle.elapsed);
-  setTxt('battle-time', `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`);
+  if (Battle.mode === 'raid') {
+    const boss = Battle.enemies.find(u => u.id === RAID_BOSS_FIGHTER_ID);
+    const bHp = boss && boss.alive ? Math.max(0, Math.round(boss.hp)) : 0;
+    const bMax = boss ? Math.max(1, Math.round(boss.maxHp)) : 1;
+    const bPct = Math.round((bHp / bMax) * 100);
+    setTxt('b-enemy-cnt', `BOSS`);
+    setW('b-enemy-hp', `${bPct}%`);
+    setTxt('b-enemy-hp-txt', `${bHp.toLocaleString()}/${bMax.toLocaleString()}`);
+
+    const leftSec = Math.max(0, Math.ceil(RAID_SORTIE_DURATION_SEC - Battle.elapsed));
+    setTxt('battle-time', `⏱${String(Math.floor(leftSec / 60)).padStart(2, '0')}:${String(leftSec % 60).padStart(2, '0')}`);
+  } else {
+    const eHp = eAlive.reduce((s, u) => s + u.hp, 0);
+    const eMax = Battle.enemies.reduce((s, u) => s + u.maxHp, 0) || 1;
+    setTxt('b-enemy-cnt', String(eAlive.length));
+    setW('b-enemy-hp', `${Math.round(eHp / eMax * 100)}%`);
+    setTxt('b-enemy-hp-txt', `${Math.round(eHp / eMax * 100)}%`);
+
+    const sec = Math.floor(Battle.elapsed);
+    setTxt('battle-time', `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`);
+  }
 
   document.getElementById('skill-salvo')?.classList.toggle('cooling', Battle.cdSalvo > 0);
   document.getElementById('skill-shield')?.classList.toggle('cooling', Battle.cdShield > 0);
@@ -976,12 +1247,104 @@ function battleLoop(ts: number): void {
   Battle.rafId = requestAnimationFrame(battleLoop);
 }
 
+async function finishRaidSortie(reason: 'defeated' | 'timeout_60s' | 'wiped' | 'raid_expired'): Promise<void> {
+  persistFleetDamage();
+  const raidId = Battle.raidId;
+  const pending = Battle.raidPendingSyncDamage;
+  Battle.raidPendingSyncDamage = 0;
+
+  const modal = document.getElementById('battle-result-modal');
+  const title = document.getElementById('res-title');
+  const sub = document.getElementById('res-subtitle');
+  const list = document.getElementById('res-loot-list');
+  const replayBtn = document.getElementById('res-replay-btn') as HTMLButtonElement | null;
+  modal?.classList.add('active');
+  if (!title || !sub || !list) return;
+
+  title.textContent = '結算合作討伐傷害中…';
+  title.style.color = 'var(--cyan)';
+  sub.textContent = '正在同步伺服器共享血量與輸出貢獻';
+  list.innerHTML = `<div style="color:var(--text-dim)">本輪累積對 Boss 輸出：${Battle.raidSessionDamage.toLocaleString()}</div>`;
+
+  const syncRes = raidId ? await syncRaidDamage(raidId, pending, true) : null;
+  const raid = raidId ? getRaidById(raidId) : null;
+  const spec = RAID_TIER_SPECS[raid?.tier || 1];
+  const isVictory = reason === 'defeated' || syncRes?.status === 'defeated' || raid?.status === 'defeated';
+  const isExpired = !isVictory && (reason === 'raid_expired' || syncRes?.status === 'expired' || raid?.status === 'expired');
+
+  updateTopHUD();
+  Hooks.updateMapHUD();
+  Hooks.scheduleAutoSave('raid_sortie');
+
+  if (isVictory && raid) {
+    title.textContent = '🏆 合作討伐勝利！';
+    title.style.color = 'var(--green)';
+    sub.textContent = `${spec.stars} ${raid.name} 已被限時內擊破！`;
+    if (replayBtn) replayBtn.style.display = 'none';
+    const canClaim = raid.myDamage > 0 && !raid.claimed;
+    list.innerHTML = `
+      <div style="color:#38f28d">本輪對 Boss 輸出：<b>${Battle.raidSessionDamage.toLocaleString()}</b></div>
+      <div style="color:#00e5ff">本場累計總貢獻：<b>${raid.myDamage.toLocaleString()}</b>（參戰艦隊 ${Math.max(1, raid.totalPlayers)}）</div>
+      ${canClaim
+        ? `<button type="button" id="res-claim-raid-btn" class="px-btn success" style="margin-top:6px;padding:7px;font-size:11px;width:100%">🎁 領取討伐戰利品（技術晶石＋高稀有零件）</button>`
+        : `<div style="color:var(--text-dim);margin-top:4px">${raid.claimed ? '✓ 已領取是次討伐獎勵' : '未造成有效傷害'}</div>`}
+    `;
+    document.getElementById('res-claim-raid-btn')?.addEventListener('click', async () => {
+      SFX.unlock();
+      const outcome = await claimRaidReward(raid);
+      if (!outcome.ok) {
+        SFX.err();
+        toast(outcome.error || '領取失敗', 'danger');
+        return;
+      }
+      SFX.build();
+      list.innerHTML = formatRaidRewardHtml(outcome);
+      toast(`🎉 已領取 Raid Boss 戰利品：${outcome.crystals.length} 粒技術晶石！`, 'loot');
+    });
+    return;
+  }
+
+  if (isExpired) {
+    title.textContent = '⏳ 討伐逾時失敗';
+    title.style.color = 'var(--red)';
+    sub.textContent = '10 分鐘限時已過，Boss 已躍遷撤離星域';
+    if (replayBtn) replayBtn.style.display = 'none';
+    list.innerHTML = `
+      <div style="color:#ffbe3b">本輪輸出：${Battle.raidSessionDamage.toLocaleString()}</div>
+      <div style="color:var(--text-dim)">須於 Boss 出現後 10 分鐘內將其血量歸零方為獲勝，下次可號召附近艦隊一齊集火！</div>
+    `;
+    return;
+  }
+
+  const leftMs = raid ? getRaidTimeLeftMs(raid) : 0;
+  const remHp = raid ? raid.hp : 0;
+  const maxHp = raid ? raid.maxHp : spec.maxHp;
+  title.textContent = reason === 'wiped' ? '艦隊受創撤離' : '⏱ 60 秒出擊結束';
+  title.style.color = reason === 'wiped' ? 'var(--red)' : 'var(--amber)';
+  sub.textContent = `${spec.stars} ${raid?.name || 'Raid Boss'} 仍在戰場（剩餘 ${formatDurationMs(leftMs)}）`;
+  if (replayBtn) {
+    replayBtn.style.display = '';
+    replayBtn.textContent = `⚔ 再次出擊 (-${RAID_ENTRY_ENERGY}⚡)`;
+  }
+  list.innerHTML = `
+    <div style="color:#38f28d">本輪成功削減 Boss 血量：<b>-${Battle.raidSessionDamage.toLocaleString()}</b></div>
+    <div style="color:#ff8ca0">Boss 剩餘共享血量：<b>${remHp.toLocaleString()} / ${maxHp.toLocaleString()}</b></div>
+    <div style="color:#00e5ff">本場累計輸出：<b>${(raid?.myDamage || Battle.raidSessionDamage).toLocaleString()}</b></div>
+    <div style="color:var(--text-dim);margin-top:3px">可即刻無冷卻再次入場（耗 ${RAID_ENTRY_ENERGY}⚡），或先返回駐點／補給站修復後再戰！</div>
+  `;
+}
+
 function showBattleResult(victory: boolean): void {
   persistFleetDamage();
   const modal = document.getElementById('battle-result-modal');
   const title = document.getElementById('res-title');
   const sub = document.getElementById('res-subtitle');
   const list = document.getElementById('res-loot-list');
+  const replayBtn = document.getElementById('res-replay-btn') as HTMLButtonElement | null;
+  if (replayBtn) {
+    replayBtn.style.display = '';
+    replayBtn.textContent = '再戰一場';
+  }
   modal?.classList.add('active');
   if (!title || !sub || !list) return;
 
@@ -1060,7 +1423,7 @@ export function initBattleView(): void {
     const shooters = Battle.allies.filter(u => u.alive && u.cls !== 'bot');
     const list = shooters.length ? shooters : Battle.allies.filter(u => u.alive).slice(0, 4);
     list.forEach(u => {
-      const target = findTarget(u, Battle.enemies);
+      const target = findTarget(u, Battle.enemies, Battle.mode === 'raid');
       if (!target) return;
       Battle.beams.push({ x1: u.x, y1: u.y, x2: target.x, y2: target.y, color: '#ff3b5c', width: u.cls === 'capital' ? 6 : 3, life: 0.32 });
       applyDamage(target, u.damage * 2.4 + 45, u);
@@ -1104,6 +1467,31 @@ export function initBattleView(): void {
   document.getElementById('b-exit-btn')?.addEventListener('click', () => { SFX.unlock(); closeBattle(); });
   document.getElementById('res-replay-btn')?.addEventListener('click', () => {
     SFX.unlock();
+    if (Battle.mode === 'raid' && Battle.raidId) {
+      const raid = getRaidById(Battle.raidId);
+      if (raid) refreshRaidStatusLocal(raid);
+      if (!raid || raid.status !== 'active') {
+        SFX.err();
+        toast('此 Raid Boss 已結束，無法再次入場', 'danger');
+        return;
+      }
+      const aliveFleet = [...State.fleet.capital, ...State.fleet.escort, ...State.fleet.bot]
+        .filter(u => (u.hpRatio === undefined ? 1 : u.hpRatio) > 0.005);
+      if (aliveFleet.length === 0) {
+        SFX.err();
+        toast('艦隊全數停擺！請先返回駐點或補給站修復後再入場', 'danger');
+        return;
+      }
+      if (State.energy < RAID_ENTRY_ENERGY) {
+        SFX.err();
+        toast(`能量不足（需 ${RAID_ENTRY_ENERGY}⚡）`, 'danger');
+        return;
+      }
+      State.energy -= RAID_ENTRY_ENERGY;
+      updateTopHUD();
+      startBattle({ mode: 'raid', useMaxPreset: false, raidId: raid.id, level: raid.tier + 2 });
+      return;
+    }
     startBattle({ mode: Battle.mode, useMaxPreset: Battle.useMaxPreset, level: Battle.level });
   });
   document.getElementById('res-return-btn')?.addEventListener('click', () => { SFX.unlock(); closeBattle(); });

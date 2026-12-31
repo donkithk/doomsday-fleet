@@ -50,6 +50,10 @@ export function init(supabaseUrl: string, supabaseAnonKey: string): SupabaseClie
   return sb;
 }
 
+export function getSupabaseClient(): SupabaseClient | null {
+  return sb;
+}
+
 export async function getUser() {
   if (!sb) return null;
   const { data } = await sb.auth.getUser();

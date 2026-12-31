@@ -135,6 +135,7 @@ export const State: GameState = {
   exploredHexes: new Set<string>(),
   mapObjects: [],
   outposts: [],
+  raidBosses: [],
   simMode: true, // true: 顯示虛擬方向鍵測試；false: 真實 GPS 定位
   gpsWatchId: null,
   playerHeading: -Math.PI / 2, // 目前船頭朝向（弧度，-PI/2 為朝北）
@@ -162,7 +163,7 @@ export interface StateHooks {
   renderHangar: () => void;
   updateMapHUD: () => void;
   switchTab: (tab: 'explore' | 'hangar' | 'battle') => void;
-  startBattle: (opts?: { mode?: 'sim' | 'explore'; useMaxPreset?: boolean; sourceObjId?: string | null; level?: number }) => void;
+  startBattle: (opts?: { mode?: 'sim' | 'explore' | 'raid'; useMaxPreset?: boolean; sourceObjId?: string | null; level?: number; raidId?: string | null }) => void;
   isBattleActive: () => boolean;
   resizeBattleCanvas: () => void;
   scheduleAutoSave: (reason?: string) => void;

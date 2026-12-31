@@ -1803,4 +1803,54 @@ canvas.pixelated {
   white-space: nowrap;
 }
 
+/* Phase 3：多人合作 Raid Boss 介面樣式 */
+.raid-btn {
+  background: #331347;
+  border-color: #c77dff;
+  color: #f3dcff;
+}
+.raid-btn:active:not(:disabled) {
+  background: #4a1c66;
+}
+.raid-btn.has-reward {
+  background: #12402b;
+  border-color: #38f28d;
+  color: #d6ffe8;
+  box-shadow: 0 0 10px rgba(56, 242, 141, 0.4);
+}
+.raid-hp-track {
+  width: 100%;
+  height: 10px;
+  background: #160a22;
+  border: 1px solid #592c7a;
+  overflow: hidden;
+}
+.raid-hp-fill {
+  height: 100%;
+  transition: width 0.25s ease;
+  box-shadow: 0 0 8px rgba(255, 92, 122, 0.55);
+}
+.raid-rank-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 132px;
+  overflow-y: auto;
+}
+.raid-rank-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  background: rgba(11, 22, 46, 0.88);
+  border: 1px solid #243b63;
+  padding: 4px 7px;
+  font-size: 10px;
+}
+.raid-rank-row.top1 {
+  border-color: #ffbe3b;
+  background: rgba(48, 32, 8, 0.52);
+}
+
+
 
