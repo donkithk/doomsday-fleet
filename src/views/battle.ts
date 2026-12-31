@@ -18,6 +18,7 @@ import {
   State,
   addPart,
   addTechExp,
+  checkAutoTechLevelUp,
   computeUnitStats,
   createUnit
 } from '../systems/state';
@@ -407,6 +408,7 @@ export function startBattle(opts: BattleOptions = {}): void {
 
   bOverlay?.classList.add('active');
   document.getElementById('battle-result-modal')?.classList.remove('active');
+  setResultCardTheme('none');
   resizeBattleCanvas();
 
   const myUnits = [...State.fleet.capital, ...State.fleet.escort, ...State.fleet.bot];
@@ -469,6 +471,8 @@ export function closeBattle(): void {
   if (Battle.rafId !== null) cancelAnimationFrame(Battle.rafId);
   bOverlay?.classList.remove('active');
   document.getElementById('battle-result-modal')?.classList.remove('active');
+  setResultCardTheme('none');
+  document.getElementById('battle-result-modal')?.querySelector('.modal-card')?.scrollTo(0, 0);
   Hooks.updateMapHUD();
   if (State.activeTab === 'battle') {
     Hooks.switchTab('explore');
@@ -1247,6 +1251,16 @@ function battleLoop(ts: number): void {
   Battle.rafId = requestAnimationFrame(battleLoop);
 }
 
+function setResultCardTheme(theme: 'none' | 'victory' | 'defeat' | 'sortie'): void {
+  const card = document.getElementById('battle-result-card');
+  if (!card) return;
+  card.classList.remove('result-victory', 'result-defeat', 'result-sortie');
+  if (theme === 'none') return;
+  // 重置動畫以確保每次結算只完整播放一次登場衝擊效果
+  void card.offsetWidth;
+  card.classList.add(`result-${theme}`);
+}
+
 async function finishRaidSortie(reason: 'defeated' | 'timeout_60s' | 'wiped' | 'raid_expired'): Promise<void> {
   persistFleetDamage();
   const raidId = Battle.raidId;
@@ -1258,6 +1272,7 @@ async function finishRaidSortie(reason: 'defeated' | 'timeout_60s' | 'wiped' | '
   const sub = document.getElementById('res-subtitle');
   const list = document.getElementById('res-loot-list');
   const replayBtn = document.getElementById('res-replay-btn') as HTMLButtonElement | null;
+  setResultCardTheme('none');
   modal?.classList.add('active');
   if (!title || !sub || !list) return;
 
@@ -1277,6 +1292,9 @@ async function finishRaidSortie(reason: 'defeated' | 'timeout_60s' | 'wiped' | '
   Hooks.scheduleAutoSave('raid_sortie');
 
   if (isVictory && raid) {
+    setResultCardTheme('victory');
+    SFX.build();
+    setTimeout(() => SFX.shield(), 140);
     title.textContent = '🏆 合作討伐勝利！';
     title.style.color = 'var(--green)';
     sub.textContent = `${spec.stars} ${raid.name} 已被限時內擊破！`;
@@ -1305,6 +1323,8 @@ async function finishRaidSortie(reason: 'defeated' | 'timeout_60s' | 'wiped' | '
   }
 
   if (isExpired) {
+    setResultCardTheme('defeat');
+    SFX.boom();
     title.textContent = '⏳ 討伐逾時失敗';
     title.style.color = 'var(--red)';
     sub.textContent = '10 分鐘限時已過，Boss 已躍遷撤離星域';
@@ -1319,6 +1339,8 @@ async function finishRaidSortie(reason: 'defeated' | 'timeout_60s' | 'wiped' | '
   const leftMs = raid ? getRaidTimeLeftMs(raid) : 0;
   const remHp = raid ? raid.hp : 0;
   const maxHp = raid ? raid.maxHp : spec.maxHp;
+  setResultCardTheme(reason === 'wiped' ? 'defeat' : 'sortie');
+  if (reason === 'wiped') SFX.boom();
   title.textContent = reason === 'wiped' ? '艦隊受創撤離' : '⏱ 60 秒出擊結束';
   title.style.color = reason === 'wiped' ? 'var(--red)' : 'var(--amber)';
   sub.textContent = `${spec.stars} ${raid?.name || 'Raid Boss'} 仍在戰場（剩餘 ${formatDurationMs(leftMs)}）`;
@@ -1345,6 +1367,7 @@ function showBattleResult(victory: boolean): void {
     replayBtn.style.display = '';
     replayBtn.textContent = '再戰一場';
   }
+  setResultCardTheme(victory ? 'victory' : 'defeat');
   modal?.classList.add('active');
   if (!title || !sub || !list) return;
 
@@ -1361,6 +1384,7 @@ function showBattleResult(victory: boolean): void {
     if (!Battle.useMaxPreset) {
       State.missionStats.wins += 1;
       addTechExp(expGain);
+      checkAutoTechLevelUp();
       if (Math.random() < 0.03) {
         rescuedCrew = addCrewCandidate('戰場營救');
       }

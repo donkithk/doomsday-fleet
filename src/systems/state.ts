@@ -167,6 +167,7 @@ export interface StateHooks {
   isBattleActive: () => boolean;
   resizeBattleCanvas: () => void;
   scheduleAutoSave: (reason?: string) => void;
+  showLevelUpModal: (info: { fromLv: number; toLv: number; gainedPoints: number }) => void;
 }
 
 const noop = () => {};
@@ -180,7 +181,8 @@ export const Hooks: StateHooks = {
   startBattle: noop,
   isBattleActive: () => false,
   resizeBattleCanvas: noop,
-  scheduleAutoSave: noop
+  scheduleAutoSave: noop,
+  showLevelUpModal: noop
 };
 
 export function fmtSec(sec: number): string {
@@ -390,14 +392,32 @@ export function isTechLevelUpReady(): boolean {
   return tasks.every(t => (State.missionStats[t.stat] || 0) >= t.target);
 }
 
+export function checkAutoTechLevelUp(): number {
+  const fromLv = State.techLevel;
+  let gained = 0;
+  while (isTechLevelUpReady() && gained < 20) {
+    State.techLevel += 1;
+    State.techPoints += 2;
+    gained += 1;
+  }
+  if (gained > 0) {
+    const gainedPoints = gained * 2;
+    Hooks.updateTopHUD();
+    if (State.activeTab === 'hangar' && State.hangarTab === 'tech') {
+      Hooks.renderHangar();
+    }
+    Hooks.scheduleAutoSave('tech_auto_levelup');
+    Hooks.showLevelUpModal({ fromLv, toLv: State.techLevel, gainedPoints });
+  }
+  return gained;
+}
+
 export function addTechExp(amount: number): void {
   if (!amount || amount <= 0) return;
   State.techExp += amount;
   State.missionStats.battleExp = (State.missionStats.battleExp || 0) + amount;
   Hooks.updateTopHUD();
-  if (isTechLevelUpReady()) {
-    Hooks.toast(`🔬 Lv.${State.techLevel + 1} 升級任務全部完成！可前往「科技樹」晉升`, 'success');
-  }
+  checkAutoTechLevelUp();
 }
 
 export const HEX_METERS = 20; // 每格六角中心距 ≈ 20 米真實距離

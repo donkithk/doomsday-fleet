@@ -1,6 +1,8 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { GameState, LoadOut, LoadOutMeta, PartInstance, UnitClass } from '../types';
 import {
+  Hooks,
+  checkAutoTechLevelUp,
   dedupeEntityIds,
   ensureLoadOutMeta,
   migrateLegacyInventoryAndFleet,
@@ -781,7 +783,9 @@ export function initCloudUI(cb: CloudUICallbacks): void {
         if (res.loaded) {
           cb.updateTopHUD();
           if (cb.state.activeTab === 'hangar') cb.renderHangar();
+          Hooks.updateMapHUD();
           cb.toast('☁ 已同步雲端存檔（離線 ' + Math.floor((res.offlineSec || 0) / 60) + ' 分鐘）', 'success');
+          checkAutoTechLevelUp();
         }
       }
     } else {
@@ -896,7 +900,9 @@ export function initCloudUI(cb: CloudUICallbacks): void {
       if (res.loaded) {
         cb.updateTopHUD();
         cb.renderHangar();
+        Hooks.updateMapHUD();
         setStatus('✓ 已載入雲端存檔（離線 ' + Math.floor((res.offlineSec || 0) / 60) + ' 分鐘）');
+        checkAutoTechLevelUp();
       } else {
         setStatus('雲端暫時未有存檔，請先按「立即上傳」。');
       }

@@ -257,3 +257,16 @@ $$;
 GRANT EXECUTE ON FUNCTION public.raid_spawn_or_get(text, smallint, text, integer, integer, integer) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.raid_deal_damage(text, integer, text, boolean) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.raid_claim_reward(text) TO authenticated;
+
+-- 7. 啟用 Realtime 推播（可選：令其他手機即時收到扣血／擊破更新）
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime') THEN
+    BEGIN
+      ALTER PUBLICATION supabase_realtime ADD TABLE public.raid_bosses;
+    EXCEPTION WHEN duplicate_object THEN
+      NULL;
+    END;
+  END IF;
+END;
+$$;
