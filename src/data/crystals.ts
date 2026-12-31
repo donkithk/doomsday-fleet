@@ -1,3 +1,8 @@
+import crystalAtkIcon from '../assets/crystal-atk.jpg';
+import crystalCrtIcon from '../assets/crystal-crt.jpg';
+import crystalHpIcon from '../assets/crystal-hp.jpg';
+import crystalPwrIcon from '../assets/crystal-pwr.jpg';
+import crystalSpdIcon from '../assets/crystal-spd.jpg';
 import type { PartInstance, Rarity, TechCrystal } from '../types';
 
 /* =========================================================
@@ -5,6 +10,24 @@ import type { PartInstance, Rarity, TechCrystal } from '../types';
  * ========================================================= */
 
 export const CRYSTAL_UNSOCKET_COST = 50; // 拆下 1 顆晶石消耗 50 金幣（退回倉庫）
+
+export const CRYSTAL_ICON_BY_ID: Record<string, string> = {
+  cry_atk: crystalAtkIcon,
+  cry_hp: crystalHpIcon,
+  cry_spd: crystalSpdIcon,
+  cry_pwr: crystalPwrIcon,
+  cry_crt: crystalCrtIcon
+};
+
+export function renderCrystalIconHtml(crystalId: string, size = 18): string {
+  const src = CRYSTAL_ICON_BY_ID[crystalId];
+  const cry = CRYSTAL_BY_ID[crystalId];
+  if (!src) {
+    return `<span style="color:${cry?.color || '#00e5ff'}">◆</span>`;
+  }
+  const color = cry?.color || '#00e5ff';
+  return `<img class="crystal-ico" src="${src}" alt="${cry?.name || crystalId}" width="${size}" height="${size}" style="--cry-glow:${color};width:${size}px;height:${size}px">`;
+}
 
 export const CRYSTAL_CATALOG: TechCrystal[] = [
   {
@@ -100,7 +123,7 @@ export function renderSocketPipsHtml(inst?: PartInstance | null, opts?: SocketPi
     const pipClass = cry ? 'socket-pip filled' : 'socket-pip empty';
     const style = cry ? ` style="color:${cry.color}"` : '';
     const title = cry ? `${cry.name}（${cry.desc}）· 點擊管理凹槽 #${i + 1}` : `空凹槽 #${i + 1} · 點擊鑲嵌技術晶石`;
-    const glyph = cry ? '◆' : '◇';
+    const glyph = cry ? renderCrystalIconHtml(cry.id, interactive ? 14 : 12) : '◇';
     if (interactive) {
       pips.push(
         `<button type="button" class="${pipClass} clickable" ${opts!.dataAttr}="${opts!.dataVal}" data-pip-idx="${i}"${style} title="${title}">${glyph}</button>`
