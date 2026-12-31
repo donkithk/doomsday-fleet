@@ -38,6 +38,7 @@ import {
   addPartInstance,
   addWalkingSteps,
   allocJobId,
+  checkAutoTechLevelUp,
   computeUnitStats,
   consumePart,
   consumePartInstanceByUid,
@@ -835,7 +836,7 @@ function renderHangarTech(container: HTMLElement): void {
           </div>
         </div>
         <div class="tech-exp-bar"><div class="tech-exp-fill" style="width:${pct}%"></div></div>
-        <div style="font-size:9px;color:var(--text-dim);margin-top:4px">完成下方所有升級任務後可晉升（每升 1 級獲 <b>+2 科技點</b>）。</div>
+        <div style="font-size:9px;color:var(--text-dim);margin-top:4px">完成下方所有升級任務後會<b>自動升級</b>（每升 1 級獲 <b>+2 科技點</b>）。</div>
       </div>
 
       <div class="tech-tree-wrap" id="tech-tree-wrap">
@@ -855,7 +856,7 @@ function renderHangarTech(container: HTMLElement): void {
 
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px">
         <div style="font-size:10.5px;font-weight:bold;color:var(--cyan)">升級任務（Lv.${State.techLevel} → Lv.${State.techLevel + 1}）</div>
-        <button class="px-btn ${readyToPromote ? 'primary' : ''}" id="btn-promote-tech" style="padding:3px 8px;font-size:9.5px" ${readyToPromote ? '' : 'disabled'}>晉升 (+2 科技點)</button>
+        <button class="px-btn ${readyToPromote ? 'primary' : ''}" id="btn-promote-tech" style="padding:3px 8px;font-size:9.5px" ${readyToPromote ? '' : 'disabled'}>✓ 達標自動升級</button>
       </div>
       <div class="tech-missions">${missionsHtml}</div>
     `;
@@ -899,12 +900,12 @@ function renderHangarTech(container: HTMLElement): void {
   if (devBtn) {
     devBtn.addEventListener('click', () => {
       SFX.unlock();
+      const fromLv = State.techLevel;
       State.techLevel += 1;
       State.techPoints += 2;
-      SFX.build();
-      toast(`🔬 [測試] 科技等級升至 Lv.${State.techLevel}（+2 科技點）`, 'success');
       updateTopHUD();
       renderHangar();
+      Hooks.showLevelUpModal({ fromLv, toLv: State.techLevel, gainedPoints: 2 });
     });
   }
 
@@ -936,13 +937,7 @@ function renderHangarTech(container: HTMLElement): void {
     promoteBtn.addEventListener('click', () => {
       SFX.unlock();
       if (!isTechLevelUpReady()) return;
-      State.techLevel += 1;
-      State.techPoints += 2;
-      SFX.build();
-      toast(`🔬 晉升成功！科技等級升至 Lv.${State.techLevel}，獲得 +2 科技點`, 'success');
-      updateTopHUD();
-      renderHangar();
-      Hooks.scheduleAutoSave('tech_promote');
+      checkAutoTechLevelUp();
     });
   }
 

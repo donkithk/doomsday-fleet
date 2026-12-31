@@ -18,6 +18,7 @@ import {
   State,
   addPart,
   addTechExp,
+  checkAutoTechLevelUp,
   computeUnitStats,
   createUnit
 } from '../systems/state';
@@ -1361,6 +1362,7 @@ function showBattleResult(victory: boolean): void {
     if (!Battle.useMaxPreset) {
       State.missionStats.wins += 1;
       addTechExp(expGain);
+      checkAutoTechLevelUp();
       if (Math.random() < 0.03) {
         rescuedCrew = addCrewCandidate('戰場營救');
       }

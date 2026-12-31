@@ -8,6 +8,7 @@ import {
   generateCrewCandidate,
   renderCrewPortraits
 } from './systems/crew';
+import { getLevelUpTasks } from './data/techTree';
 import { SFX } from './systems/sfx';
 import {
   DEFAULT_FLEET_NAME,
@@ -58,6 +59,43 @@ function switchTab(tab: ActiveTab): void {
   if (tab === 'hangar') renderHangar();
 }
 
+function showLevelUpModal(info: { fromLv: number; toLv: number; gainedPoints: number }): void {
+  const modal = document.getElementById('levelup-modal');
+  if (!modal) return;
+  const fromEl = document.getElementById('levelup-from');
+  const toEl = document.getElementById('levelup-to');
+  const ptsEl = document.getElementById('levelup-points');
+  const totalEl = document.getElementById('levelup-total-points');
+  const nextEl = document.getElementById('levelup-next-tasks');
+
+  if (fromEl) fromEl.textContent = `Lv.${info.fromLv}`;
+  if (toEl) toEl.textContent = `Lv.${info.toLv}`;
+  if (ptsEl) ptsEl.textContent = `★ +${info.gainedPoints} 科技點`;
+  if (totalEl) totalEl.textContent = `目前可用科技點：${State.techPoints}`;
+  if (nextEl) {
+    const tasks = getLevelUpTasks(info.toLv);
+    const taskLines = tasks.map(t => {
+      const cur = Math.min(t.target, State.missionStats[t.stat] || 0);
+      const done = cur >= t.target;
+      return `<div style="display:flex;justify-content:space-between;color:${done ? '#38f28d' : '#d8ecff'}"><span>${done ? '✓' : '○'} ${t.name}</span><b>${cur} / ${t.target}</b></div>`;
+    }).join('');
+    nextEl.innerHTML = `<div style="color:var(--cyan);font-weight:800;margin-bottom:2px">下一級目標（Lv.${info.toLv} → Lv.${info.toLv + 1}）</div>${taskLines}`;
+  }
+
+  // 重置動畫令連續觸發時亦有彈出光效
+  const card = modal.querySelector<HTMLElement>('.levelup-card');
+  if (card) {
+    card.style.animation = 'none';
+    void card.offsetWidth;
+    card.style.animation = '';
+  }
+
+  modal.style.display = 'flex';
+  SFX.unlock();
+  SFX.build();
+  setTimeout(() => SFX.shield(), 140);
+}
+
 // 註冊跨模組回呼（避免循環依賴）
 Hooks.toast = toast;
 Hooks.updateTopHUD = updateTopHUD;
@@ -69,6 +107,7 @@ Hooks.startBattle = startBattle;
 Hooks.isBattleActive = () => Battle.active;
 Hooks.resizeBattleCanvas = resizeBattleCanvas;
 Hooks.scheduleAutoSave = () => FleetCloud.scheduleSave(State, 2000);
+Hooks.showLevelUpModal = showLevelUpModal;
 
 function bindAppShellEvents(): void {
   document.querySelectorAll<HTMLElement>('.nav-btn').forEach(btn => {
@@ -146,6 +185,28 @@ function bindAppShellEvents(): void {
     SFX.muted = !SFX.muted;
     const btn = e.currentTarget as HTMLElement | null;
     if (btn) btn.textContent = SFX.muted ? '🔇' : '🔊';
+  });
+
+  // 科技升級慶祝彈窗按鈕
+  const levelupModal = document.getElementById('levelup-modal');
+  const closeLevelup = () => {
+    if (levelupModal) levelupModal.style.display = 'none';
+  };
+  document.getElementById('levelup-close-btn')?.addEventListener('click', () => {
+    SFX.unlock();
+    SFX.click();
+    closeLevelup();
+  });
+  document.getElementById('levelup-go-tech')?.addEventListener('click', () => {
+    SFX.unlock();
+    SFX.click();
+    closeLevelup();
+    State.hangarTab = 'tech';
+    State.refitUnitId = null;
+    switchTab('hangar');
+  });
+  levelupModal?.addEventListener('click', (e) => {
+    if (e.target === levelupModal) closeLevelup();
   });
 
   window.addEventListener('resize', () => {

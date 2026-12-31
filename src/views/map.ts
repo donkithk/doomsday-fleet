@@ -24,6 +24,7 @@ import {
 import {
   distanceToRaidHexes,
   drawRaidBoss3D,
+  getNearestVisibleRaid,
   getRaidCenterWorld,
   getRaidFootprint,
   getRaidTimeLeftMs,
@@ -42,6 +43,7 @@ import {
   State,
   addPart,
   addWalkingSteps,
+  checkAutoTechLevelUp,
   computeUnitStats,
   getOutpostLimit,
   getTechLv,
@@ -276,6 +278,7 @@ export function revealHex(q: number, r: number, quiet = false): boolean {
   if (State.exploredHexes.has(k)) return false;
   State.exploredHexes.add(k);
   State.missionStats.explored = State.exploredHexes.size;
+  if (!quiet) checkAutoTechLevelUp();
 
   // 機率生成物資殘骸或未知生物雷達點（避開原點及玩家駐點 2×2 佔地）
   const h = hash2(q + 31, r - 17);
@@ -563,9 +566,7 @@ export function updateMapHUD(): void {
     if (unclaimed.length > 0) {
       raidBtn.textContent = `🎁 領取討伐獎勵 (${unclaimed.length})`;
     } else {
-      const activeNearby = State.raidBosses.find(r =>
-        isRaidVisibleOnMap(r) && (r.status === 'active' || r.status === 'dormant')
-      );
+      const activeNearby = getNearestVisibleRaid(cur.q, cur.r);
       if (activeNearby) {
         const leftTxt = activeNearby.status === 'dormant' ? '10:00' : formatDurationMs(getRaidTimeLeftMs(activeNearby)).replace(' ', '');
         raidBtn.textContent = `👹 討伐戰情 (${leftTxt})`;
@@ -1809,6 +1810,7 @@ export function initMapView(): void {
         if (item.obj.type === 'ruin') {
           State.mapObjects = State.mapObjects.filter(o => o.id !== item.obj.id);
           State.missionStats.ruins += 1;
+          checkAutoTechLevelUp();
           SFX.pickup();
           // 廢墟掉落機率：2 件 10%、1 件 30%、金幣 30%、鍛造動能 30%
           const dropRoll = Math.random();
@@ -1855,6 +1857,7 @@ export function initMapView(): void {
           }
           item.obj.lastUsedAt = Date.now();
           State.missionStats.stations += 1;
+          checkAutoTechLevelUp();
           const eGain = 80;
           State.energy = Math.min(400, State.energy + eGain);
           State.crew.forEach(c => { c.hp = Math.min(100, c.hp + 34); });
@@ -2004,9 +2007,7 @@ export function initMapView(): void {
       void openRaidModal(unclaimed[0].id, cur.q, cur.r);
       return;
     }
-    const activeVisible = State.raidBosses.find(r =>
-      isRaidVisibleOnMap(r) && (r.status === 'active' || r.status === 'dormant')
-    );
+    const activeVisible = getNearestVisibleRaid(cur.q, cur.r);
     if (activeVisible) {
       SFX.click();
       void openRaidModal(activeVisible.id, cur.q, cur.r);
@@ -2024,6 +2025,13 @@ export function initMapView(): void {
     SFX.unlock();
     Hooks.startBattle({ mode: 'sim', useMaxPreset: true });
   });
+
+  // 停留在星圖時定期背景同步附近 Raid Boss（確保另一部手機打傷／擊破時即時更新）
+  setInterval(() => {
+    if (State.activeTab !== 'explore' || Hooks.isBattleActive()) return;
+    const cur = worldToHex(State.playerPos.lat, State.playerPos.lng);
+    void syncNearbyRaids(cur.q, cur.r, false).then(() => updateMapHUD());
+  }, 8000);
 }
 
 function enterOutpostPlaceMode(relocateId: string | null): void {

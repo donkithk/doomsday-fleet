@@ -1851,6 +1851,186 @@ canvas.pixelated {
   border-color: #ffbe3b;
   background: rgba(48, 32, 8, 0.52);
 }
+.raid-sync-pill {
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 3px 7px;
+  border: 1px solid #355078;
+  background: rgba(8, 17, 36, 0.9);
+  color: #b7d7ff;
+  text-align: center;
+}
+.raid-sync-pill.cloud {
+  border-color: rgba(56, 242, 141, 0.65);
+  background: rgba(11, 42, 30, 0.72);
+  color: #9bffc8;
+}
+.raid-sync-pill.local {
+  border-color: rgba(255, 190, 59, 0.7);
+  background: rgba(52, 37, 8, 0.75);
+  color: #ffe39b;
+}
+.raid-sync-pill.error {
+  border-color: rgba(255, 92, 122, 0.8);
+  background: rgba(58, 13, 25, 0.82);
+  color: #ffb8c6;
+}
+.raid-sync-pill.pending {
+  border-color: #355078;
+  color: #9cb4d4;
+}
 
-
-
+/* 科技等級自動晉升慶祝彈窗 */
+.levelup-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  background: radial-gradient(circle at center, rgba(0, 120, 170, 0.34), rgba(2, 6, 18, 0.88));
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  animation: levelupFade 0.2s ease-out;
+}
+.levelup-card {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  max-width: 342px;
+  background: linear-gradient(180deg, #0d2144 0%, #071228 100%);
+  border: 2px solid #ffbe3b;
+  box-shadow: 0 0 36px rgba(255, 190, 59, 0.45), 0 0 64px rgba(0, 229, 255, 0.26);
+  padding: 18px 16px 15px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+  color: #eef6ff;
+  animation: levelupPop 0.36s cubic-bezier(0.2, 1.35, 0.35, 1);
+}
+.levelup-burst {
+  position: absolute;
+  top: -70px;
+  left: 50%;
+  width: 240px;
+  height: 240px;
+  margin-left: -120px;
+  border-radius: 50%;
+  background: repeating-conic-gradient(
+    from 0deg,
+    rgba(255, 190, 59, 0.22) 0deg 12deg,
+    rgba(0, 229, 255, 0) 12deg 30deg
+  );
+  filter: blur(1px);
+  pointer-events: none;
+  animation: levelupBurst 9s linear infinite;
+}
+.levelup-sparkle {
+  position: relative;
+  z-index: 1;
+  font-size: 28px;
+  line-height: 1;
+  color: #ffdf6b;
+  text-shadow: 0 0 18px rgba(255, 223, 107, 0.95), 0 0 30px rgba(0, 229, 255, 0.6);
+  animation: levelupFloat 1.8s ease-in-out infinite;
+}
+.levelup-kicker {
+  position: relative;
+  z-index: 1;
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 3px;
+  color: #ffdf6b;
+  text-shadow: 0 0 12px rgba(255, 190, 59, 0.85);
+}
+.levelup-title {
+  position: relative;
+  z-index: 1;
+  font-size: 16px;
+  font-weight: 900;
+  color: var(--cyan);
+  letter-spacing: 1px;
+}
+.levelup-levels {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: rgba(4, 12, 28, 0.72);
+  border: 1px solid rgba(0, 229, 255, 0.45);
+  padding: 7px 16px;
+  width: 100%;
+}
+.levelup-from {
+  font-size: 16px;
+  font-weight: 800;
+  color: #9cb4d4;
+}
+.levelup-arrow {
+  font-size: 16px;
+  color: #ffbe3b;
+}
+.levelup-to {
+  font-size: 22px;
+  font-weight: 900;
+  color: #38f28d;
+  text-shadow: 0 0 12px rgba(56, 242, 141, 0.65);
+}
+.levelup-reward-box {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  background: rgba(46, 31, 6, 0.6);
+  border: 1px solid #ffbe3b;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.levelup-reward-main {
+  font-size: 14px;
+  font-weight: 900;
+  color: #ffdf6b;
+}
+.levelup-reward-sub {
+  font-size: 10px;
+  color: #e6d5a3;
+}
+.levelup-next-box {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  background: rgba(6, 15, 34, 0.8);
+  border: 1px solid #243b63;
+  padding: 7px 9px;
+  font-size: 10px;
+  line-height: 1.5;
+  text-align: left;
+  color: #b7d7ff;
+}
+.levelup-btns {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  display: flex;
+  gap: 8px;
+}
+@keyframes levelupFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes levelupPop {
+  0% { opacity: 0; transform: scale(0.76) translateY(16px); }
+  70% { opacity: 1; transform: scale(1.03) translateY(-2px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+@keyframes levelupBurst {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+@keyframes levelupFloat {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-3px) scale(1.08); }
+}

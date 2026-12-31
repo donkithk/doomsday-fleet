@@ -35,20 +35,127 @@ import { toast, updateTopHUD } from './ui';
  * - 透過 Supabase 原子 RPC 同步多人血量與傷害排行，離線時優雅降級本地運行
  * ========================================================= */
 
+export type RaidSyncStatus = 'unknown' | 'cloud' | 'local_not_signed_in' | 'local_no_table' | 'error';
+
 const RAID_LOCAL_KEY = 'df_raid_local_v1';
+const RAID_SYNC_BACKOFF_MS = 15000;
+const RAID_SPATIAL_QUERY_RADIUS = 24;
 let raidModalBound = false;
 let activeRaidModalId: string | null = null;
+let activeRaidModalPos: { q: number; r: number } | null = null;
 let raidModalTickTimer: ReturnType<typeof setInterval> | null = null;
+let raidModalPollTimer: ReturnType<typeof setInterval> | null = null;
 let lastSyncAt = 0;
-let raidRemoteUnavailable = false;
+let raidRemoteRetryAt = 0;
+let raidSyncStatus: RaidSyncStatus = 'unknown';
+let raidSyncError = '';
+let raidRealtimeSubscribed = false;
 
-function markIfMissingRaidTable(err: { code?: string; message?: string; status?: number } | null | undefined): boolean {
+export function getRaidSyncStatus(): { status: RaidSyncStatus; error: string } {
+  return { status: raidSyncStatus, error: raidSyncError };
+}
+
+function canAttemptRemote(): boolean {
+  if (!getSupabaseClient()) return false;
+  return Date.now() >= raidRemoteRetryAt;
+}
+
+function recordRaidRemoteError(err: { code?: string; message?: string; status?: number } | null | undefined): boolean {
   if (!err) return false;
-  if (err.code === 'PGRST205' || err.code === '42P01' || err.status === 404 || /raid_bosses|raid_contributions|does not exist|schema cache/i.test(err.message || '')) {
-    raidRemoteUnavailable = true;
+  const msg = String(err.message || '');
+  const isMissing = err.code === 'PGRST205' || err.code === '42P01' || err.status === 404
+    || /raid_bosses|raid_contributions|raid_spawn_or_get|raid_deal_damage|does not exist|schema cache/i.test(msg);
+  if (isMissing) {
+    raidSyncStatus = 'local_no_table';
+    raidSyncError = msg || 'Supabase 尚未建立 Raid Boss 資料表／RPC';
+    raidRemoteRetryAt = Date.now() + RAID_SYNC_BACKOFF_MS;
     return true;
   }
-  return false;
+  raidSyncStatus = 'error';
+  raidSyncError = msg || '雲端同步失敗';
+  return true;
+}
+
+function mergeBossRowIntoMap(byId: Map<string, RaidBossState>, row: Record<string, unknown>, now: number): RaidBossState | null {
+  const id = String(row.id || '');
+  if (!id) return null;
+  const expiresAt = row.expires_at ? new Date(String(row.expires_at)).getTime() : null;
+  const startedAt = row.started_at ? new Date(String(row.started_at)).getTime() : null;
+  const defeatedAt = row.defeated_at ? new Date(String(row.defeated_at)).getTime() : null;
+  const tier = (Math.max(1, Math.min(3, Number(row.tier || 1)))) as RaidTier;
+  let target = byId.get(id);
+  if (!target) {
+    target = {
+      id,
+      tier,
+      name: String(row.name || RAID_TIER_SPECS[tier].name),
+      q: Number(row.q ?? 0),
+      r: Number(row.r ?? 0),
+      maxHp: Number(row.max_hp ?? RAID_TIER_SPECS[tier].maxHp),
+      hp: Number(row.hp ?? RAID_TIER_SPECS[tier].maxHp),
+      status: (row.status as RaidBossState['status']) || 'active',
+      startedAt,
+      expiresAt,
+      defeatedAt,
+      myDamage: 0,
+      mySorties: 0,
+      claimed: false,
+      totalPlayers: 0,
+      isTest: id.startsWith('raid_test')
+    };
+    byId.set(id, target);
+  } else {
+    // 伺服器權威狀態直接覆蓋本地快取（避免兩部手機各自保留舊血量）
+    target.hp = Number(row.hp ?? target.hp);
+    target.maxHp = Number(row.max_hp ?? target.maxHp);
+    target.status = (row.status as RaidBossState['status']) || target.status;
+    target.startedAt = startedAt ?? target.startedAt;
+    target.expiresAt = expiresAt ?? target.expiresAt;
+    target.defeatedAt = defeatedAt ?? target.defeatedAt;
+    if (typeof row.q === 'number') target.q = row.q;
+    if (typeof row.r === 'number') target.r = row.r;
+  }
+  refreshRaidStatusLocal(target, now);
+  return target;
+}
+
+function ensureRaidRealtime(): void {
+  if (raidRealtimeSubscribed || !canAttemptRemote()) return;
+  const sb = getSupabaseClient();
+  if (!sb) return;
+  raidRealtimeSubscribed = true;
+  try {
+    sb.channel('raid_bosses_live')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'raid_bosses' },
+        (payload) => {
+          const row = (payload.new || {}) as Record<string, unknown>;
+          if (!row.id) return;
+          const byId = new Map<string, RaidBossState>(State.raidBosses.map(r => [r.id, r]));
+          const prev = byId.get(String(row.id));
+          const prevStatus = prev?.status;
+          const updated = mergeBossRowIntoMap(byId, row, Date.now());
+          if (!updated) return;
+          State.raidBosses = Array.from(byId.values()).filter(r => {
+            if (r.status === 'expired') return false;
+            if (r.status === 'defeated' && (r.claimed || r.myDamage <= 0)) return false;
+            return true;
+          });
+          saveRaidsLocal();
+          if (prevStatus === 'active' && updated.status === 'defeated' && updated.myDamage <= 0) {
+            toast(`⚔ ${updated.name} 已被其他艦隊擊破！`, 'loot');
+          }
+          if (activeRaidModalId === updated.id && activeRaidModalPos) {
+            renderRaidModal(updated, activeRaidModalPos.q, activeRaidModalPos.r, false);
+          }
+          Hooks.updateMapHUD();
+        }
+      )
+      .subscribe();
+  } catch (_) {
+    raidRealtimeSubscribed = false;
+  }
 }
 
 export function getRaidFootprint(q: number, r: number): Array<{ q: number; r: number }> {
@@ -77,9 +184,29 @@ export function distanceToRaidHexes(curQ: number, curR: number, raid: { q: numbe
 
 export function isRaidVisibleOnMap(raid: RaidBossState): boolean {
   if (raid.status === 'expired') return false;
-  if (raid.status === 'defeated' && raid.claimed) return false;
+  // 已擊破嘅 Boss：只對有參與輸出且未領獎嘅玩家保留顯示，其他人即時隱藏
+  if (raid.status === 'defeated' && (raid.claimed || raid.myDamage <= 0)) return false;
   // 必須先探索撥開 4 格佔地內至少 1 格迷霧先會喺星圖顯示
   return getRaidFootprint(raid.q, raid.r).some(c => State.exploredHexes.has(`${c.q},${c.r}`));
+}
+
+export function getNearestVisibleRaid(curQ: number, curR: number): RaidBossState | null {
+  const candidates = State.raidBosses.filter(r =>
+    isRaidVisibleOnMap(r) && (r.status === 'active' || r.status === 'dormant')
+  );
+  if (candidates.length === 0) return null;
+  candidates.sort((a, b) => {
+    const da = distanceToRaidHexes(curQ, curR, a);
+    const db = distanceToRaidHexes(curQ, curR, b);
+    const inA = da <= RAID_INTERACT_HEX_RANGE ? 0 : 1;
+    const inB = db <= RAID_INTERACT_HEX_RANGE ? 0 : 1;
+    if (inA !== inB) return inA - inB;
+    const actA = a.status === 'active' ? 0 : 1;
+    const actB = b.status === 'active' ? 0 : 1;
+    if (actA !== actB) return actA - actB;
+    return da - db;
+  });
+  return candidates[0];
 }
 
 export function getRaidTimeLeftMs(raid: RaidBossState, now = Date.now()): number {
@@ -141,11 +268,11 @@ export function getUnclaimedDefeatedRaids(): RaidBossState[] {
 }
 
 /**
- * 同步附近 2 小時區域固定刷新嘅 Raid Boss，並從 Supabase 拉取共享血量／限時／可領獎記錄
+ * 同步附近 2 小時區域固定刷新嘅 Raid Boss，並從 Supabase 以「ID 清單＋座標範圍」拉取所有共享血量／限時／測試 Boss
  */
 export async function syncNearbyRaids(curQ: number, curR: number, force = false): Promise<void> {
   const now = Date.now();
-  if (!force && now - lastSyncAt < 4000) return;
+  if (!force && now - lastSyncAt < 3500) return;
   lastSyncAt = now;
 
   // 1. 先更新現有列表狀態
@@ -154,8 +281,9 @@ export async function syncNearbyRaids(curQ: number, curR: number, force = false)
   // 2. 合併區域決定性種子（同區所有玩家見到同一組座標與階級）
   const seeds = getRegionalRaidSeeds(curQ, curR, now);
   const byId = new Map<string, RaidBossState>();
+  const prevStatusById = new Map<string, RaidBossState['status']>();
   for (const existing of State.raidBosses) {
-    // 保留測試 Boss、仍在活躍嘅 Boss、或有未領獎勵嘅 Boss
+    prevStatusById.set(existing.id, existing.status);
     if (existing.isTest && existing.status === 'expired') continue;
     byId.set(existing.id, existing);
   }
@@ -181,36 +309,45 @@ export async function syncNearbyRaids(curQ: number, curR: number, force = false)
     }
   }
 
-  // 3. 若已連線 Supabase，同步伺服器共享狀態＋玩家未領獎貢獻
-  const sb = raidRemoteUnavailable ? null : getSupabaseClient();
+  // 3. 若已連線 Supabase，同步伺服器共享狀態（包含其他手機建立嘅測試 Boss）＋玩家未領獎貢獻
+  const sb = canAttemptRemote() ? getSupabaseClient() : null;
   if (sb) {
     try {
       const ids = Array.from(byId.keys());
-      const [bossRes, user] = await Promise.all([
+      const [idBossRes, spatialBossRes, user] = await Promise.all([
         ids.length ? sb.from('raid_bosses').select('*').in('id', ids) : Promise.resolve({ data: [], error: null }),
+        sb.from('raid_bosses')
+          .select('*')
+          .gte('q', curQ - RAID_SPATIAL_QUERY_RADIUS)
+          .lte('q', curQ + RAID_SPATIAL_QUERY_RADIUS)
+          .gte('r', curR - RAID_SPATIAL_QUERY_RADIUS)
+          .lte('r', curR + RAID_SPATIAL_QUERY_RADIUS)
+          .in('status', ['active', 'defeated'])
+          .limit(24),
         getUser()
       ]);
-      if (markIfMissingRaidTable(bossRes.error)) {
-        // 尚未執行 Raid SQL，後續跳過遠端查詢以免產生 404 噪音
-      } else if (!bossRes.error && Array.isArray(bossRes.data)) {
-        for (const row of bossRes.data) {
-          const target = byId.get(row.id);
-          const expiresAt = row.expires_at ? new Date(row.expires_at).getTime() : null;
-          const startedAt = row.started_at ? new Date(row.started_at).getTime() : null;
-          const defeatedAt = row.defeated_at ? new Date(row.defeated_at).getTime() : null;
-          if (target) {
-            target.hp = Number(row.hp ?? target.hp);
-            target.maxHp = Number(row.max_hp ?? target.maxHp);
-            target.status = row.status;
-            target.startedAt = startedAt;
-            target.expiresAt = expiresAt;
-            target.defeatedAt = defeatedAt;
-            refreshRaidStatusLocal(target, now);
+
+      if (idBossRes.error) {
+        recordRaidRemoteError(idBossRes.error);
+      } else if (spatialBossRes.error) {
+        recordRaidRemoteError(spatialBossRes.error);
+      } else {
+        raidSyncStatus = user ? 'cloud' : 'local_not_signed_in';
+        raidSyncError = '';
+        ensureRaidRealtime();
+        if (Array.isArray(idBossRes.data)) {
+          for (const row of idBossRes.data as Array<Record<string, unknown>>) {
+            mergeBossRowIntoMap(byId, row, now);
+          }
+        }
+        if (Array.isArray(spatialBossRes.data)) {
+          for (const row of spatialBossRes.data as Array<Record<string, unknown>>) {
+            mergeBossRowIntoMap(byId, row, now);
           }
         }
       }
 
-      if (user && !raidRemoteUnavailable) {
+      if (user && raidSyncStatus === 'cloud') {
         const myContribRes = await sb
           .from('raid_contributions')
           .select('raid_id, damage, sorties, claimed, raid_bosses(*)')
@@ -218,58 +355,44 @@ export async function syncNearbyRaids(curQ: number, curR: number, force = false)
           .order('updated_at', { ascending: false })
           .limit(12);
 
-        if (markIfMissingRaidTable(myContribRes.error)) {
-          // 尚未建表，靜默降級
-        } else if (!myContribRes.error && Array.isArray(myContribRes.data)) {
+        if (myContribRes.error) {
+          recordRaidRemoteError(myContribRes.error);
+        } else if (Array.isArray(myContribRes.data)) {
           for (const row of myContribRes.data as Array<Record<string, unknown>>) {
             const rid = String(row.raid_id || '');
             if (!rid) continue;
             const bossRow = row.raid_bosses as Record<string, unknown> | null;
-            let entry = byId.get(rid);
-            if (!entry && bossRow) {
-              const tier = (Number(bossRow.tier) as RaidTier) || 1;
-              entry = {
-                id: rid,
-                tier,
-                name: String(bossRow.name || RAID_TIER_SPECS[tier].name),
-                q: Number(bossRow.q || 0),
-                r: Number(bossRow.r || 0),
-                maxHp: Number(bossRow.max_hp || RAID_TIER_SPECS[tier].maxHp),
-                hp: Number(bossRow.hp ?? 0),
-                status: (bossRow.status as RaidBossState['status']) || 'active',
-                startedAt: bossRow.started_at ? new Date(String(bossRow.started_at)).getTime() : null,
-                expiresAt: bossRow.expires_at ? new Date(String(bossRow.expires_at)).getTime() : null,
-                defeatedAt: bossRow.defeated_at ? new Date(String(bossRow.defeated_at)).getTime() : null,
-                myDamage: 0,
-                mySorties: 0,
-                claimed: false,
-                totalPlayers: 1
-              };
-              byId.set(rid, entry);
-            }
+            if (bossRow) mergeBossRowIntoMap(byId, bossRow, now);
+            const entry = byId.get(rid);
             if (entry) {
               entry.myDamage = Math.max(entry.myDamage, Number(row.damage || 0));
               entry.mySorties = Math.max(entry.mySorties, Number(row.sorties || 0));
               entry.claimed = entry.claimed || Boolean(row.claimed);
-              if (bossRow) {
-                entry.hp = Number(bossRow.hp ?? entry.hp);
-                entry.status = (bossRow.status as RaidBossState['status']) || entry.status;
-                entry.expiresAt = bossRow.expires_at ? new Date(String(bossRow.expires_at)).getTime() : entry.expiresAt;
-                entry.defeatedAt = bossRow.defeated_at ? new Date(String(bossRow.defeated_at)).getTime() : entry.defeatedAt;
-              }
               refreshRaidStatusLocal(entry, now);
             }
           }
         }
       }
-    } catch (_) {
-      // 尚未建立 Raid 資料表或離線時靜默降級本地模式
+    } catch (e) {
+      raidSyncStatus = 'error';
+      raidSyncError = e instanceof Error ? e.message : String(e);
+    }
+  } else if (!getSupabaseClient()) {
+    raidSyncStatus = 'local_not_signed_in';
+  }
+
+  // 若先前喺地圖見到嘅 Boss 剛剛被其他玩家打死，畀個提示並立即收走（無輸出者）
+  for (const r of byId.values()) {
+    const prev = prevStatusById.get(r.id);
+    if (prev === 'active' && r.status === 'defeated' && r.myDamage <= 0 && isRaidVisibleOnMap({ ...r, status: 'active' })) {
+      toast(`⚔ ${r.name} 已被其他艦隊擊破！`, 'loot');
     }
   }
 
   State.raidBosses = Array.from(byId.values()).filter(r => {
     refreshRaidStatusLocal(r, now);
     if (r.status === 'defeated' && r.myDamage > 0 && !r.claimed) return true;
+    if (r.status === 'defeated') return false;
     if (r.status === 'expired') return false;
     return true;
   });
@@ -281,11 +404,13 @@ export async function syncNearbyRaids(curQ: number, curR: number, force = false)
  */
 export async function activateOrFetchRaid(raid: RaidBossState): Promise<RaidBossState> {
   const now = Date.now();
-  const sb = raidRemoteUnavailable ? null : getSupabaseClient();
+  const sb = canAttemptRemote() ? getSupabaseClient() : null;
   if (sb) {
     try {
       const user = await getUser();
-      if (user) {
+      if (!user) {
+        raidSyncStatus = 'local_not_signed_in';
+      } else {
         const res = await sb.rpc('raid_spawn_or_get', {
           p_id: raid.id,
           p_tier: raid.tier,
@@ -294,9 +419,9 @@ export async function activateOrFetchRaid(raid: RaidBossState): Promise<RaidBoss
           p_r: raid.r,
           p_max_hp: raid.maxHp
         });
-        if (markIfMissingRaidTable(res.error)) {
-          // 靜默降級
-        } else if (!res.error && res.data && typeof res.data === 'object') {
+        if (res.error) {
+          recordRaidRemoteError(res.error);
+        } else if (res.data && typeof res.data === 'object') {
           const row = res.data as Record<string, unknown>;
           raid.hp = Number(row.hp ?? raid.hp);
           raid.maxHp = Number(row.max_hp ?? raid.maxHp);
@@ -304,13 +429,17 @@ export async function activateOrFetchRaid(raid: RaidBossState): Promise<RaidBoss
           raid.startedAt = row.started_at ? new Date(String(row.started_at)).getTime() : now;
           raid.expiresAt = row.expires_at ? new Date(String(row.expires_at)).getTime() : (now + RAID_ACTIVE_DURATION_MS);
           raid.defeatedAt = row.defeated_at ? new Date(String(row.defeated_at)).getTime() : null;
+          raidSyncStatus = 'cloud';
+          raidSyncError = '';
+          ensureRaidRealtime();
           refreshRaidStatusLocal(raid, now);
           saveRaidsLocal();
           return raid;
         }
       }
-    } catch (_) {
-      // 離線或未跑 SQL 時走本地啟動
+    } catch (e) {
+      raidSyncStatus = 'error';
+      raidSyncError = e instanceof Error ? e.message : String(e);
     }
   }
 
@@ -325,7 +454,7 @@ export async function activateOrFetchRaid(raid: RaidBossState): Promise<RaidBoss
 }
 
 export async function fetchRaidLeaderboard(raid: RaidBossState): Promise<RaidContributor[]> {
-  const sb = raidRemoteUnavailable ? null : getSupabaseClient();
+  const sb = canAttemptRemote() ? getSupabaseClient() : null;
   if (sb) {
     try {
       const res = await sb
@@ -335,9 +464,9 @@ export async function fetchRaidLeaderboard(raid: RaidBossState): Promise<RaidCon
         .gt('damage', 0)
         .order('damage', { ascending: false })
         .limit(12);
-      if (markIfMissingRaidTable(res.error)) {
-        // 靜默降級
-      } else if (!res.error && Array.isArray(res.data)) {
+      if (res.error) {
+        recordRaidRemoteError(res.error);
+      } else if (Array.isArray(res.data)) {
         const list: RaidContributor[] = res.data.map(r => ({
           playerId: String(r.player_id),
           fleetName: String(r.fleet_name || DEFAULT_FLEET_NAME),
@@ -394,20 +523,39 @@ export async function syncRaidDamage(
   const prevHp = raid.hp;
   const cleanDelta = Math.max(0, Math.round(deltaDamage));
 
-  const sb = raidRemoteUnavailable ? null : getSupabaseClient();
+  const sb = canAttemptRemote() ? getSupabaseClient() : null;
   if (sb) {
     try {
       const user = await getUser();
-      if (user) {
-        const res = await sb.rpc('raid_deal_damage', {
+      if (!user) {
+        raidSyncStatus = 'local_not_signed_in';
+      } else {
+        const callDeal = () => sb.rpc('raid_deal_damage', {
           p_raid_id: raid.id,
           p_damage: cleanDelta,
           p_fleet_name: State.fleetName || DEFAULT_FLEET_NAME,
           p_increment_sortie: incrementSortie
         });
-        if (!res.error && res.data && typeof res.data === 'object') {
+        let res = await callDeal();
+        // 若伺服器尚未註冊呢隻 Boss（例如網絡抖動錯過啟動），自動先補註冊再重試扣血
+        if (!res.error && res.data && typeof res.data === 'object' && (res.data as Record<string, unknown>).error === 'raid_not_found') {
+          await sb.rpc('raid_spawn_or_get', {
+            p_id: raid.id,
+            p_tier: raid.tier,
+            p_name: raid.name,
+            p_q: raid.q,
+            p_r: raid.r,
+            p_max_hp: raid.maxHp
+          });
+          res = await callDeal();
+        }
+        if (res.error) {
+          recordRaidRemoteError(res.error);
+        } else if (res.data && typeof res.data === 'object') {
           const d = res.data as Record<string, unknown>;
           if (d.ok) {
+            raidSyncStatus = 'cloud';
+            raidSyncError = '';
             const nextHp = Number(d.hp ?? raid.hp);
             const actual = Number(d.actual_damage ?? 0);
             const externalAllyDamage = Math.max(0, (prevHp - actual) - nextHp);
@@ -431,11 +579,15 @@ export async function syncRaidDamage(
               myDamage: raid.myDamage,
               totalPlayers: raid.totalPlayers
             };
+          } else {
+            raidSyncStatus = 'error';
+            raidSyncError = String(d.error || 'RPC error');
           }
         }
       }
-    } catch (_) {
-      // 離線或未執行 SQL 時降級本地扣血
+    } catch (e) {
+      raidSyncStatus = 'error';
+      raidSyncError = e instanceof Error ? e.message : String(e);
     }
   }
 
@@ -499,13 +651,19 @@ export async function claimRaidReward(raid: RaidBossState): Promise<RaidRewardOu
 
   let rank = 1;
   let damageShare = 1;
-  const sb = raidRemoteUnavailable ? null : getSupabaseClient();
+  const sb = canAttemptRemote() ? getSupabaseClient() : null;
   if (sb) {
     try {
       const user = await getUser();
-      if (user) {
+      if (!user) {
+        raidSyncStatus = 'local_not_signed_in';
+      } else {
         const res = await sb.rpc('raid_claim_reward', { p_raid_id: raid.id });
-        if (!res.error && res.data && typeof res.data === 'object') {
+        if (res.error) {
+          recordRaidRemoteError(res.error);
+        } else if (res.data && typeof res.data === 'object') {
+          raidSyncStatus = 'cloud';
+          raidSyncError = '';
           const d = res.data as Record<string, unknown>;
           if (!d.ok) {
             if (d.error === 'already_claimed') raid.claimed = true;
@@ -516,8 +674,9 @@ export async function claimRaidReward(raid: RaidBossState): Promise<RaidRewardOu
           damageShare = Number(d.damage_share ?? 1);
         }
       }
-    } catch (_) {
-      // 離線降級本地計算
+    } catch (e) {
+      raidSyncStatus = 'error';
+      raidSyncError = e instanceof Error ? e.message : String(e);
     }
   } else if (raid.contributors && raid.contributors.length > 0) {
     const total = raid.contributors.reduce((s, c) => s + c.damage, 0) || raid.myDamage;
@@ -788,9 +947,14 @@ export function closeRaidModal(): void {
   const modal = document.getElementById('raid-modal');
   if (modal) modal.style.display = 'none';
   activeRaidModalId = null;
+  activeRaidModalPos = null;
   if (raidModalTickTimer) {
     clearInterval(raidModalTickTimer);
     raidModalTickTimer = null;
+  }
+  if (raidModalPollTimer) {
+    clearInterval(raidModalPollTimer);
+    raidModalPollTimer = null;
   }
 }
 
@@ -811,6 +975,7 @@ export async function openRaidModal(raidId: string, curQ: number, curR: number):
   const raid = getRaidById(raidId);
   if (!raid) return;
   activeRaidModalId = raidId;
+  activeRaidModalPos = { q: curQ, r: curR };
   modal.style.display = 'flex';
   renderRaidModal(raid, curQ, curR, true);
 
@@ -839,8 +1004,56 @@ export async function openRaidModal(raidId: string, curQ: number, curR: number):
     }
     if (prevStatus !== latest.status) {
       renderRaidModal(latest, curQ, curR, false);
+      Hooks.updateMapHUD();
     }
   }, 1000);
+
+  if (raidModalPollTimer) clearInterval(raidModalPollTimer);
+  let pollInFlight = false;
+  raidModalPollTimer = setInterval(async () => {
+    if (!activeRaidModalId || pollInFlight) return;
+    const latest = getRaidById(activeRaidModalId);
+    if (!latest) return;
+    pollInFlight = true;
+    try {
+      const prevHp = latest.hp;
+      const prevStatus = latest.status;
+      const prevContribCnt = (latest.contributors || []).length;
+      const prevSync = raidSyncStatus;
+      await activateOrFetchRaid(latest);
+      await fetchRaidLeaderboard(latest);
+      const changed = latest.hp !== prevHp
+        || latest.status !== prevStatus
+        || (latest.contributors || []).length !== prevContribCnt
+        || raidSyncStatus !== prevSync;
+      if (changed && activeRaidModalId === latest.id) {
+        renderRaidModal(latest, curQ, curR, false);
+        if (latest.status !== prevStatus) {
+          Hooks.updateMapHUD();
+        }
+      }
+    } finally {
+      pollInFlight = false;
+    }
+  }, 3000);
+}
+
+function renderRaidSyncBadge(): string {
+  const esc = (s: string) => s.replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch] || ch));
+  if (raidSyncStatus === 'cloud') {
+    return `<div class="raid-sync-pill cloud">🟢 雲端同步（多人共享血量）</div>`;
+  }
+  if (raidSyncStatus === 'local_not_signed_in') {
+    return `<div class="raid-sync-pill local">🟡 本機模式（未登入，無法跨手機共享）</div>`;
+  }
+  if (raidSyncStatus === 'local_no_table') {
+    return `<div class="raid-sync-pill error">🔴 雲端未建表（請執行 raid_boss_schema.sql）</div>`;
+  }
+  if (raidSyncStatus === 'error') {
+    const shortErr = raidSyncError ? esc(raidSyncError.slice(0, 60)) : '連線失敗';
+    return `<div class="raid-sync-pill error">⚠ 同步失敗：${shortErr}</div>`;
+  }
+  return `<div class="raid-sync-pill pending">⚪ 檢查雲端連線中…</div>`;
 }
 
 function renderRaidModal(raid: RaidBossState, curQ: number, curR: number, loading: boolean): void {
@@ -896,6 +1109,7 @@ function renderRaidModal(raid: RaidBossState, curQ: number, curR: number, loadin
         <b style="color:${spec.color};font-size:12px">${spec.stars} ${raid.name}</b>
         ${statusBadge}
       </div>
+      ${renderRaidSyncBadge()}
       <div class="outpost-summary-row" style="font-size:10px;color:#9cb4d4">
         <span>4 格佔地 (${raid.q}, ${raid.r})</span>
         <span style="color:${inRange ? '#38f28d' : '#ff5c7a'}">距離 ${distHex} 格（約 ${distHex * HEX_METERS}m）</span>

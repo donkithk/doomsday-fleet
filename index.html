@@ -309,6 +309,30 @@
   </div>
 </div>
 
+<!-- 科技等級提升慶祝彈窗 -->
+<div id="levelup-modal" class="levelup-backdrop" style="display:none">
+  <div class="levelup-card">
+    <div class="levelup-burst" aria-hidden="true"></div>
+    <div class="levelup-sparkle" aria-hidden="true">✦</div>
+    <div class="levelup-kicker">LEVEL UP!</div>
+    <div class="levelup-title">科技等級晉升</div>
+    <div class="levelup-levels">
+      <span class="levelup-from" id="levelup-from">Lv.1</span>
+      <span class="levelup-arrow">➜</span>
+      <span class="levelup-to" id="levelup-to">Lv.2</span>
+    </div>
+    <div class="levelup-reward-box">
+      <div class="levelup-reward-main" id="levelup-points">★ +2 科技點</div>
+      <div class="levelup-reward-sub" id="levelup-total-points">目前可用科技點：4</div>
+    </div>
+    <div class="levelup-next-box" id="levelup-next-tasks"></div>
+    <div class="levelup-btns">
+      <button id="levelup-go-tech" class="px-btn amber" style="flex:1;padding:8px;font-size:11px;font-weight:800">🔬 前往科技樹配點</button>
+      <button id="levelup-close-btn" class="px-btn primary" style="padding:8px 14px;font-size:11px;font-weight:800">繼續探索</button>
+    </div>
+  </div>
+</div>
+
 <script type="module" src="/src/main.ts"></script>
 </body>
 </html>
