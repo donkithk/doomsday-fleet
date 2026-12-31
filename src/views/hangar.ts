@@ -24,6 +24,7 @@ import {
   CREW_RANK_META,
   CREW_ROLE_META,
   addCrewCandidate,
+  autoAssignIdleCrew,
   drawCrewAvatarToCanvas,
   getUnitPilot,
   renderCrewPortraits
@@ -31,6 +32,7 @@ import {
 import { drawUnit3D } from '../systems/models3d';
 import { SFX } from '../systems/sfx';
 import {
+  DEFAULT_FLEET_NAME,
   FORGE_COST_STEPS,
   Hooks,
   State,
@@ -266,9 +268,19 @@ export function updateQueueDom(): void {
       if (idx === -1) return;
       const job = State.buildQueue.splice(idx, 1)[0];
       if (State.fleet[job.cls].length < getFleetLimit(job.cls)) {
-        State.fleet[job.cls].push(createUnit(job.cls, job.name, job.loadOut, job.loadOutMeta));
+        const newU = createUnit(job.cls, job.name, job.loadOut, job.loadOutMeta);
+        State.fleet[job.cls].push(newU);
+        const assigned = autoAssignIdleCrew(newU);
         SFX.build();
-        toast(`🎉 測試瞬完！${job.name} 已編入艦隊`, 'success');
+        toast(`🎉 建造完成！${job.name} 已編入艦隊${assigned ? `（指派 ${assigned.name}）` : '（⚠ 無閒置人員）'}`, assigned ? 'success' : 'loot');
+        const clsLabel = job.cls === 'capital' ? '主力艦' : (job.cls === 'escort' ? '護衛艦' : '機械人');
+        Hooks.showCelebrateModal({
+          kicker: 'UNIT COMMISSIONED!',
+          title: `${clsLabel}建造完成！`,
+          subtitle: `${job.name} 已正式編入艦隊`,
+          detailHtml: `<div style="color:#38f28d;font-weight:700">✓ 已入列「${State.fleetName || DEFAULT_FLEET_NAME}」</div><div style="color:#b7d7ff;font-size:10px">${assigned ? `👨‍🚀 已自動指派艦長／人員：<b>${assigned.name}</b>` : '⚠ 目前無閒置人員，可前往「人員」分頁手動指派。'}</div>`,
+          btnLabel: '🚀 檢閱新單位'
+        });
       }
       updateTopHUD();
       renderHangar();

@@ -788,8 +788,481 @@ export async function summonTestRaidBoss(curQ: number, curR: number, forcedTier?
 }
 
 /* =========================================================
- * 星圖 3D 巨型 Raid Boss 繪製（佔地 4 格中央浮空）
+ * 星圖／戰鬥共用 3 階 Raid Boss 高精度立體繪製
+ * - T1 阿瑞斯：暗鋼銳翼獵殺巨艦＋雙管橙焰電漿長砲＋雙垂直尾翼
+ * - T2 尼祿：黑曜緋紅審判母艦＋中央紅金圓環核心＋雙側機庫艙＋上下高塔
+ * - T3 利維坦：盤繞機械巨獸＋紫晶背刺＋吞星猩紅巨口＋4 座環繞暗物質方尖塔
  * ========================================================= */
+function drawRaidBossTierHull(
+  c: CanvasRenderingContext2D,
+  tier: RaidTier,
+  sc: number,
+  t: number,
+  defeated: boolean
+): void {
+  const pulse = 0.5 + 0.5 * Math.sin(t * 4.8);
+  const flash = 0.5 + 0.5 * Math.sin(t * 11);
+
+  if (tier === 1) {
+    // T1：★ 虛空獵殺巨艦「阿瑞斯」（暗鋼＋琥珀橙電漿雙砲）
+    const hullDark = defeated ? '#1d3c37' : '#232832';
+    const hullMid = defeated ? '#2b5951' : '#3a4250';
+    const hullHi = defeated ? '#468a7d' : '#586478';
+    const glow = defeated ? '#38f28d' : '#ff9f1c';
+    const core = defeated ? '#a8ffd0' : '#ffdf6b';
+
+    // 後方橙焰主推進尾火
+    for (const oy of [-8, 0, 8]) {
+      const len = (11 + (oy === 0 ? 5 : 2) + flash * 5) * sc;
+      const g = c.createLinearGradient(16 * sc, oy * sc, (16 + len) * sc, oy * sc);
+      g.addColorStop(0, '#ffffff');
+      g.addColorStop(0.28, glow);
+      g.addColorStop(1, 'rgba(255,107,53,0)');
+      c.fillStyle = g;
+      c.beginPath();
+      c.moveTo(14 * sc, (oy - 3) * sc);
+      c.lineTo((16 + len) * sc, oy * sc);
+      c.lineTo(14 * sc, (oy + 3) * sc);
+      c.closePath();
+      c.fill();
+    }
+
+    // 外掠尖銳雙主翼
+    c.fillStyle = hullDark;
+    c.strokeStyle = glow;
+    c.lineWidth = Math.max(1, 1.15 * sc);
+    c.beginPath();
+    c.moveTo(-18 * sc, 0);
+    c.lineTo(-4 * sc, -13 * sc);
+    c.lineTo(12 * sc, -26 * sc);
+    c.lineTo(19 * sc, -23 * sc);
+    c.lineTo(13 * sc, -10 * sc);
+    c.lineTo(20 * sc, -8 * sc);
+    c.lineTo(18 * sc, 8 * sc);
+    c.lineTo(13 * sc, 10 * sc);
+    c.lineTo(19 * sc, 23 * sc);
+    c.lineTo(12 * sc, 26 * sc);
+    c.lineTo(-4 * sc, 13 * sc);
+    c.closePath();
+    c.fill();
+    c.stroke();
+
+    // 上層銳角裝甲脊體
+    c.fillStyle = hullMid;
+    c.strokeStyle = hullHi;
+    c.lineWidth = Math.max(0.8, 1.0 * sc);
+    c.beginPath();
+    c.moveTo(-25 * sc, 0);
+    c.lineTo(-9 * sc, -9 * sc);
+    c.lineTo(14 * sc, -11 * sc);
+    c.lineTo(20 * sc, -5 * sc);
+    c.lineTo(20 * sc, 5 * sc);
+    c.lineTo(14 * sc, 11 * sc);
+    c.lineTo(-9 * sc, 9 * sc);
+    c.closePath();
+    c.fill();
+    c.stroke();
+
+    // 駕駛艙裝甲稜面與橙光散熱格柵
+    c.fillStyle = '#151922';
+    c.beginPath();
+    c.moveTo(-16 * sc, 0);
+    c.lineTo(-6 * sc, -4.5 * sc);
+    c.lineTo(1 * sc, -3.5 * sc);
+    c.lineTo(1 * sc, 3.5 * sc);
+    c.lineTo(-6 * sc, 4.5 * sc);
+    c.closePath();
+    c.fill();
+
+    // 兩側橙紅散熱窗
+    c.fillStyle = glow;
+    for (const dir of [-1, 1]) {
+      for (let i = 0; i < 4; i++) {
+        c.fillRect((-2 + i * 3.8) * sc, dir * 6.5 * sc - 1 * sc, 2.2 * sc, 2 * sc);
+      }
+      // 雙垂直尾翼
+      c.fillStyle = hullHi;
+      c.beginPath();
+      c.moveTo(4 * sc, dir * 7 * sc);
+      c.lineTo(18 * sc, dir * 18 * sc);
+      c.lineTo(15 * sc, dir * 7 * sc);
+      c.closePath();
+      c.fill();
+      c.fillStyle = glow;
+    }
+
+    // 雙管前伸電漿長砲（參考阿瑞斯插圖）
+    for (const dir of [-1, 1]) {
+      const py = dir * 9.5 * sc;
+      c.fillStyle = '#252a35';
+      c.fillRect(-31 * sc, py - 2.3 * sc, 22 * sc, 4.6 * sc);
+      // 砲管電漿芯
+      const lg = c.createLinearGradient(-34 * sc, py, -11 * sc, py);
+      lg.addColorStop(0, '#ffffff');
+      lg.addColorStop(0.45, core);
+      lg.addColorStop(1, '#ff521c');
+      c.fillStyle = lg;
+      c.fillRect(-31 * sc, py - 1.1 * sc, 20 * sc, 2.2 * sc);
+      // 砲口光環
+      const mr = (3.4 + pulse * 1.4) * sc;
+      const mg = c.createRadialGradient(-32 * sc, py, 0.5, -32 * sc, py, mr * 1.8);
+      mg.addColorStop(0, '#ffffff');
+      mg.addColorStop(0.45, glow);
+      mg.addColorStop(1, 'rgba(255,107,53,0)');
+      c.fillStyle = mg;
+      c.beginPath();
+      c.arc(-32 * sc, py, mr * 1.8, 0, Math.PI * 2);
+      c.fill();
+    }
+    return;
+  }
+
+  if (tier === 2) {
+    // T2：★★ 星淵審判母艦「尼祿」（黑曜緋紅對稱母艦＋紅金核心眼環＋機庫）
+    const hullDark = defeated ? '#1d3c37' : '#261018';
+    const hullMid = defeated ? '#2b5951' : '#4a1b28';
+    const hullHi = defeated ? '#468a7d' : '#782b3e';
+    const glow = defeated ? '#38f28d' : '#ff5c7a';
+    const gold = defeated ? '#b6ffdc' : '#ffbe3b';
+
+    // 上下高聳審判尖塔（垂直壓迫感）
+    c.fillStyle = hullDark;
+    c.strokeStyle = glow;
+    c.lineWidth = Math.max(0.9, 1.1 * sc);
+    c.beginPath();
+    c.moveTo(0, -30 * sc);
+    c.lineTo(8 * sc, -13 * sc);
+    c.lineTo(29 * sc, -2 * sc);
+    c.lineTo(29 * sc, 2 * sc);
+    c.lineTo(8 * sc, 13 * sc);
+    c.lineTo(0, 27 * sc);
+    c.lineTo(-8 * sc, 13 * sc);
+    c.lineTo(-29 * sc, 2 * sc);
+    c.lineTo(-29 * sc, -2 * sc);
+    c.lineTo(-8 * sc, -13 * sc);
+    c.closePath();
+    c.fill();
+    c.stroke();
+
+    // 副尖刺護甲層
+    c.fillStyle = hullMid;
+    c.beginPath();
+    c.moveTo(-4 * sc, -24 * sc);
+    c.lineTo(4 * sc, -24 * sc);
+    c.lineTo(13 * sc, -12 * sc);
+    c.lineTo(26 * sc, -6 * sc);
+    c.lineTo(26 * sc, 6 * sc);
+    c.lineTo(13 * sc, 12 * sc);
+    c.lineTo(4 * sc, 21 * sc);
+    c.lineTo(-4 * sc, 21 * sc);
+    c.lineTo(-13 * sc, 12 * sc);
+    c.lineTo(-26 * sc, 6 * sc);
+    c.lineTo(-26 * sc, -6 * sc);
+    c.lineTo(-13 * sc, -12 * sc);
+    c.closePath();
+    c.fill();
+
+    // 雙側發光機庫艙口
+    for (const dir of [-1, 1]) {
+      const bayG = c.createLinearGradient(dir * 10 * sc, 0, dir * 23 * sc, 0);
+      bayG.addColorStop(0, gold);
+      bayG.addColorStop(0.55, glow);
+      bayG.addColorStop(1, 'rgba(255,92,122,0)');
+      c.fillStyle = bayG;
+      c.fillRect((dir < 0 ? -22 : 11) * sc, -4.2 * sc, 11 * sc, 8.4 * sc);
+      // 艙門分割柵欄
+      c.fillStyle = hullDark;
+      c.fillRect((dir < 0 ? -17.5 : 15.8) * sc, -4.5 * sc, 1.8 * sc, 9 * sc);
+    }
+
+    // 装甲基板亮邊
+    c.strokeStyle = hullHi;
+    c.lineWidth = Math.max(0.8, 1.0 * sc);
+    c.beginPath();
+    c.moveTo(0, -19 * sc);
+    c.lineTo(11 * sc, 0);
+    c.lineTo(0, 17 * sc);
+    c.lineTo(-11 * sc, 0);
+    c.closePath();
+    c.stroke();
+
+    // 中央紅金審判眼環（雙層逆轉弧）
+    c.save();
+    c.strokeStyle = glow;
+    c.lineWidth = Math.max(1.4, 2.2 * sc);
+    c.beginPath();
+    c.arc(0, -1 * sc, 9.5 * sc, t * 1.4, t * 1.4 + Math.PI * 1.45);
+    c.stroke();
+    c.strokeStyle = gold;
+    c.lineWidth = Math.max(1.0, 1.6 * sc);
+    c.beginPath();
+    c.arc(0, -1 * sc, 6.6 * sc, -t * 2.1, -t * 2.1 + Math.PI * 1.35);
+    c.stroke();
+
+    const cg = c.createRadialGradient(0, -1 * sc, 0.5, 0, -1 * sc, (6.5 + pulse * 2.5) * sc);
+    cg.addColorStop(0, '#ffffff');
+    cg.addColorStop(0.32, gold);
+    cg.addColorStop(0.68, glow);
+    cg.addColorStop(1, 'rgba(255,92,122,0)');
+    c.fillStyle = cg;
+    c.beginPath();
+    c.arc(0, -1 * sc, (6.5 + pulse * 2.5) * sc, 0, Math.PI * 2);
+    c.fill();
+    c.restore();
+
+    // 環繞小型赤紅攔截機
+    for (let i = 0; i < 4; i++) {
+      const ang = t * 1.6 + i * (Math.PI / 2);
+      const dx = Math.cos(ang) * 26 * sc;
+      const dy = Math.sin(ang) * 14 * sc - 2 * sc;
+      c.fillStyle = gold;
+      c.beginPath();
+      c.arc(dx, dy, 1.8 * sc, 0, Math.PI * 2);
+      c.fill();
+    }
+    return;
+  }
+
+  // T3：★★★ 末日吞星巨獸「利維坦」（紫晶背刺機械巨龍＋吞星巨口＋4 暗物質方尖塔）
+  const segDark = defeated ? '#1d3c37' : '#241c30';
+  const segMid = defeated ? '#2e635a' : '#403452';
+  const spineCol = defeated ? '#38f28d' : '#c77dff';
+  const spineHi = defeated ? '#d4ffe8' : '#f2d9ff';
+  const mawCol = defeated ? '#38f28d' : '#ff3b5c';
+
+  // 4 座環繞暗物質方尖塔＋軌道光環＋紫電
+  const pylons: Array<[number, number]> = [
+    [-25, -17], [25, -17], [-26, 13], [26, 13]
+  ];
+  for (let i = 0; i < pylons.length; i++) {
+    const [bx, by] = pylons[i];
+    const px = bx * sc;
+    const py = (by + Math.sin(t * 2.6 + i * 1.5) * 2.2) * sc;
+    // 連接巨獸嘅紫電弧
+    c.strokeStyle = i % 2 === 0 ? `rgba(199,125,255,${0.32 + flash * 0.42})` : `rgba(255,59,92,${0.25 + flash * 0.3})`;
+    c.lineWidth = Math.max(0.8, 1.2 * sc);
+    c.beginPath();
+    c.moveTo(px, py);
+    c.lineTo((bx * 0.55 + Math.sin(t * 14 + i) * 3) * sc, (by * 0.5 + Math.cos(t * 12 + i) * 2) * sc);
+    c.lineTo(0, -2 * sc);
+    c.stroke();
+
+    // 環繞引力環
+    c.save();
+    c.translate(px, py);
+    c.strokeStyle = spineCol;
+    c.lineWidth = Math.max(0.7, 0.9 * sc);
+    c.beginPath();
+    c.ellipse(0, 0, 7 * sc, 2.5 * sc, -0.35 + i * 0.15, 0, Math.PI * 2);
+    c.stroke();
+    // 方尖塔本體
+    c.fillStyle = '#2d2438';
+    c.strokeStyle = '#705894';
+    c.beginPath();
+    c.moveTo(0, -7 * sc);
+    c.lineTo(2.8 * sc, 0);
+    c.lineTo(0, 7 * sc);
+    c.lineTo(-2.8 * sc, 0);
+    c.closePath();
+    c.fill();
+    c.stroke();
+    c.fillStyle = spineHi;
+    c.beginPath();
+    c.arc(0, 0, 1.4 * sc, 0, Math.PI * 2);
+    c.fill();
+    c.restore();
+  }
+
+  // 盤繞機械節肢長身（從尾到頸由後往前疊畫）
+  const segs: Array<[number, number, number]> = [
+    [2, 22, 6.2],
+    [10, 16, 7.6],
+    [16, 8, 8.8],
+    [14, -1, 9.6],
+    [7, -8, 10.4],
+    [-2, -9, 10.8]
+  ];
+  for (let i = 0; i < segs.length; i++) {
+    const [ox, oy, sr] = segs[i];
+    const wave = Math.sin(t * 3.1 - i * 0.65) * 1.6 * sc;
+    const x = ox * sc;
+    const y = oy * sc + wave;
+    const r = sr * sc;
+
+    // 紫晶背刺（從背脊上方長出）
+    if (i >= 1) {
+      c.fillStyle = spineCol;
+      c.strokeStyle = spineHi;
+      c.lineWidth = Math.max(0.6, 0.75 * sc);
+      c.beginPath();
+      c.moveTo(x - r * 0.35, y - r * 0.4);
+      c.lineTo(x + r * 0.12, y - r * 1.55);
+      c.lineTo(x + r * 0.55, y - r * 0.35);
+      c.closePath();
+      c.fill();
+      c.stroke();
+    }
+
+    // 裝甲圓環節體
+    c.fillStyle = segDark;
+    c.strokeStyle = segMid;
+    c.lineWidth = Math.max(0.8, 1.1 * sc);
+    c.beginPath();
+    c.arc(x, y, r, 0, Math.PI * 2);
+    c.fill();
+    c.stroke();
+
+    // 裝甲亮面與紫色發光脈絡
+    c.fillStyle = spineCol;
+    c.globalAlpha = 0.45 + 0.35 * Math.sin(t * 5 - i * 0.9);
+    c.fillRect(x - r * 0.45, y - r * 0.15, r * 0.9, r * 0.25);
+    c.globalAlpha = 1;
+  }
+
+  // 巨型帶角機械龍首（朝左吞星）
+  const hx = -9 * sc;
+  const hy = -9 * sc + Math.sin(t * 3.1) * 1.5 * sc;
+
+  // 吞星猩紅能量巨口光暈
+  const mg = c.createRadialGradient(hx - 10 * sc, hy + 5 * sc, 1, hx - 10 * sc, hy + 5 * sc, (10 + pulse * 3) * sc);
+  mg.addColorStop(0, '#ffffff');
+  mg.addColorStop(0.32, '#ffbe3b');
+  mg.addColorStop(0.68, mawCol);
+  mg.addColorStop(1, 'rgba(255,59,92,0)');
+  c.fillStyle = mg;
+  c.beginPath();
+  c.arc(hx - 10 * sc, hy + 5 * sc, (10 + pulse * 3) * sc, 0, Math.PI * 2);
+  c.fill();
+
+  // 頭骨與張開嘅利齒顎部
+  c.fillStyle = '#2d223b';
+  c.strokeStyle = spineCol;
+  c.lineWidth = Math.max(1.0, 1.2 * sc);
+  c.beginPath();
+  c.moveTo(hx - 14 * sc, hy - 2 * sc);
+  c.lineTo(hx - 3 * sc, hy - 13 * sc);
+  c.lineTo(hx + 10 * sc, hy - 10 * sc);
+  c.lineTo(hx + 7 * sc, hy + 1 * sc);
+  c.lineTo(hx - 5 * sc, hy + 2 * sc);
+  c.closePath();
+  c.fill();
+  c.stroke();
+
+  // 下顎
+  c.beginPath();
+  c.moveTo(hx - 13 * sc, hy + 11 * sc);
+  c.lineTo(hx + 4 * sc, hy + 11 * sc);
+  c.lineTo(hx + 2 * sc, hy + 5 * sc);
+  c.lineTo(hx - 8 * sc, hy + 6 * sc);
+  c.closePath();
+  c.fill();
+  c.stroke();
+
+  // 獠牙
+  c.fillStyle = '#e8d8ff';
+  for (let i = 0; i < 3; i++) {
+    const tx = hx - (12 - i * 3.5) * sc;
+    c.beginPath();
+    c.moveTo(tx, hy + 1 * sc);
+    c.lineTo(tx + 1.1 * sc, hy + 4.2 * sc);
+    c.lineTo(tx + 2.2 * sc, hy + 1 * sc);
+    c.fill();
+    c.beginPath();
+    c.moveTo(tx, hy + 7.5 * sc);
+    c.lineTo(tx + 1.1 * sc, hy + 4.8 * sc);
+    c.lineTo(tx + 2.2 * sc, hy + 7.5 * sc);
+    c.fill();
+  }
+
+  // 額心紫晶魔眼與雙瞳
+  c.fillStyle = spineHi;
+  c.beginPath();
+  c.moveTo(hx - 6 * sc, hy - 6 * sc);
+  c.lineTo(hx - 1 * sc, hy - 11 * sc);
+  c.lineTo(hx + 2 * sc, hy - 6 * sc);
+  c.lineTo(hx - 1 * sc, hy - 4 * sc);
+  c.closePath();
+  c.fill();
+  c.fillStyle = '#ff49b8';
+  c.beginPath();
+  c.arc(hx - 5 * sc, hy - 2.5 * sc, 2.0 * sc, 0, Math.PI * 2);
+  c.fill();
+}
+
+export function drawRaidBossBattleEntity(
+  c: CanvasRenderingContext2D,
+  sx: number,
+  sy: number,
+  scale: number,
+  t: number,
+  tier: RaidTier,
+  hpRatio: number,
+  label: string
+): void {
+  const spec = RAID_TIER_SPECS[tier];
+  const pulse = 0.5 + 0.5 * Math.sin(t * 4.5);
+  const hover = Math.sin(t * 2.2) * 3.5 * scale;
+  const col = spec.color;
+  const acc = spec.accent;
+
+  c.save();
+  c.translate(sx, sy);
+
+  // 1. 地面巨大暗影＋脈衝能量場
+  c.save();
+  c.scale(1, 0.56);
+  const auraR = 46 * scale;
+  const grad = c.createRadialGradient(0, 0, 4 * scale, 0, 0, auraR);
+  grad.addColorStop(0, tier === 3 ? `rgba(199,125,255,${0.36 + pulse * 0.2})` : tier === 2 ? `rgba(255,92,122,${0.36 + pulse * 0.2})` : `rgba(255,190,59,${0.34 + pulse * 0.2})`);
+  grad.addColorStop(0.65, 'rgba(20, 6, 30, 0.28)');
+  grad.addColorStop(1, 'rgba(0,0,0,0)');
+  c.fillStyle = grad;
+  c.beginPath();
+  c.arc(0, 0, auraR, 0, Math.PI * 2);
+  c.fill();
+
+  c.strokeStyle = col;
+  c.lineWidth = Math.max(1.4, 1.8 * scale);
+  c.beginPath();
+  c.arc(0, 0, (31 + pulse * 2.8) * scale, t * 1.1, t * 1.1 + Math.PI * 1.45);
+  c.stroke();
+  c.strokeStyle = acc;
+  c.lineWidth = Math.max(1.0, 1.3 * scale);
+  c.beginPath();
+  c.arc(0, 0, 23 * scale, -t * 1.6, -t * 1.6 + Math.PI * 1.2);
+  c.stroke();
+  c.restore();
+
+  // 2. Boss 巨型浮空立體艦體／巨獸本體
+  const by = -18 * scale + hover;
+  c.save();
+  c.translate(0, by);
+  drawRaidBossTierHull(c, tier, scale, t, false);
+  c.restore();
+
+  // 3. 戰鬥中巨型血條與名稱標籤（依文字長度自動擴寬外框以免文字溢出）
+  c.font = 'bold 9px monospace';
+  const labelW = c.measureText(label).width + 14;
+  const barY = by - (tier === 2 ? 36 : 33) * scale;
+  const barW = Math.max(82, 48 * scale, labelW);
+  const hpPct = Math.max(0, Math.min(1, hpRatio));
+  c.fillStyle = 'rgba(4, 9, 24, 0.88)';
+  c.strokeStyle = col;
+  c.lineWidth = 1.2;
+  c.fillRect(-barW / 2 - 3, barY - 17, barW + 6, 23);
+  c.strokeRect(-barW / 2 - 3, barY - 17, barW + 6, 23);
+  c.fillStyle = '#1b1026';
+  c.fillRect(-barW / 2, barY - 2, barW, 5);
+  c.fillStyle = col;
+  c.fillRect(-barW / 2, barY - 2, barW * hpPct, 5);
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.fillStyle = col;
+  c.fillText(label, 0, barY - 10);
+
+  c.restore();
+}
+
 export function drawRaidBoss3D(
   c: CanvasRenderingContext2D,
   sx: number,
@@ -804,7 +1277,7 @@ export function drawRaidBoss3D(
   const spec = RAID_TIER_SPECS[raid.tier];
   const tiltFactor = 0.55 + 0.45 * Math.sin(pitchDeg * Math.PI / 180);
   const pulse = 0.5 + 0.5 * Math.sin(t * 4.5);
-  const hover = (10 + Math.sin(t * 2.4) * 3.5) * u;
+  const hover = (15 + Math.sin(t * 2.4) * 3.8) * u;
   const col = spec.color;
   const acc = spec.accent;
   const defeated = raid.status === 'defeated';
@@ -812,13 +1285,13 @@ export function drawRaidBoss3D(
   c.save();
   c.translate(sx, sy);
 
-  // 1. 地面 4 格能量陰影＋脈衝警戒環
+  // 1. 地面 4 格能量陰影＋擴大脈衝警戒環
   c.save();
   c.scale(1, 0.54 + 0.16 * (1 - tiltFactor));
-  const auraR = 38 * u;
-  const grad = c.createRadialGradient(0, 0, 4 * u, 0, 0, auraR);
-  grad.addColorStop(0, defeated ? 'rgba(56,242,141,0.42)' : `rgba(255,40,95,${0.32 + pulse * 0.22})`);
-  grad.addColorStop(0.65, defeated ? 'rgba(0,229,255,0.16)' : 'rgba(180,40,255,0.16)');
+  const auraR = 52 * u;
+  const grad = c.createRadialGradient(0, 0, 6 * u, 0, 0, auraR);
+  grad.addColorStop(0, defeated ? 'rgba(56,242,141,0.44)' : (raid.tier === 3 ? `rgba(199,125,255,${0.34 + pulse * 0.2})` : raid.tier === 2 ? `rgba(255,92,122,${0.34 + pulse * 0.2})` : `rgba(255,190,59,${0.34 + pulse * 0.2})`));
+  grad.addColorStop(0.65, defeated ? 'rgba(0,229,255,0.16)' : 'rgba(140,35,210,0.16)');
   grad.addColorStop(1, 'rgba(0,0,0,0)');
   c.fillStyle = grad;
   c.beginPath();
@@ -826,99 +1299,50 @@ export function drawRaidBoss3D(
   c.fill();
 
   // 雙重逆轉掃描環
-  c.strokeStyle = defeated ? '#38f28d' : (inRange ? col : 'rgba(255, 80, 120, 0.65)');
-  c.lineWidth = (inRange ? 2.2 : 1.5) * Math.max(0.7, u);
+  c.strokeStyle = defeated ? '#38f28d' : (inRange ? col : 'rgba(255, 80, 120, 0.7)');
+  c.lineWidth = (inRange ? 2.4 : 1.7) * Math.max(0.75, u);
   c.beginPath();
-  c.arc(0, 0, (24 + pulse * 2.5) * u, t * 1.4, t * 1.4 + Math.PI * 1.4);
+  c.arc(0, 0, (34 + pulse * 3) * u, t * 1.4, t * 1.4 + Math.PI * 1.4);
   c.stroke();
   c.strokeStyle = acc;
-  c.lineWidth = 1.2 * Math.max(0.7, u);
+  c.lineWidth = 1.4 * Math.max(0.75, u);
   c.beginPath();
-  c.arc(0, 0, 17 * u, -t * 1.9, -t * 1.9 + Math.PI * 1.2);
+  c.arc(0, 0, 24 * u, -t * 1.9, -t * 1.9 + Math.PI * 1.2);
   c.stroke();
   c.restore();
 
-  // 2. 巨型 3D 異星母艦／巨獸艦體（浮空）
+  // 2. 放大版 3 階專屬 Raid Boss 艦體／巨獸（參考插圖）
   const by = -hover;
-  const sc = (raid.tier === 3 ? 1.22 : (raid.tier === 2 ? 1.08 : 0.96)) * u;
+  const sc = (raid.tier === 3 ? 1.72 : (raid.tier === 2 ? 1.54 : 1.38)) * u;
 
   // 下方反應爐垂光柱
-  const beamG = c.createLinearGradient(0, by + 6 * sc, 0, 4 * u);
-  beamG.addColorStop(0, defeated ? 'rgba(56,242,141,0.55)' : 'rgba(255,60,120,0.65)');
+  const beamG = c.createLinearGradient(0, by + 6 * sc, 0, 6 * u);
+  beamG.addColorStop(
+    0,
+    defeated
+      ? 'rgba(56,242,141,0.55)'
+      : (raid.tier === 3 ? 'rgba(199,125,255,0.6)' : raid.tier === 2 ? 'rgba(255,92,122,0.6)' : 'rgba(255,190,59,0.6)')
+  );
   beamG.addColorStop(1, 'rgba(255,60,120,0)');
   c.fillStyle = beamG;
-  c.fillRect(-5 * sc, by + 4 * sc, 10 * sc, hover);
+  c.fillRect(-6 * sc, by + 4 * sc, 12 * sc, hover);
 
-  // 底部裝甲厚度（立體感）
-  c.fillStyle = shadeHex('#26123a', -25);
-  c.beginPath();
-  c.moveTo(0, by - 14 * sc);
-  c.lineTo(28 * sc, by - 2 * sc);
-  c.lineTo(20 * sc, by + 13 * sc);
-  c.lineTo(0, by + 18 * sc);
-  c.lineTo(-20 * sc, by + 13 * sc);
-  c.lineTo(-28 * sc, by - 2 * sc);
-  c.closePath();
-  c.fill();
-
-  // 雙翼巨型裝甲翼板
-  c.fillStyle = defeated ? '#265c52' : '#3a174f';
-  c.strokeStyle = defeated ? '#38f28d' : col;
-  c.lineWidth = Math.max(1.1, 1.4 * u);
-  c.beginPath();
-  c.moveTo(0, by - 20 * sc);
-  c.lineTo(31 * sc, by - 7 * sc);
-  c.lineTo(24 * sc, by + 7 * sc);
-  c.lineTo(10 * sc, by + 4 * sc);
-  c.lineTo(0, by + 12 * sc);
-  c.lineTo(-10 * sc, by + 4 * sc);
-  c.lineTo(-24 * sc, by + 7 * sc);
-  c.lineTo(-31 * sc, by - 7 * sc);
-  c.closePath();
-  c.fill();
-  c.stroke();
-
-  // 上層裝甲甲板高光
-  c.fillStyle = defeated ? '#38f28d' : shadeHex(col, -28);
-  c.beginPath();
-  c.moveTo(0, by - 17 * sc);
-  c.lineTo(14 * sc, by - 5 * sc);
-  c.lineTo(9 * sc, by + 5 * sc);
-  c.lineTo(-9 * sc, by + 5 * sc);
-  c.lineTo(-14 * sc, by - 5 * sc);
-  c.closePath();
-  c.fill();
-
-  // 中央暗物質核心球體（隨脈衝發光）
-  const coreR = (5.5 + pulse * 1.4) * sc;
-  const cg = c.createRadialGradient(0, by - 3 * sc, 1, 0, by - 3 * sc, coreR * 1.9);
-  cg.addColorStop(0, '#ffffff');
-  cg.addColorStop(0.4, defeated ? '#38f28d' : col);
-  cg.addColorStop(1, 'rgba(0,0,0,0)');
-  c.fillStyle = cg;
-  c.beginPath();
-  c.arc(0, by - 3 * sc, coreR * 1.9, 0, Math.PI * 2);
-  c.fill();
-
-  // 兩側浮游炮塔
-  for (const dir of [-1, 1]) {
-    const px = dir * (22 + Math.sin(t * 3 + dir) * 2) * sc;
-    const py = by - 11 * sc + Math.cos(t * 3 + dir) * 2 * sc;
-    c.fillStyle = acc;
-    c.fillRect(px - 2.5 * sc, py - 2.5 * sc, 5 * sc, 5 * sc);
-  }
+  c.save();
+  c.translate(0, by);
+  drawRaidBossTierHull(c, raid.tier, sc, t, defeated);
+  c.restore();
 
   // 3. 頂部血條＋星級＋10分鐘倒數標籤
-  const labelY = by - 28 * sc;
+  const labelY = by - (raid.tier === 2 ? 33 : 29) * sc;
   const hpPct = Math.max(0, Math.min(1, raid.hp / Math.max(1, raid.maxHp)));
-  const barW = 64 * Math.max(0.85, Math.min(1.2, u));
-  const barH = 5;
+  const barW = 82 * Math.max(0.88, Math.min(1.22, u));
+  const barH = 5.5;
 
-  c.fillStyle = 'rgba(4, 9, 24, 0.9)';
+  c.fillStyle = 'rgba(4, 9, 24, 0.92)';
   c.strokeStyle = defeated ? '#38f28d' : col;
-  c.lineWidth = 1.1;
-  c.fillRect(-barW / 2 - 2, labelY - 19, barW + 4, 24);
-  c.strokeRect(-barW / 2 - 2, labelY - 19, barW + 4, 24);
+  c.lineWidth = 1.2;
+  c.fillRect(-barW / 2 - 2, labelY - 20, barW + 4, 25);
+  c.strokeRect(-barW / 2 - 2, labelY - 20, barW + 4, 25);
 
   // 血條底與填充
   c.fillStyle = '#1b1126';
@@ -931,11 +1355,11 @@ export function drawRaidBoss3D(
   const timeTxt = defeated
     ? (raid.claimed ? '已領獎' : '🎁可領獎')
     : (raid.status === 'dormant' ? '10:00待戰' : formatDurationMs(leftMs).replace(' ', ''));
-  c.font = 'bold 9px monospace';
+  c.font = 'bold 9.5px monospace';
   c.textAlign = 'center';
   c.textBaseline = 'middle';
   c.fillStyle = defeated ? '#38f28d' : col;
-  c.fillText(`${spec.stars} ${timeTxt}`, 0, labelY - 11);
+  c.fillText(`${spec.stars} ${timeTxt}`, 0, labelY - 11.5);
 
   c.restore();
 }
