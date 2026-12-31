@@ -3,6 +3,7 @@ import {
   CRYSTAL_CATALOG,
   CRYSTAL_UNSOCKET_COST,
   formatSocketText,
+  renderCrystalIconHtml,
   renderSocketPipsHtml,
   rollRandomCrystal
 } from '../data/crystals';
@@ -1268,8 +1269,13 @@ function renderCrystalModal(): void {
           <span style="font-size:9px;color:${isActive ? '#38f28d' : 'var(--text-dim)'}">${isActive ? '● 已展開' : '點擊開啟'}</span>
         </div>
         ${cry
-          ? `<div style="color:${cry.color};font-weight:800;font-size:11px">◆ ${cry.name}</div>
-             <div style="font-size:9.5px;color:#b8d4f4">${cry.desc}</div>`
+          ? `<div style="display:flex;align-items:center;gap:6px">
+               ${renderCrystalIconHtml(cry.id, 26)}
+               <div>
+                 <div style="color:${cry.color};font-weight:800;font-size:11px">${cry.name}</div>
+                 <div style="font-size:9.5px;color:#b8d4f4">${cry.desc}</div>
+               </div>
+             </div>`
           : `<div style="color:#a4c0e6;font-size:11px;font-weight:700">◇ 空槽</div>
              <div style="font-size:9.5px;color:var(--text-dim)">點擊選擇持有晶石鑲嵌</div>`}
       </button>`;
@@ -1291,7 +1297,7 @@ function renderCrystalModal(): void {
         <div class="crystal-slot-card filled">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
             <span style="font-size:10.5px;color:#8bb4e8;font-weight:700">凹槽 #${activeSocketIdx + 1} · 已鑲嵌晶石</span>
-            <span style="color:${curCry.color};font-weight:800;font-size:11.5px">◆ ${curCry.name}</span>
+            <span style="display:inline-flex;align-items:center;gap:5px;color:${curCry.color};font-weight:800;font-size:11.5px">${renderCrystalIconHtml(curCry.id, 22)}${curCry.name}</span>
           </div>
           <div class="crystal-preview-box">
             <div style="color:${curCry.color};font-weight:700">✦ 生效加成：${curCry.desc}</div>
@@ -1354,9 +1360,12 @@ function renderCrystalModal(): void {
                 const isSel = selectedCrystalId === c.id;
                 return `
                   <button type="button" class="px-btn crystal-pick-btn ${isSel ? 'selected' : ''}" data-pick-crystal="${c.id}">
-                    <span>
-                      <b style="color:${c.color}">◆ ${c.name}</b>
-                      <span style="color:#b8d4f4;font-size:9.5px;margin-left:4px">${c.desc}</span>
+                    <span style="display:inline-flex;align-items:center;gap:7px">
+                      ${renderCrystalIconHtml(c.id, 26)}
+                      <span>
+                        <b style="color:${c.color};display:block;font-size:10.5px">${c.name}</b>
+                        <span style="color:#b8d4f4;font-size:9.2px">${c.desc}</span>
+                      </span>
                     </span>
                     <span style="color:${isSel ? '#38f28d' : '#00e5ff'};font-weight:700;white-space:nowrap">
                       ${isSel ? '✓ 已選' : `×${State.crystals[c.id]}`}
@@ -1367,7 +1376,7 @@ function renderCrystalModal(): void {
             ${pickedCry ? `
               <div class="crystal-preview-box">
                 <div style="display:flex;justify-content:space-between;align-items:center">
-                  <b style="color:${pickedCry.color}">✨ 預覽加成：${pickedCry.name}</b>
+                  <span style="display:inline-flex;align-items:center;gap:6px"><b style="color:${pickedCry.color}">✨ 預覽加成：${pickedCry.name}</b>${renderCrystalIconHtml(pickedCry.id, 20)}</span>
                   <span style="font-size:9.5px;color:#38f28d">持有 ×${State.crystals[pickedCry.id]}</span>
                 </div>
                 <div style="color:#e6f5ff">${pickedCry.desc}</div>
@@ -1514,7 +1523,7 @@ function renderHangarInv(container: HTMLElement): void {
         <div class="crystal-chips">
           ${ownedCrystals.map(c => `
             <span class="crystal-chip" title="${c.desc}">
-              <span class="crystal-chip-dot" style="color:${c.color}">◆</span>
+              ${renderCrystalIconHtml(c.id, 18)}
               <span>${c.name}</span>
               <b style="color:#00e5ff">×${State.crystals[c.id]}</b>
             </span>`).join('')}

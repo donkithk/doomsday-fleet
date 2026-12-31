@@ -1392,9 +1392,13 @@ function showBattleResult(victory: boolean): void {
 
     const drops: Array<{ part: ReturnType<typeof rollRandomPart>; inst?: ReturnType<typeof addPart>[number] }> = [];
     const dropCnt = Battle.useMaxPreset ? 2 : 1;
+    let epicDualDrop: { name: string; sockets: number } | null = null;
     for (let i = 0; i < dropCnt; i++) {
       const p = rollRandomPart(true);
       const [inst] = addPart(p.id, 1);
+      if (p.rarity === 'epic' && inst && inst.sockets >= 2) {
+        epicDualDrop = { name: p.name, sockets: inst.sockets };
+      }
       drops.push({ part: p, inst });
     }
 
@@ -1413,6 +1417,15 @@ function showBattleResult(victory: boolean): void {
         ${rescuedCrew ? `<div style="color:${CREW_RANK_META[rescuedCrew.rank].color}">👨‍🚀 營救人員：[${CREW_RANK_META[rescuedCrew.rank].label}] ${rescuedCrew.name}（已入候補名單）</div>` : ''}
         ${drops.map(({ part: p, inst }) => `<div style="color:${RARITY_META[p.rarity].color}">📦 掉落部件：[${RARITY_META[p.rarity].label}] ${p.name} ${renderSocketPipsHtml(inst)}</div>`).join('')}
       `;
+    if (epicDualDrop) {
+      Hooks.showCelebrateModal({
+        kicker: 'LEGENDARY DROP!',
+        title: '稀有雙凹槽傳說零件！',
+        subtitle: `${epicDualDrop.name}（◇◇）`,
+        detailHtml: `<div style="color:${RARITY_META.epic.color};font-weight:800">[傳說] ${epicDualDrop.name} ◇◇</div><div style="color:#9cb4d4;font-size:10px">極稀有 10% 雙凹槽！可鑲嵌 2 顆技術晶石發揮雙倍強化。</div>`,
+        btnLabel: '太正！收下零件'
+      });
+    }
   } else {
     Hooks.scheduleAutoSave('battle_defeat');
     title.textContent = '艦隊受創撤離';

@@ -1,4 +1,4 @@
-import { CRYSTAL_BY_ID, formatSocketText, rollRandomCrystal } from '../data/crystals';
+import { CRYSTAL_BY_ID, formatSocketText, renderCrystalIconHtml, rollRandomCrystal } from '../data/crystals';
 import { PART_CATALOG, RARITY_META } from '../data/parts';
 import {
   RAID_ACTIVE_DURATION_MS,
@@ -1063,6 +1063,11 @@ function renderRaidModal(raid: RaidBossState, curQ: number, curR: number, loadin
 
   refreshRaidStatusLocal(raid);
   const spec = RAID_TIER_SPECS[raid.tier];
+  const cardEl = document.querySelector('#raid-modal .acct-modal-card');
+  if (cardEl) {
+    cardEl.classList.remove('raid-tier-1', 'raid-tier-2', 'raid-tier-3');
+    cardEl.classList.add(`raid-tier-${raid.tier}`);
+  }
   const distHex = distanceToRaidHexes(curQ, curR, raid);
   const inRange = distHex <= RAID_INTERACT_HEX_RANGE;
   const hpPct = Math.max(0, Math.min(100, Math.round((raid.hp / Math.max(1, raid.maxHp)) * 100)));
@@ -1207,6 +1212,15 @@ function renderRaidModal(raid: RaidBossState, curQ: number, curR: number, loadin
       ? ` ＋ [${RARITY_META[res.bonusPart.part.rarity].label}]${res.bonusPart.part.name}${formatSocketText(res.bonusPart.inst)}`
       : '';
     toast(`🎉 領取成功（第 #${res.rank} 名）：💎 ${cryNames}${partTxt}`, 'loot');
+    if (res.bonusPart?.part.rarity === 'epic' && res.bonusPart.inst && res.bonusPart.inst.sockets >= 2) {
+      Hooks.showCelebrateModal({
+        kicker: 'LEGENDARY DROP!',
+        title: '稀有雙凹槽傳說零件！',
+        subtitle: `${res.bonusPart.part.name}（◇◇）`,
+        detailHtml: `<div style="color:${RARITY_META.epic.color};font-weight:800">[傳說] ${res.bonusPart.part.name} ${formatSocketText(res.bonusPart.inst)}</div><div style="color:#9cb4d4;font-size:10px">極稀有 10% 雙凹槽！可鑲嵌 2 顆技術晶石發揮雙倍強化。</div>`,
+        btnLabel: '太正！收下戰利品'
+      });
+    }
     renderRaidModal(raid, curQ, curR, false);
   });
 }
@@ -1217,7 +1231,7 @@ export function formatRaidRewardHtml(res: RaidRewardOutcome): string {
   for (const c of res.crystals) cryCounts[c.id] = (cryCounts[c.id] || 0) + 1;
   const cryRows = Object.entries(cryCounts).map(([cid, qty]) => {
     const cry = CRYSTAL_BY_ID[cid];
-    return `<div style="color:${cry?.color || '#00e5ff'}">💎 技術晶石：${cry?.name || cid} ×${qty}</div>`;
+    return `<div style="color:${cry?.color || '#00e5ff'};display:flex;align-items:center;gap:5px">${renderCrystalIconHtml(cid, 16)}<span>技術晶石：${cry?.name || cid} ×${qty}</span></div>`;
   }).join('');
 
   return `

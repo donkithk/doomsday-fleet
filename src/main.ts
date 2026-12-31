@@ -96,6 +96,50 @@ function showLevelUpModal(info: { fromLv: number; toLv: number; gainedPoints: nu
   setTimeout(() => SFX.shield(), 140);
 }
 
+function showCelebrateModal(info: { kicker: string; title: string; subtitle: string; detailHtml: string; btnLabel?: string }): void {
+  const modal = document.getElementById('celebrate-modal');
+  if (!modal) return;
+  const kEl = document.getElementById('celebrate-kicker');
+  const tEl = document.getElementById('celebrate-title');
+  const sEl = document.getElementById('celebrate-sub');
+  const dEl = document.getElementById('celebrate-detail');
+  const bEl = document.getElementById('celebrate-close-btn');
+  if (kEl) kEl.textContent = info.kicker;
+  if (tEl) tEl.textContent = info.title;
+  if (sEl) sEl.textContent = info.subtitle;
+  if (dEl) dEl.innerHTML = info.detailHtml;
+  if (bEl) bEl.textContent = info.btnLabel || '✓ 確認';
+
+  const card = document.getElementById('celebrate-card');
+  if (card) {
+    card.classList.remove('play-once');
+    void card.offsetWidth;
+    card.classList.add('play-once');
+  }
+  modal.style.display = 'flex';
+  SFX.unlock();
+  SFX.build();
+  setTimeout(() => SFX.shield(), 140);
+}
+
+function showExploreEvent(info: { kind: 'ruin' | 'station'; title: string; subtitle: string; detailHtml: string }): void {
+  const modal = document.getElementById('explore-event-modal');
+  const card = document.getElementById('explore-event-card');
+  const tag = document.getElementById('explore-event-tag');
+  const title = document.getElementById('explore-event-title');
+  const sub = document.getElementById('explore-event-sub');
+  const detail = document.getElementById('explore-event-detail');
+  if (!modal || !card) return;
+  card.classList.remove('is-ruin', 'is-station');
+  void card.offsetWidth;
+  card.classList.add(info.kind === 'ruin' ? 'is-ruin' : 'is-station');
+  if (tag) tag.textContent = info.kind === 'ruin' ? '探索廢墟' : '補給站';
+  if (title) title.textContent = info.title;
+  if (sub) sub.textContent = info.subtitle;
+  if (detail) detail.innerHTML = info.detailHtml;
+  modal.style.display = 'flex';
+}
+
 // 註冊跨模組回呼（避免循環依賴）
 Hooks.toast = toast;
 Hooks.updateTopHUD = updateTopHUD;
@@ -108,6 +152,8 @@ Hooks.isBattleActive = () => Battle.active;
 Hooks.resizeBattleCanvas = resizeBattleCanvas;
 Hooks.scheduleAutoSave = () => FleetCloud.scheduleSave(State, 2000);
 Hooks.showLevelUpModal = showLevelUpModal;
+Hooks.showCelebrateModal = showCelebrateModal;
+Hooks.showExploreEvent = showExploreEvent;
 
 function bindAppShellEvents(): void {
   document.querySelectorAll<HTMLElement>('.nav-btn').forEach(btn => {
@@ -209,6 +255,34 @@ function bindAppShellEvents(): void {
     if (e.target === levelupModal) closeLevelup();
   });
 
+  // 探索事件插圖彈窗
+  const eventModal = document.getElementById('explore-event-modal');
+  const closeEventModal = () => {
+    if (eventModal) eventModal.style.display = 'none';
+  };
+  document.getElementById('explore-event-close')?.addEventListener('click', () => {
+    SFX.unlock();
+    SFX.click();
+    closeEventModal();
+  });
+  eventModal?.addEventListener('click', (e) => {
+    if (e.target === eventModal) closeEventModal();
+  });
+
+  // 新艦完工／傳說雙凹槽慶祝彈窗
+  const celebrateModal = document.getElementById('celebrate-modal');
+  const closeCelebrateModal = () => {
+    if (celebrateModal) celebrateModal.style.display = 'none';
+  };
+  document.getElementById('celebrate-close-btn')?.addEventListener('click', () => {
+    SFX.unlock();
+    SFX.click();
+    closeCelebrateModal();
+  });
+  celebrateModal?.addEventListener('click', (e) => {
+    if (e.target === celebrateModal) closeCelebrateModal();
+  });
+
   window.addEventListener('resize', () => {
     resizeMapCanvas();
     if (Battle.active) resizeBattleCanvas();
@@ -241,6 +315,14 @@ function startBackgroundTimers(): void {
             const assigned = autoAssignIdleCrew(newU);
             SFX.build();
             toast(`🎉 開發完工！${job.name} 已編入艦隊${assigned ? `（指派 ${assigned.name}）` : '（⚠ 無閒置人員）'}`, assigned ? 'success' : 'loot');
+            const clsLabel = job.cls === 'capital' ? '主力艦' : (job.cls === 'escort' ? '護衛艦' : '戰鬥機');
+            showCelebrateModal({
+              kicker: 'SHIP COMMISSIONED!',
+              title: `${clsLabel}下水完工！`,
+              subtitle: `${job.name} 已正式編入艦隊`,
+              detailHtml: `<div style="color:#38f28d;font-weight:700">✓ 已入列「${State.fleetName || DEFAULT_FLEET_NAME}」</div><div style="color:#b7d7ff;font-size:10px">${assigned ? `👨‍🚀 已自動指派艦長／人員：<b>${assigned.name}</b>` : '⚠ 目前無閒置人員，可前往「人員」分頁手動指派。'}</div>`,
+              btnLabel: '🚀 檢閱新艦'
+            });
           }
           finishedAny = true;
         }

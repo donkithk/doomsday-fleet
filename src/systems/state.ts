@@ -168,6 +168,8 @@ export interface StateHooks {
   resizeBattleCanvas: () => void;
   scheduleAutoSave: (reason?: string) => void;
   showLevelUpModal: (info: { fromLv: number; toLv: number; gainedPoints: number }) => void;
+  showCelebrateModal: (info: { kicker: string; title: string; subtitle: string; detailHtml: string; btnLabel?: string }) => void;
+  showExploreEvent: (info: { kind: 'ruin' | 'station'; title: string; subtitle: string; detailHtml: string }) => void;
 }
 
 const noop = () => {};
@@ -182,7 +184,9 @@ export const Hooks: StateHooks = {
   isBattleActive: () => false,
   resizeBattleCanvas: noop,
   scheduleAutoSave: noop,
-  showLevelUpModal: noop
+  showLevelUpModal: noop,
+  showCelebrateModal: noop,
+  showExploreEvent: noop
 };
 
 export function fmtSec(sec: number): string {

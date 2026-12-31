@@ -1815,32 +1815,60 @@ export function initMapView(): void {
           // 廢墟掉落機率：2 件 10%、1 件 30%、金幣 30%、鍛造動能 30%
           const dropRoll = Math.random();
           let msg = '';
+          let detailRows = '';
+          let epicDualPart: { name: string; socketsText: string } | null = null;
           if (dropRoll < 0.10 + sensorLv * 0.05) {
             const dropped: string[] = [];
             for (let k = 0; k < 2; k++) {
               const p = rollRandomPart(false);
               const [inst] = addPart(p.id, 1);
               const sk = formatSocketText(inst);
+              if (p.rarity === 'epic' && inst && inst.sockets >= 2) {
+                epicDualPart = { name: p.name, socketsText: sk };
+              }
               dropped.push(`[${RARITY_META[p.rarity].label}]${p.name}${sk ? ` ${sk}` : ''}`);
+              detailRows += `<div style="color:${RARITY_META[p.rarity].color}">📦 [${RARITY_META[p.rarity].label}] ${p.name} ${sk}</div>`;
             }
             msg = `探索廢墟（大獎！2 件零件）：${dropped.join('、')}`;
           } else if (dropRoll < 0.40 + sensorLv * 0.05) {
             const p = rollRandomPart(false);
             const [inst] = addPart(p.id, 1);
             const sk = formatSocketText(inst);
+            if (p.rarity === 'epic' && inst && inst.sockets >= 2) {
+              epicDualPart = { name: p.name, socketsText: sk };
+            }
             msg = `探索廢墟（1 件零件）：[${RARITY_META[p.rarity].label}]${p.name}${sk ? ` ${sk}` : ''}`;
+            detailRows = `<div style="color:${RARITY_META[p.rarity].color}">📦 [${RARITY_META[p.rarity].label}] ${p.name} ${sk}</div>`;
           } else if (dropRoll < 0.70) {
             const coinGain = 50 + Math.floor(Math.random() * 80);
             State.coins += coinGain;
             msg = `探索廢墟：獲得 🪙 ${coinGain} 金幣`;
+            detailRows = `<div style="color:#ffbe3b">🪙 回收古文明金幣 <b>+${coinGain}</b></div>`;
           } else {
             const stepGain = 120 + Math.floor(Math.random() * 140);
             addWalkingSteps(stepGain);
             msg = `探索廢墟：獲得 👣 +${stepGain} 步鍛造動能`;
+            detailRows = `<div style="color:#38f28d">👣 擷取鍛造動能 <b>+${stepGain} 步</b></div>`;
           }
           toast(msg, 'loot');
-          if (Math.random() < 0.03) {
-            addCrewCandidate('廢墟獲救');
+          const rescued = Math.random() < 0.03 ? addCrewCandidate('廢墟獲救') : null;
+          if (rescued) {
+            detailRows += `<div style="color:#00e5ff">👨‍🚀 意外營救了一名倖存人員（已加入候補名單）</div>`;
+          }
+          Hooks.showExploreEvent({
+            kind: 'ruin',
+            title: '古代殘骸搜刮完成',
+            subtitle: '探測機已自星域廢墟回收珍貴物資',
+            detailHtml: detailRows
+          });
+          if (epicDualPart) {
+            Hooks.showCelebrateModal({
+              kicker: 'LEGENDARY DROP!',
+              title: '稀有雙凹槽傳說零件！',
+              subtitle: `${epicDualPart.name}（◇◇）`,
+              detailHtml: `<div style="color:${RARITY_META.epic.color};font-weight:800">[傳說] ${epicDualPart.name} ${epicDualPart.socketsText}</div><div style="color:#9cb4d4;font-size:10px">極稀有 10% 雙凹槽！可鑲嵌 2 顆技術晶石發揮雙倍強化。</div>`,
+              btnLabel: '太正！收下零件'
+            });
           }
           updateTopHUD();
           updateMapHUD();
@@ -1871,7 +1899,18 @@ export function initMapView(): void {
           });
           renderCrewPortraits();
           SFX.shield();
-          toast(`補給站完成：能量 +${eGain} ⚡、船員 +34%${repairedCnt ? `、${repairedCnt} 單位回復約 1/3 血量` : '（艦隊已滿血）'}（20 分鐘冷卻）`, 'success');
+          const cdMins = Math.round(STATION_CD_MS / 60000);
+          toast(`補給站完成：能量 +${eGain} ⚡、船員 +34%${repairedCnt ? `、${repairedCnt} 單位回復約 1/3 血量` : '（艦隊已滿血）'}（${cdMins} 分鐘冷卻）`, 'success');
+          Hooks.showExploreEvent({
+            kind: 'station',
+            title: '補給站整備完成',
+            subtitle: `能量護盾穹頂已為艦隊補能與緊急修補（冷卻 ${cdMins} 分鐘）`,
+            detailHtml: `
+              <div style="color:#ffbe3b">⚡ 艦隊能量回復 <b>+${eGain}</b>（上限 400）</div>
+              <div style="color:#38f28d">👨‍🚀 全員體力回復 <b>+34%</b></div>
+              <div style="color:#00e5ff">🛠 ${repairedCnt ? `已修補 <b>${repairedCnt}</b> 艘受損艦艇（約 +${Math.round(((1 / 3) + sensorLv * 0.10) * 100)}% 耐久）` : '艦隊目前全員滿耐久狀態！'}</div>
+            `
+          });
           updateTopHUD();
           updateMapHUD();
           Hooks.scheduleAutoSave('station');
