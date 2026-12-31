@@ -720,7 +720,7 @@ function stepBattle(dt: number): void {
     const foes = p.team === 'ally' ? Battle.enemies : Battle.allies;
     for (const f of foes) {
       if (!f.alive) continue;
-      const r = f.id === RAID_BOSS_FIGHTER_ID ? 48 : (f.cls === 'capital' ? 17 : (f.cls === 'escort' ? 10 : 6));
+      const r = f.id === RAID_BOSS_FIGHTER_ID ? 56 : (f.cls === 'capital' ? 17 : (f.cls === 'escort' ? 10 : 6));
       if (Math.hypot(p.x - f.x, p.y - f.y) <= r) {
         applyDamage(f, p.damage, p.attacker);
         spawnExplosion(p.x, p.y, p.color, p.homing ? 6 : 3);
