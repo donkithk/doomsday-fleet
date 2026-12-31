@@ -1242,8 +1242,8 @@ function renderMapFrame(ts: number): void {
       screenRaids.push({
         raid: d.raid,
         cssX: d.x,
-        cssY: d.y - 16 * u,
-        hitR: Math.max(poiHitRadiusCss, 38 * u),
+        cssY: d.y - 20 * u,
+        hitR: Math.max(poiHitRadiusCss, 54 * u),
       });
       continue;
     }

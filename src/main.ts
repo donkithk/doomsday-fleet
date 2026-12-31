@@ -315,13 +315,13 @@ function startBackgroundTimers(): void {
             const assigned = autoAssignIdleCrew(newU);
             SFX.build();
             toast(`🎉 開發完工！${job.name} 已編入艦隊${assigned ? `（指派 ${assigned.name}）` : '（⚠ 無閒置人員）'}`, assigned ? 'success' : 'loot');
-            const clsLabel = job.cls === 'capital' ? '主力艦' : (job.cls === 'escort' ? '護衛艦' : '戰鬥機');
+            const clsLabel = job.cls === 'capital' ? '主力艦' : (job.cls === 'escort' ? '護衛艦' : '機械人');
             showCelebrateModal({
-              kicker: 'SHIP COMMISSIONED!',
-              title: `${clsLabel}下水完工！`,
+              kicker: 'UNIT COMMISSIONED!',
+              title: `${clsLabel}建造完成！`,
               subtitle: `${job.name} 已正式編入艦隊`,
               detailHtml: `<div style="color:#38f28d;font-weight:700">✓ 已入列「${State.fleetName || DEFAULT_FLEET_NAME}」</div><div style="color:#b7d7ff;font-size:10px">${assigned ? `👨‍🚀 已自動指派艦長／人員：<b>${assigned.name}</b>` : '⚠ 目前無閒置人員，可前往「人員」分頁手動指派。'}</div>`,
-              btnLabel: '🚀 檢閱新艦'
+              btnLabel: '🚀 檢閱新單位'
             });
           }
           finishedAny = true;

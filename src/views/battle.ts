@@ -6,6 +6,7 @@ import { drawUnit3D } from '../systems/models3d';
 import { formatDurationMs } from '../systems/outpost';
 import {
   claimRaidReward,
+  drawRaidBossBattleEntity,
   formatRaidRewardHtml,
   getRaidById,
   getRaidTimeLeftMs,
@@ -719,7 +720,7 @@ function stepBattle(dt: number): void {
     const foes = p.team === 'ally' ? Battle.enemies : Battle.allies;
     for (const f of foes) {
       if (!f.alive) continue;
-      const r = f.id === RAID_BOSS_FIGHTER_ID ? 34 : (f.cls === 'capital' ? 17 : (f.cls === 'escort' ? 10 : 6));
+      const r = f.id === RAID_BOSS_FIGHTER_ID ? 56 : (f.cls === 'capital' ? 17 : (f.cls === 'escort' ? 10 : 6));
       if (Math.hypot(p.x - f.x, p.y - f.y) <= r) {
         applyDamage(f, p.damage, p.attacker);
         spawnExplosion(p.x, p.y, p.color, p.homing ? 6 : 3);
@@ -1061,6 +1062,24 @@ function renderBattle(): void {
 
   for (const u of renderList) {
     const floorP = projBattle(u.x, u.y, 0);
+    if (u.id === RAID_BOSS_FIGHTER_ID && Battle.mode === 'raid') {
+      const raid = Battle.raidId ? getRaidById(Battle.raidId) : null;
+      const tier = raid?.tier || 2;
+      const spec = RAID_TIER_SPECS[tier];
+      const bossScale = (tier === 3 ? 2.15 : (tier === 2 ? 1.98 : 1.82)) * floorP.s;
+      drawRaidBossBattleEntity(
+        ctx,
+        floorP.sx,
+        floorP.sy,
+        bossScale,
+        Battle.elapsed + u.phase,
+        tier,
+        u.hp / Math.max(1, u.maxHp),
+        `${spec.stars} ${u.name}`
+      );
+      continue;
+    }
+
     const isAlly = u.team === 'ally';
     const baseScale = u.cls === 'capital'
       ? (isAlly ? 0.92 : 0.95)
