@@ -1,5 +1,6 @@
 import { formatSocketText } from '../data/crystals';
 import { RARITY_META, rollRandomPart } from '../data/parts';
+import { RAID_INTERACT_HEX_RANGE, RAID_TIER_SPECS } from '../data/raids';
 import { addCrewCandidate, renderCrewPortraits } from '../systems/crew';
 import { buildUnitVisualFromLoadOut, drawUnit3D } from '../systems/models3d';
 import {
@@ -20,6 +21,20 @@ import {
   repairFleetAtOutpost,
   validateOutpostPlacement
 } from '../systems/outpost';
+import {
+  distanceToRaidHexes,
+  drawRaidBoss3D,
+  getRaidCenterWorld,
+  getRaidFootprint,
+  getRaidTimeLeftMs,
+  getUnclaimedDefeatedRaids,
+  isRaidVisibleOnMap,
+  loadRaidsLocal,
+  openRaidModal,
+  refreshRaidStatusLocal,
+  summonTestRaidBoss,
+  syncNearbyRaids
+} from '../systems/raid';
 import { SFX } from '../systems/sfx';
 import {
   HEX_METERS,
@@ -33,7 +48,7 @@ import {
   loadOutpostsLocal
 } from '../systems/state';
 import { toast, updateTopHUD } from '../systems/ui';
-import type { MapObject, OutpostState } from '../types';
+import type { MapObject, OutpostState, RaidBossState } from '../types';
 
 /* =========================================================
  * 6. 像素風星圖探索 & H3 六角戰爭迷霧
@@ -48,6 +63,13 @@ interface ScreenObject {
 
 interface ScreenOutpost {
   outpost: OutpostState;
+  cssX: number;
+  cssY: number;
+  hitR: number;
+}
+
+interface ScreenRaid {
+  raid: RaidBossState;
   cssX: number;
   cssY: number;
   hitR: number;
@@ -152,6 +174,7 @@ let mapCanvas!: HTMLCanvasElement;
 let mapCtx!: CanvasRenderingContext2D;
 let screenObjectsCache: ScreenObject[] = [];
 let screenOutpostsCache: ScreenOutpost[] = [];
+let screenRaidsCache: ScreenRaid[] = [];
 let outpostPlaceMode: {
   active: boolean;
   relocateId: string | null;
@@ -336,6 +359,7 @@ export function initMapWorld(): void {
   if (State.outposts.length === 0) {
     loadOutpostsLocal();
   }
+  loadRaidsLocal();
   State.outposts.forEach(op => revealOutpostArea(op.q, op.r));
   revealHex(0, 0, true);
   hexNeighbors(0, 0).forEach(n => revealHex(n.q, n.r, true));
@@ -352,6 +376,8 @@ export function initMapWorld(): void {
     const w = hexToWorld(0, -1);
     State.mapObjects.push({ id: 'init_st', type: 'station', q: 0, r: -1, lat: w.lat, lng: w.lng, lastUsedAt: 0 });
   }
+  const cur = worldToHex(State.playerPos.lat, State.playerPos.lng);
+  void syncNearbyRaids(cur.q, cur.r, true);
   updateMapHUD();
 }
 
@@ -530,6 +556,25 @@ export function updateMapHUD(): void {
       if (anyReadyInRange) opBtn.classList.add('outpost-btn-ready');
     }
   }
+  const raidBtn = document.getElementById('raid-summon-btn');
+  if (raidBtn) {
+    const unclaimed = getUnclaimedDefeatedRaids();
+    raidBtn.classList.toggle('has-reward', unclaimed.length > 0);
+    if (unclaimed.length > 0) {
+      raidBtn.textContent = `🎁 領取討伐獎勵 (${unclaimed.length})`;
+    } else {
+      const activeNearby = State.raidBosses.find(r =>
+        isRaidVisibleOnMap(r) && (r.status === 'active' || r.status === 'dormant')
+      );
+      if (activeNearby) {
+        const leftTxt = activeNearby.status === 'dormant' ? '10:00' : formatDurationMs(getRaidTimeLeftMs(activeNearby)).replace(' ', '');
+        raidBtn.textContent = `👹 討伐戰情 (${leftTxt})`;
+      } else {
+        raidBtn.textContent = '👹 召喚測試 Boss';
+      }
+    }
+  }
+  void syncNearbyRaids(cur.q, cur.r);
   if (outpostPlaceMode.active) {
     const clamped = clampAnchorToPlaceRange(cur.q, cur.r, outpostPlaceMode.anchorQ, outpostPlaceMode.anchorR);
     outpostPlaceMode.anchorQ = clamped.q;
@@ -1045,6 +1090,27 @@ function renderMapFrame(ts: number): void {
     }
   }
 
+  // ── 3.6. 合作 Raid Boss 4 格（2×2）警戒能量底座（僅已探索迷霧可見）──
+  const raidPulse = 0.5 + 0.5 * Math.sin(t * 4.2);
+  const nowMs = Date.now();
+  for (const raid of State.raidBosses) {
+    refreshRaidStatusLocal(raid, nowMs);
+    if (!isRaidVisibleOnMap(raid)) continue;
+    const inRange = distanceToRaidHexes(curHex.q, curHex.r, raid) <= RAID_INTERACT_HEX_RANGE;
+    const defeated = raid.status === 'defeated';
+    const fill = defeated
+      ? `rgba(56, 242, 141, ${0.14 + raidPulse * 0.1})`
+      : (inRange
+        ? `rgba(255, 45, 105, ${0.20 + raidPulse * 0.14})`
+        : `rgba(180, 70, 255, ${0.12 + raidPulse * 0.08})`);
+    const stroke = defeated
+      ? 'rgba(56, 242, 141, 0.88)'
+      : (inRange ? '#ff3b5c' : 'rgba(199, 125, 255, 0.72)');
+    for (const cell of getRaidFootprint(raid.q, raid.r)) {
+      drawProjectedHex(cell.q, cell.r, fill, stroke, 2.0);
+    }
+  }
+
   if (outpostPlaceMode.active) {
     // 淡淡標示可選範圍（3 格內）令玩家一眼睇清可拖拉區域
     for (let dr = -OUTPOST_INTERACT_HEX_RANGE; dr <= OUTPOST_INTERACT_HEX_RANGE; dr++) {
@@ -1099,12 +1165,14 @@ function renderMapFrame(ts: number): void {
     }
   }
 
-  // ── 4. POI 精靈與玩家駐點 3D 要塞（遠 → 近排序）──
+  // ── 4. POI 精靈、玩家駐點 3D 要塞與合作 Raid Boss（遠 → 近排序）──
   const screenObjects: ScreenObject[] = [];
   const screenOutposts: ScreenOutpost[] = [];
+  const screenRaids: ScreenRaid[] = [];
   type RenderSpriteItem =
     | { kind: 'poi'; obj: typeof State.mapObjects[number]; x: number; y: number; s: number; inRange: boolean }
-    | { kind: 'outpost'; op: OutpostState; x: number; y: number; s: number; inRange: boolean; ready: boolean; repairLeftMs: number };
+    | { kind: 'outpost'; op: OutpostState; x: number; y: number; s: number; inRange: boolean; ready: boolean; repairLeftMs: number }
+    | { kind: 'raid'; raid: RaidBossState; x: number; y: number; s: number; inRange: boolean };
 
   const drawList: RenderSpriteItem[] = [];
   for (const obj of State.mapObjects) {
@@ -1116,7 +1184,6 @@ function renderMapFrame(ts: number): void {
     drawList.push({ kind: 'poi', obj, x: p.x, y: p.y, s: p.s, inRange: hexDistance(curHex.q, curHex.r, obj.q, obj.r) <= INTERACT_HEX_RANGE });
   }
 
-  const nowMs = Date.now();
   const offscreenOutposts: Array<{ op: OutpostState; dx: number; dy: number; distHex: number }> = [];
   for (const op of State.outposts) {
     const center = getOutpostCenterWorld(op.q, op.r, HEX_SIZE);
@@ -1131,6 +1198,22 @@ function renderMapFrame(ts: number): void {
       const ddx = (center.wx - px) * yawC - (center.wy - py) * yawS;
       const ddy = (center.wx - px) * yawS + (center.wy - py) * yawC;
       offscreenOutposts.push({ op, dx: ddx, dy: ddy, distHex });
+    }
+  }
+
+  const offscreenRaids: Array<{ raid: RaidBossState; dx: number; dy: number; distHex: number }> = [];
+  for (const raid of State.raidBosses) {
+    if (!isRaidVisibleOnMap(raid)) continue;
+    const center = getRaidCenterWorld(raid.q, raid.r, HEX_SIZE);
+    const p = proj(center.wx, center.wy);
+    const distHex = distanceToRaidHexes(curHex.q, curHex.r, raid);
+    const inRange = distHex <= RAID_INTERACT_HEX_RANGE;
+    if (p && p.x >= -80 && p.x <= W + 80 && p.y >= -100 && p.y <= H + 80) {
+      drawList.push({ kind: 'raid', raid, x: p.x, y: p.y, s: p.s, inRange });
+    } else {
+      const ddx = (center.wx - px) * yawC - (center.wy - py) * yawS;
+      const ddy = (center.wx - px) * yawS + (center.wy - py) * yawC;
+      offscreenRaids.push({ raid, dx: ddx, dy: ddy, distHex });
     }
   }
 
@@ -1150,6 +1233,16 @@ function renderMapFrame(ts: number): void {
         cssX: d.x,
         cssY: d.y - 14 * u,
         hitR: Math.max(poiHitRadiusCss, 34 * u),
+      });
+      continue;
+    }
+    if (d.kind === 'raid') {
+      drawRaidBoss3D(c, d.x, d.y, u, t, mapPitch, mapYaw, d.raid, d.inRange);
+      screenRaids.push({
+        raid: d.raid,
+        cssX: d.x,
+        cssY: d.y - 16 * u,
+        hitR: Math.max(poiHitRadiusCss, 38 * u),
       });
       continue;
     }
@@ -1180,8 +1273,9 @@ function renderMapFrame(ts: number): void {
   }
   screenObjectsCache = screenObjects;
   screenOutpostsCache = screenOutposts;
+  screenRaidsCache = screenRaids;
 
-  // 駐點在畫面外時，於邊緣顯示方位指示標記
+  // 駐點與已發現 Raid Boss 在畫面外時，於邊緣顯示方位指示標記
   for (const off of offscreenOutposts) {
     const ang = Math.atan2(off.dy, off.dx);
     const padX = 56;
@@ -1201,6 +1295,31 @@ function renderMapFrame(ts: number): void {
     c.fillRect(ix - tw / 2 - 6, iy - 9, tw + 12, 18);
     c.strokeRect(ix - tw / 2 - 6, iy - 9, tw + 12, 18);
     c.fillStyle = '#ffeb99';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText(label, ix, iy);
+    c.restore();
+  }
+  for (const off of offscreenRaids) {
+    const ang = Math.atan2(off.dy, off.dx);
+    const padX = 62;
+    const padTop = 76;
+    const padBot = 140;
+    const maxRx = Math.max(40, W / 2 - padX);
+    const maxRy = Math.max(40, Math.min(cy - padTop, H - padBot - cy));
+    const ix = cx + Math.cos(ang) * maxRx;
+    const iy = Math.max(padTop, Math.min(H - padBot, cy + Math.sin(ang) * maxRy));
+    const spec = RAID_TIER_SPECS[off.raid.tier];
+    const label = `👹${spec.stars} ${off.distHex * HEX_METERS}m`;
+    c.save();
+    c.font = 'bold 10px monospace';
+    const tw = c.measureText(label).width;
+    c.fillStyle = 'rgba(26, 7, 36, 0.92)';
+    c.strokeStyle = spec.color;
+    c.lineWidth = 1.3;
+    c.fillRect(ix - tw / 2 - 6, iy - 9, tw + 12, 18);
+    c.strokeRect(ix - tw / 2 - 6, iy - 9, tw + 12, 18);
+    c.fillStyle = spec.color;
     c.textAlign = 'center';
     c.textBaseline = 'middle';
     c.fillText(label, ix, iy);
@@ -1642,6 +1761,29 @@ export function initMapView(): void {
       return;
     }
 
+    // 檢查是否點到合作 Raid Boss（須已探索迷霧＋現場 3 格 / 60m 內，已擊破未領獎者則可打開領獎）
+    let hitRaid: ScreenRaid | null = null;
+    let bestRaidDist = Infinity;
+    for (const rItem of screenRaidsCache) {
+      const d = Math.hypot(clickX - rItem.cssX, clickY - rItem.cssY);
+      if (d <= rItem.hitR && d < bestRaidDist) {
+        bestRaidDist = d;
+        hitRaid = rItem;
+      }
+    }
+    if (hitRaid) {
+      const rDist = distanceToRaidHexes(curHex.q, curHex.r, hitRaid.raid);
+      const canRemoteClaim = hitRaid.raid.status === 'defeated' && hitRaid.raid.myDamage > 0 && !hitRaid.raid.claimed;
+      if (rDist > RAID_INTERACT_HEX_RANGE && !canRemoteClaim) {
+        SFX.err();
+        toast(`距離 Raid Boss 過遠（${rDist} 格 / 約 ${rDist * HEX_METERS}m），只限現場 ${RAID_INTERACT_HEX_RANGE} 格（${RAID_INTERACT_HEX_RANGE * HEX_METERS}m）內討伐`, 'danger');
+        return;
+      }
+      SFX.click();
+      void openRaidModal(hitRaid.raid.id, curHex.q, curHex.r);
+      return;
+    }
+
     let hitItem: ScreenObject | null = null;
     let bestDist = poiHitRadiusCss;
     for (const item of screenObjectsCache) {
@@ -1851,6 +1993,31 @@ export function initMapView(): void {
   document.getElementById('outpost-close-btn')?.addEventListener('click', closeOutpostModal);
   document.getElementById('outpost-modal')?.addEventListener('click', (e) => {
     if (e.target === e.currentTarget) closeOutpostModal();
+  });
+
+  document.getElementById('raid-summon-btn')?.addEventListener('click', async () => {
+    SFX.unlock();
+    const cur = worldToHex(State.playerPos.lat, State.playerPos.lng);
+    const unclaimed = getUnclaimedDefeatedRaids();
+    if (unclaimed.length > 0) {
+      SFX.click();
+      void openRaidModal(unclaimed[0].id, cur.q, cur.r);
+      return;
+    }
+    const activeVisible = State.raidBosses.find(r =>
+      isRaidVisibleOnMap(r) && (r.status === 'active' || r.status === 'dormant')
+    );
+    if (activeVisible) {
+      SFX.click();
+      void openRaidModal(activeVisible.id, cur.q, cur.r);
+      return;
+    }
+    const boss = await summonTestRaidBoss(cur.q, cur.r);
+    const spec = RAID_TIER_SPECS[boss.tier];
+    SFX.boom();
+    State.radarPulse = 1.0;
+    toast(`👹 測試召喚：${spec.stars} ${boss.name}（佔地 4 格 · 限時 10:00）！點擊 Boss 或討伐掣開戰`, 'loot');
+    updateMapHUD();
   });
 
   document.getElementById('quick-battle-btn')?.addEventListener('click', () => {

@@ -228,6 +228,37 @@ export interface OutpostState {
   modules: Record<string, OutpostModuleState>;
 }
 
+export type RaidTier = 1 | 2 | 3;
+export type RaidStatus = 'dormant' | 'active' | 'defeated' | 'expired';
+
+export interface RaidContributor {
+  playerId: string;
+  fleetName: string;
+  damage: number;
+  sorties: number;
+  claimed?: boolean;
+}
+
+export interface RaidBossState {
+  id: string;
+  tier: RaidTier;
+  name: string;
+  q: number;
+  r: number;
+  maxHp: number;
+  hp: number;
+  status: RaidStatus;
+  startedAt: number | null;
+  expiresAt: number | null;
+  defeatedAt: number | null;
+  myDamage: number;
+  mySorties: number;
+  claimed: boolean;
+  totalPlayers: number;
+  contributors?: RaidContributor[];
+  isTest?: boolean;
+}
+
 export interface GameState {
   fleetName: string;
   metal: number;
@@ -252,6 +283,7 @@ export interface GameState {
   exploredHexes: Set<string>;
   mapObjects: MapObject[];
   outposts: OutpostState[];
+  raidBosses: RaidBossState[];
   simMode: boolean;
   gpsWatchId: number | null;
   playerHeading: number;
@@ -325,10 +357,11 @@ export interface Fighter extends SpriteUnitLike {
 }
 
 export interface BattleOptions {
-  mode?: 'sim' | 'explore';
+  mode?: 'sim' | 'explore' | 'raid';
   useMaxPreset?: boolean;
   sourceObjId?: string | null;
   level?: number;
+  raidId?: string | null;
 }
 
 export interface WindowDebugExtensions {
