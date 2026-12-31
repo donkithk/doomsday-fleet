@@ -156,6 +156,53 @@ function addPrism(
   }
 }
 
+
+/** 沿 XY 平面方向 (a→b) 嘅細長樑（砲管 / 天線 / 能量條），z0..z1 為高度 */
+function addBeam(
+  b: ModelBuildCtx,
+  ax: number, ay: number, bx: number, by: number,
+  w: number, z0: number, z1: number,
+  color: string,
+  opts: { stroke?: string; emissive?: boolean; depthBias?: number; doubleSided?: boolean } = {}
+): void {
+  const dx = bx - ax, dy = by - ay;
+  const len = Math.hypot(dx, dy) || 1;
+  const nx = (-dy / len) * w * 0.5, ny = (dx / len) * w * 0.5;
+  addPrism(
+    b,
+    [[ax - nx, ay - ny, z0], [bx - nx, by - ny, z0], [bx + nx, by + ny, z0], [ax + nx, ay + ny, z0]],
+    [[ax - nx, ay - ny, z1], [bx - nx, by - ny, z1], [bx + nx, by + ny, z1], [ax + nx, ay + ny, z1]],
+    color, opts
+  );
+}
+
+/** 可旋轉炮塔：底座 + 旋轉砲塔 + 雙砲管 */
+function addTurret(
+  b: ModelBuildCtx, x: number, y: number, z: number, r: number, aim: number,
+  baseCol: string, gunCol: string, glow: string
+): void {
+  addBox(b, x - r, x + r, y - r, y + r, z, z + r * 0.55, baseCol);
+  addBox(b, x - r * 0.7, x + r * 0.7, y - r * 0.7, y + r * 0.7, z + r * 0.55, z + r * 1.1, shadeHex(baseCol, 16));
+  const ca = Math.cos(aim), sa = Math.sin(aim);
+  for (const off of [-r * 0.32, r * 0.32]) {
+    const ox = -sa * off, oy = ca * off;
+    addBeam(b, x + ox, y + oy, x + ox + ca * r * 2.6, y + oy + sa * r * 2.6, r * 0.3, z + r * 0.72, z + r * 0.98, gunCol);
+  }
+  addBox(b, x + ca * r * 2.5 - 0.3, x + ca * r * 2.5 + 0.3, y + sa * r * 2.5 - 0.3, y + sa * r * 2.5 + 0.3, z + r * 0.76, z + r * 0.96, glow, { emissive: true, depthBias: 0.45 });
+}
+
+/** 一排發光舷窗 / 燈條 */
+function addLightRow(
+  b: ModelBuildCtx, x0: number, x1: number, y: number, z: number, n: number,
+  color: string, t: number, side: number
+): void {
+  for (let i = 0; i < n; i++) {
+    const x = x0 + ((x1 - x0) * i) / Math.max(1, n - 1);
+    const on = 0.55 + 0.45 * Math.sin(t * 3 + i * 1.7) > 0.35;
+    addBox(b, x - 0.45, x + 0.45, y, y + 0.35 * side, z, z + 0.7, on ? color : '#33405c', { emissive: on, stroke: '', depthBias: 0.3 });
+  }
+}
+
 /* ───────────────────── 我方 3D 主艦（依部件動態組裝） ───────────────────── */
 function buildCapitalModel(b: ModelBuildCtx, unit: SpriteUnitLike, t: number, detail: 'high' | 'medium' | 'low'): void {
   const hull = unit.hullColor || '#6ea8fe';
@@ -361,6 +408,36 @@ function buildCapitalModel(b: ModelBuildCtx, unit: SpriteUnitLike, t: number, de
     addBox(b, -17.0, -16.1, podY - 0.8, podY + 0.8, 2.0, 3.6, engCol, { emissive: true, depthBias: 0.5 });
   }
 
+  if (detail !== 'low') {
+    // ── 精細化：舷側舷窗 / 機庫 / 炮塔 / 雷達 / 翼緣能量條 ──
+    const wy = hullHalfY;
+    addLightRow(b, -9, 5, wy, 3.2, 6, brCol, t, 1);
+    addLightRow(b, -9, 5, -wy, 3.2, 6, brCol, t, -1);
+    // 艦腹兩側機庫凹槽（暗艙 + 琥珀指示燈）
+    for (const sd of [-1, 1]) {
+      addBox(b, -4, 3, sd * (wy + 0.05), sd * (wy + 0.5), 0.7, 2.3, '#0a1020', { stroke: '' });
+      addBox(b, -4, -3.4, sd * (wy + 0.4), sd * (wy + 0.7), 0.9, 1.3, '#ffb347', { emissive: true, stroke: '', depthBias: 0.3 });
+    }
+    // 翼前緣能量條
+    addBeam(b, -2.5, -15.0, -14.0, -15.0, 0.7, 3.5, 3.9, engCol, { emissive: true, depthBias: 0.35 });
+    addBeam(b, -2.5, 15.0, -14.0, 15.0, 0.7, 3.5, 3.9, engCol, { emissive: true, depthBias: 0.35 });
+    // 背部旋轉炮塔（自動追蹤）
+    const aim = Math.sin(t * 1.3) * 0.6;
+    addTurret(b, 1.5, -3.0, deckZ - 3.6, 1.7, aim, shadeHex(hull, -10), darkTrim, wCol);
+    addTurret(b, 1.5, 3.0, deckZ - 3.6, 1.7, -aim, shadeHex(hull, -10), darkTrim, wCol);
+    if (detail === 'high') {
+      // 旋轉雷達盤
+      const ra = t * 2.4;
+      addBeam(b, -7.2 - Math.cos(ra) * 3.2, Math.sin(ra) * 3.2, -7.2 + Math.cos(ra) * 3.2, -Math.sin(ra) * 3.2, 1.0, deckZ + 11.0, deckZ + 11.4, '#b9d4ff', { emissive: true, depthBias: 0.3 });
+      // 引擎環形光暈
+      for (const ny of nozzleYs) {
+        addBox(b, rearX - 3.5, rearX - 3.2, ny - 2.1, ny + 2.1, 1.4, 1.8, engCol, { emissive: true, stroke: '', depthBias: 0.7 });
+      }
+      // 艦首尖端指示光
+      addBox(b, 21.0, 22.4, -0.5, 0.5, 4.4, 5.0, '#ffffff', { emissive: true, stroke: '', depthBias: 0.6 });
+    }
+  }
+
   if (detail === 'high') {
     const navY = hullStyle === 'titan' ? 18.4 : 16.5;
     b.dots.push({ p: [-4, -navY, 5.2], r: 1.7, color: '#ff3b5c' });
@@ -500,6 +577,23 @@ function buildEscortModel(b: ModelBuildCtx, unit: SpriteUnitLike, t: number, det
       { emissive: true, doubleSided: true, depthBias: 0.8 }
     );
   }
+
+  if (detail !== 'low') {
+    // ── 精細化：舷窗 / 雙炮塔 / 翼緣光條 / 引擎環 ──
+    addLightRow(b, -7, 3, 4.4, 2.6, 5, brCol, t, 1);
+    addLightRow(b, -7, 3, -4.4, 2.6, 5, brCol, t, -1);
+    addTurret(b, -2.5, 0, 4.4, 1.35, Math.sin(t * 1.7) * 0.7, shadeHex(hull, -8), darkTrim, wCol);
+    addBeam(b, -1, -10.0, -9, -10.0, 0.6, 2.4, 2.8, engCol, { emissive: true, depthBias: 0.35 });
+    addBeam(b, -1, 10.0, -9, 10.0, 0.6, 2.4, 2.8, engCol, { emissive: true, depthBias: 0.35 });
+    if (detail === 'high') {
+      for (const ny of engYs) {
+        addBox(b, -13.5, -13.2, ny - 1.5, ny + 1.5, 1.2, 3.8, engCol, { emissive: true, stroke: '', depthBias: 0.7 });
+      }
+      addBox(b, bowLen - 1.0, bowLen + 0.3, -0.4, 0.4, 2.0, 2.5, '#ffffff', { emissive: true, stroke: '', depthBias: 0.6 });
+      b.dots.push({ p: [-3, -10.6, 2.4], r: 1.3, color: '#ff3b5c' });
+      b.dots.push({ p: [-3, 10.6, 2.4], r: 1.3, color: '#38f28d' });
+    }
+  }
 }
 
 /* ───────────────────── 我方 3D 人形裝甲機械人 / 蜂群機 ───────────────────── */
@@ -603,6 +697,39 @@ function buildBotModel(b: ModelBuildCtx, unit: SpriteUnitLike, t: number, detail
     }
   }
 
+  if (detail !== 'low') {
+    // ── 精細化：手掌 / 膝甲 / 腳掌 / 胸口格柵 / 肩燈 / 背包散熱 ──
+    // 雙腳掌 + 膝甲
+    addBox(b, -2.0, 3.4, -4.4 - legW * 0.3, -0.8, -0.8, 0.6, shadeHex(hull, -34));
+    addBox(b, 0.0, 4.6, 0.8, 4.4 + legW * 0.3, -0.8, 0.6, shadeHex(hull, -34));
+    addBox(b, -1.4, 1.6, -3.9 - legW * 0.3, -1.1, 2.6, 3.8, armorCol);
+    addBox(b, 0.4, 3.4, 1.1, 3.9 + legW * 0.3, 2.6, 3.8, armorCol);
+    // 胸口進氣格柵
+    for (let i = 0; i < 3; i++) {
+      addBox(b, 3.4, 3.8, -2.6, 2.6, 5.9 + i * 0.75, 6.25 + i * 0.75, darkTrim, { stroke: '' });
+    }
+    // 腰帶 + 腰燈
+    addBox(b, -3.9, 3.9, -torsoY - 0.3, torsoY + 0.3, 4.9, 5.5, darkTrim);
+    addBox(b, 3.9, 4.3, -0.8, 0.8, 5.0, 5.4, coreCol, { emissive: true, stroke: '', depthBias: 0.4 });
+    // 右手掌（握武器）
+    addBox(b, -0.2, 1.6, armY - 1.5, armY + 1.5, 6.9, 9.9, shadeHex(hull, -40));
+    // 肩部警示燈
+    b.dots.push({ p: [0, -torsoY - 2.6 - shExtra, 9.2 + shH + 0.4], r: 1.0, color: '#ff3b5c' });
+    b.dots.push({ p: [0, torsoY + 2.6 + shExtra, 9.2 + shH + 0.4], r: 1.0, color: '#38f28d' });
+    if (detail === 'high') {
+      // 背包散熱鰭
+      for (let i = 0; i < 3; i++) {
+        addBox(b, -6.5, -6.1, -2.4, 2.4, 7.6 + i * 1.4, 8.2 + i * 1.4, shadeHex(coreCol, -30), { stroke: '' });
+      }
+      // 頭部天線 + 護目鏡橫條光
+      addBeam(b, -1.2, 1.6, -3.8, 2.4, 0.4, 16.0, 16.3, '#b9d4ff');
+      addBox(b, 2.55, 2.9, -2.3, 2.3, 12.9, 13.2, '#8ceeff', { emissive: true, stroke: '', depthBias: 0.45 });
+      // 腿部噴口微光
+      addBox(b, -2.9, -2.5, -3.2, -2.0, 0.4, 1.4, '#00e5ff', { emissive: true, stroke: '', depthBias: 0.5 });
+      addBox(b, -0.9, -0.5, 2.0, 3.2, 0.4, 1.4, '#00e5ff', { emissive: true, stroke: '', depthBias: 0.5 });
+    }
+  }
+
   // 噴射尾焰
   const flen = (gadStyle === 'jet' ? 8.5 : 5.5) * flicker;
   addBox(b, -6.2 - flen, -6.2, -2.2, -0.6, 7.4, 9.2, '#00e5ff', { emissive: true, doubleSided: true, depthBias: 0.7 });
@@ -653,6 +780,23 @@ function buildAlienModel(b: ModelBuildCtx, unit: SpriteUnitLike, t: number, deta
       addBox(b, -12 - len, -11.5, ty - 0.9 + wave * 0.4, ty + 0.9 + wave * 0.4, 3.5 + wave * 0.35, 5.5 + wave * 0.35, '#5c1475');
       addBox(b, -14.2 - len, -12 - len, ty - 1.0 + wave * 0.4, ty + 1.0 + wave * 0.4, 3.5 + wave * 0.35, 5.5 + wave * 0.35, idx % 2 === 0 ? core : '#fff3b0', { emissive: true, depthBias: 0.5 });
     });
+    if (detail !== 'low') {
+      // 精細化：背棘 / 發光脈絡 / 螯齒 / 側面複眼
+      for (let i = 0; i < 5; i++) {
+        const sx = -9 + i * 4.2;
+        addPrism(b,
+          [[sx - 1.2, -1.2, 17.0], [sx + 1.2, -1.2, 17.0], [sx + 1.2, 1.2, 17.0], [sx - 1.2, 1.2, 17.0]],
+          [[sx - 0.2, -0.2, 22.0 - (i % 2) * 2.2], [sx + 0.2, -0.2, 22.0 - (i % 2) * 2.2], [sx + 0.2, 0.2, 22.0 - (i % 2) * 2.2], [sx - 0.2, 0.2, 22.0 - (i % 2) * 2.2]],
+          hi);
+      }
+      for (const sd of [-1, 1]) {
+        addBeam(b, -10, sd * 8.6, 8, sd * 8.6, 0.9, 6.0, 6.6, core, { emissive: true, depthBias: 0.35 });
+        addBox(b, 6, 9, sd * 9.4, sd * 10.7, 4.0, 6.0, '#ffe08a', { emissive: true, depthBias: 0.4 });
+        // 螯尖利齒
+        addBox(b, 19.5, 22.5, sd * 4.8 - 0.5, sd * 4.8 + 0.5, 3.0, 4.2, '#fff3d6');
+        addBox(b, 17.0, 19.5, sd * 5.8 - 0.5, sd * 5.8 + 0.5, 3.0, 4.0, '#fff3d6');
+      }
+    }
   } else if (unit.cls === 'escort') {
     // ── 異星蝠翼巡洋生物（振翼骨膜 + 生物核心 + 尾刺）──
     const flap = Math.sin(t * 5.2 + (unit.size || 1) * 3) * 3.2;
@@ -678,6 +822,13 @@ function buildAlienModel(b: ModelBuildCtx, unit: SpriteUnitLike, t: number, deta
     addBox(b, 10.5, 12.6, -1.4, 1.4, 3.6, 5.6, core, { emissive: true, depthBias: 0.5 });
     // 尾刺
     addBox(b, -14.5, -8.0, -1.0, 1.0, 3.2, 4.8, '#ffb3c1', { emissive: true });
+    if (detail !== 'low') {
+      addBeam(b, -4, -2.0, -2, -11.0 + flap * 0.3, 0.6, 5.4, 5.9, core, { emissive: true, depthBias: 0.4 });
+      addBeam(b, -4, 2.0, -2, 11.0 - flap * 0.3, 0.6, 5.4, 5.9, core, { emissive: true, depthBias: 0.4 });
+      addBox(b, 8.0, 10.5, -2.4, -1.6, 2.2, 3.4, '#fff3d6');
+      addBox(b, 8.0, 10.5, 1.6, 2.4, 2.2, 3.4, '#fff3d6');
+      addBox(b, -1, 3, -1.2, 1.2, 8.8, 10.2, core, { emissive: true, depthBias: 0.4 });
+    }
   } else {
     // ── 異星孢子蜂群（精簡立體振翅生物）──
     const buzz = Math.sin(t * 18) * 2.2;
@@ -688,6 +839,12 @@ function buildAlienModel(b: ModelBuildCtx, unit: SpriteUnitLike, t: number, deta
     // 發光複眼與尖銳口器
     addBox(b, 4.2, 6.8, -1.6, 1.6, 2.4, 4.8, core, { emissive: true, depthBias: 0.5 });
     addBox(b, -7.8, -4.5, -0.8, 0.8, 2.6, 4.0, '#ffb3c1', { emissive: true });
+
+    if (detail !== 'low') {
+      addBox(b, -1.5, 2.0, -1.0, 1.0, 5.6, 6.8, hi);
+      addBeam(b, 1, -2.4, 5, -3.6, 0.5, 2.0, 2.5, dark);
+      addBeam(b, 1, 2.4, 5, 3.6, 0.5, 2.0, 2.5, dark);
+    }
   }
 }
 
@@ -785,6 +942,9 @@ export function drawUnit3D(
     avgDepth: number;
     fill: string;
     stroke?: string;
+    emissive?: boolean;
+    nz: number;
+    ndotl: number;
   }> = [];
 
   for (const face of buildCtx.faces) {
@@ -818,12 +978,12 @@ export function drawUnit3D(
     if (face.depthBias) avgDepth -= face.depthBias;
 
     let fill = face.color;
+    const ndotl = nx * lx + ny * ly + nz * lz;
     if (!face.emissive && face.color.startsWith('#')) {
-      const ndotl = nx * lx + ny * ly + nz * lz;
-      fill = shadeHex(face.color, Math.round(ndotl * 42));
+      fill = shadeHex(face.color, Math.round(ndotl * 46));
     }
 
-    projected.push({ pts: ppts, avgDepth, fill, stroke: face.stroke });
+    projected.push({ pts: ppts, avgDepth, fill, stroke: face.stroke, emissive: face.emissive, nz, ndotl });
   }
 
   // Painter's Algorithm（由遠到近繪製）
@@ -838,10 +998,86 @@ export function drawUnit3D(
     ctx.closePath();
     ctx.fillStyle = pf.fill;
     ctx.fill();
+
+    // 面積（鞋帶公式）→ 決定係咪加面板細節
+    const q = pf.pts;
+    const area = Math.abs(
+      (q[0].sx * q[1].sy - q[1].sx * q[0].sy) + (q[1].sx * q[2].sy - q[2].sx * q[1].sy) +
+      (q[2].sx * q[3].sy - q[3].sx * q[2].sy) + (q[3].sx * q[0].sy - q[0].sx * q[3].sy)
+    ) * 0.5;
+
+    if (!pf.emissive && detail !== 'low' && area > 26) {
+      const mx = (q[0].sx + q[1].sx + q[2].sx + q[3].sx) * 0.25;
+      const my = (q[0].sy + q[1].sy + q[2].sy + q[3].sy) * 0.25;
+      // 受光面頂部漸層高光 → 金屬質感
+      if (pf.ndotl > 0.15) {
+        const g = ctx.createLinearGradient(q[0].sx, q[0].sy, q[2].sx, q[2].sy);
+        g.addColorStop(0, `rgba(255,255,255,${Math.min(0.22, pf.ndotl * 0.2).toFixed(3)})`);
+        g.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = g;
+        ctx.fill();
+      } else {
+        ctx.fillStyle = `rgba(0,6,20,${Math.min(0.2, -pf.ndotl * 0.25 + 0.05).toFixed(3)})`;
+        ctx.fill();
+      }
+      // 內縮面板線（裝甲板拼縫）
+      if (area > 60) {
+        const k2 = 0.74;
+        ctx.beginPath();
+        ctx.moveTo(mx + (q[0].sx - mx) * k2, my + (q[0].sy - my) * k2);
+        ctx.lineTo(mx + (q[1].sx - mx) * k2, my + (q[1].sy - my) * k2);
+        ctx.lineTo(mx + (q[2].sx - mx) * k2, my + (q[2].sy - my) * k2);
+        ctx.lineTo(mx + (q[3].sx - mx) * k2, my + (q[3].sy - my) * k2);
+        ctx.closePath();
+        ctx.strokeStyle = 'rgba(0,8,24,0.28)';
+        ctx.lineWidth = 0.6;
+        ctx.stroke();
+        if (detail === 'high' && area > 110) {
+          ctx.beginPath();
+          ctx.moveTo((q[0].sx + q[1].sx) * 0.5, (q[0].sy + q[1].sy) * 0.5);
+          ctx.lineTo((q[2].sx + q[3].sx) * 0.5, (q[2].sy + q[3].sy) * 0.5);
+          ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+          ctx.stroke();
+        }
+      }
+    }
+
     if (pf.stroke) {
+      ctx.beginPath();
+      ctx.moveTo(q[0].sx, q[0].sy);
+      ctx.lineTo(q[1].sx, q[1].sy);
+      ctx.lineTo(q[2].sx, q[2].sy);
+      ctx.lineTo(q[3].sx, q[3].sy);
+      ctx.closePath();
       ctx.strokeStyle = pf.stroke;
       ctx.lineWidth = strokeW;
       ctx.stroke();
+    }
+    // 受光邊緣（面朝上嘅頂面描一條亮邊）
+    if (!pf.emissive && detail === 'high' && pf.nz > 0.55 && area > 18) {
+      ctx.beginPath();
+      ctx.moveTo(q[0].sx, q[0].sy);
+      ctx.lineTo(q[1].sx, q[1].sy);
+      ctx.strokeStyle = 'rgba(190,225,255,0.30)';
+      ctx.lineWidth = 0.7;
+      ctx.stroke();
+    }
+    // 自發光面：加色疊加光暈
+    if (pf.emissive && detail === 'high' && area > 5) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(q[0].sx, q[0].sy);
+      ctx.lineTo(q[1].sx, q[1].sy);
+      ctx.lineTo(q[2].sx, q[2].sy);
+      ctx.lineTo(q[3].sx, q[3].sy);
+      ctx.closePath();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.shadowColor = pf.fill;
+      ctx.shadowBlur = Math.min(14, 4 + Math.sqrt(area));
+      ctx.globalAlpha = 0.55;
+      ctx.fillStyle = pf.fill;
+      ctx.fill();
+      ctx.restore();
     }
   }
 

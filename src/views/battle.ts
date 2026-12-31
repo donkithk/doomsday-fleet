@@ -934,6 +934,53 @@ function renderBattle(): void {
   rightNeb.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = rightNeb; ctx.fillRect(0, 0, W, H);
 
+  // 1b. 遠景巨型行星 + 光環 + 銀河塵帶（景深層次）
+  {
+    const pr = Math.min(W, H) * 0.30;
+    const pcx = W * 0.80, pcy = H * 0.15;
+    // 銀河塵帶
+    ctx.save();
+    ctx.translate(W * 0.5, H * 0.2);
+    ctx.rotate(-0.38);
+    const dust = ctx.createLinearGradient(0, -H * 0.12, 0, H * 0.12);
+    dust.addColorStop(0, 'rgba(120,150,255,0)');
+    dust.addColorStop(0.5, 'rgba(150,170,255,0.09)');
+    dust.addColorStop(1, 'rgba(120,150,255,0)');
+    ctx.fillStyle = dust;
+    ctx.fillRect(-W, -H * 0.12, W * 2, H * 0.24);
+    ctx.restore();
+    // 行星本體（左上受光，右下陰影）
+    const pg = ctx.createRadialGradient(pcx - pr * 0.4, pcy - pr * 0.4, pr * 0.1, pcx, pcy, pr);
+    pg.addColorStop(0, '#8f6bd8');
+    pg.addColorStop(0.45, '#4a2f8f');
+    pg.addColorStop(0.85, '#160d38');
+    pg.addColorStop(1, '#070415');
+    ctx.fillStyle = pg;
+    ctx.beginPath(); ctx.arc(pcx, pcy, pr, 0, Math.PI * 2); ctx.fill();
+    // 大氣邊緣光
+    const ag = ctx.createRadialGradient(pcx, pcy, pr * 0.92, pcx, pcy, pr * 1.12);
+    ag.addColorStop(0, 'rgba(160,120,255,0.38)');
+    ag.addColorStop(1, 'rgba(160,120,255,0)');
+    ctx.fillStyle = ag;
+    ctx.beginPath(); ctx.arc(pcx, pcy, pr * 1.12, 0, Math.PI * 2); ctx.fill();
+    // 行星環（前後兩段）
+    ctx.save();
+    ctx.translate(pcx, pcy);
+    ctx.rotate(-0.32);
+    ctx.scale(1, 0.26);
+    for (const [rr, a, lw] of [[1.55, 0.30, pr * 0.10], [1.78, 0.18, pr * 0.05]] as Array<[number, number, number]>) {
+      ctx.strokeStyle = `rgba(210,190,255,${a})`;
+      ctx.lineWidth = lw;
+      ctx.beginPath(); ctx.arc(0, 0, pr * rr, Math.PI, Math.PI * 2); ctx.stroke();
+    }
+    ctx.restore();
+    // 遠方小月亮
+    ctx.fillStyle = 'rgba(120,200,255,0.55)';
+    ctx.beginPath(); ctx.arc(W * 0.12, H * 0.10, Math.max(4, pr * 0.10), 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(0,0,20,0.45)';
+    ctx.beginPath(); ctx.arc(W * 0.12 + 2, H * 0.10 + 2, Math.max(4, pr * 0.10), 0, Math.PI * 2); ctx.fill();
+  }
+
   // 2. 遠景視差小行星 / 殘骸剪影
   for (const db of Battle.debris) {
     ctx.fillStyle = db.shade;
