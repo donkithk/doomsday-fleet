@@ -1193,15 +1193,110 @@ canvas.pixelated {
 }
 #battle-result-modal.active { display: flex; }
 .modal-card {
+  position: relative;
+  overflow: hidden;
   width: 100%;
-  max-width: 340px;
-  background: #0b1428;
-  border: 3px solid var(--cyan);
+  max-width: 344px;
+  background-color: #0b1428;
+  border: 2px solid var(--cyan);
   box-shadow: 0 0 28px rgba(0,229,255,0.28);
   padding: 14px;
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+.modal-card > *:not(.res-fx-ring):not(.res-fx-flash) {
+  position: relative;
+  z-index: 1;
+}
+.res-fx-ring,
+.res-fx-flash {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 0;
+}
+.modal-card.result-victory {
+  border: 2px solid #ffbe3b;
+  box-shadow: 0 0 38px rgba(255, 190, 59, 0.45), 0 0 64px rgba(56, 242, 141, 0.28);
+  background-color: #071228;
+  background-image:
+    linear-gradient(180deg, rgba(7, 18, 40, 0.14) 0%, rgba(7, 18, 40, 0.56) 52%, rgba(7, 18, 40, 0.92) 100%),
+    url('./assets/boss-victory-bg.jpg');
+  background-size: cover;
+  background-position: center top;
+  background-repeat: no-repeat;
+  padding: 112px 14px 14px;
+  animation: resVictoryPopOnce 0.44s cubic-bezier(0.2, 1.32, 0.36, 1) 1 forwards;
+}
+.modal-card.result-victory .res-fx-ring {
+  inset: auto;
+  top: 26%;
+  left: 50%;
+  width: 140px;
+  height: 140px;
+  margin-left: -70px;
+  margin-top: -70px;
+  border-radius: 50%;
+  border: 4px solid rgba(255, 223, 107, 0.92);
+  box-shadow: 0 0 24px rgba(56, 242, 141, 0.8), inset 0 0 20px rgba(0, 229, 255, 0.65);
+  animation: resRingOnce 0.95s ease-out 1 forwards;
+}
+.modal-card.result-victory .res-fx-flash {
+  background: linear-gradient(125deg, rgba(255,255,255,0) 24%, rgba(255,232,140,0.48) 46%, rgba(56,242,141,0.34) 55%, rgba(255,255,255,0) 76%);
+  animation: resSheenOnce 0.85s ease-out 1 forwards;
+}
+.modal-card.result-defeat {
+  border: 2px solid #ff3b5c;
+  box-shadow: 0 0 38px rgba(255, 59, 92, 0.46), 0 0 60px rgba(142, 45, 226, 0.32);
+  background-color: #090b1a;
+  background-image:
+    linear-gradient(180deg, rgba(16, 6, 22, 0.14) 0%, rgba(16, 6, 22, 0.56) 52%, rgba(9, 11, 26, 0.94) 100%),
+    url('./assets/boss-defeat-bg.jpg');
+  background-size: cover;
+  background-position: center top;
+  background-repeat: no-repeat;
+  padding: 112px 14px 14px;
+  animation: resDefeatShakeOnce 0.48s ease-out 1 forwards;
+}
+.modal-card.result-defeat .res-fx-ring {
+  inset: 0;
+  border: 2px solid rgba(255, 59, 92, 0.85);
+  box-shadow: inset 0 0 42px rgba(255, 59, 92, 0.65);
+  animation: resCrimsonRingOnce 0.85s ease-out 1 forwards;
+}
+.modal-card.result-defeat .res-fx-flash {
+  background: radial-gradient(circle at 50% 28%, rgba(255, 59, 92, 0.52), rgba(142, 45, 226, 0.25) 45%, rgba(0, 0, 0, 0) 75%);
+  animation: resCrimsonFlashOnce 0.9s ease-out 1 forwards;
+}
+.modal-card.result-sortie {
+  border-color: #ffbe3b;
+  box-shadow: 0 0 24px rgba(255, 190, 59, 0.28);
+  padding: 14px;
+}
+.modal-card.result-victory .modal-title,
+.modal-card.result-defeat .modal-title {
+  font-size: 20px;
+  text-shadow: 0 2px 12px rgba(2, 6, 18, 0.98), 0 0 18px currentColor;
+}
+.modal-card.result-victory #res-subtitle,
+.modal-card.result-defeat #res-subtitle {
+  color: #eef5ff !important;
+  font-weight: 700;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.96);
+}
+.modal-card.result-victory .loot-list,
+.modal-card.result-defeat .loot-list {
+  background: rgba(6, 12, 26, 0.84);
+  backdrop-filter: blur(4px);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+.modal-card.result-victory .loot-list {
+  border-color: rgba(255, 190, 59, 0.55);
+}
+.modal-card.result-defeat .loot-list {
+  border-color: rgba(255, 59, 92, 0.55);
 }
 .modal-title {
   font-size: 18px;
@@ -1219,6 +1314,35 @@ canvas.pixelated {
   gap: 4px;
   max-height: 150px;
   overflow-y: auto;
+}
+@keyframes resVictoryPopOnce {
+  0% { opacity: 0; transform: scale(0.8) translateY(18px); filter: brightness(1.45); }
+  65% { opacity: 1; transform: scale(1.03) translateY(-2px); filter: brightness(1.12); }
+  100% { opacity: 1; transform: scale(1) translateY(0); filter: brightness(1); }
+}
+@keyframes resRingOnce {
+  0% { opacity: 0.95; transform: scale(0.35); }
+  100% { opacity: 0; transform: scale(3.4); }
+}
+@keyframes resSheenOnce {
+  0% { opacity: 0.9; transform: translateX(-110%); }
+  100% { opacity: 0; transform: translateX(110%); }
+}
+@keyframes resDefeatShakeOnce {
+  0% { opacity: 0; transform: scale(1.06) translateX(0); filter: brightness(1.35) saturate(1.25); }
+  20% { opacity: 1; transform: scale(1) translateX(-7px); }
+  40% { transform: translateX(6px); }
+  60% { transform: translateX(-4px); }
+  80% { transform: translateX(2px); }
+  100% { opacity: 1; transform: scale(1) translateX(0); filter: brightness(1) saturate(1); }
+}
+@keyframes resCrimsonRingOnce {
+  0% { opacity: 0.95; }
+  100% { opacity: 0; }
+}
+@keyframes resCrimsonFlashOnce {
+  0% { opacity: 0.95; transform: scale(0.85); }
+  100% { opacity: 0; transform: scale(1.35); }
 }
 
 /* 下方常駐分頁列 */
