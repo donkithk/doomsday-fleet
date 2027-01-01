@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { GameState, LoadOut, LoadOutMeta, PartInstance, UnitClass } from '../types';
+import { addCrewCandidate } from './crew';
 import {
   Hooks,
   checkAutoTechLevelUp,
@@ -733,14 +734,20 @@ export async function loadGameState(State: GameState, helpers: CloudLoadHelpers 
     assignedUnitId: null
   }));
 
-  // 候補名單離線自動招募倒數結算
+  // 候補名單離線自動招募倒數結算（每 10 分鐘補充 1 位，上限 6 位）
+  const addCand = helpers.addCrewCandidate || addCrewCandidate;
   const recruitTargetMs = p.recruit_ready_at ? new Date(p.recruit_ready_at).getTime() : (nowMs + 600000);
   if (State.crewPool.length < 6 && nowMs >= recruitTargetMs) {
-    const gained = Math.min(6 - State.crewPool.length, 1 + Math.floor((nowMs - recruitTargetMs) / 600000));
-    if (helpers.addCrewCandidate) {
-      for (let i = 0; i < gained; i++) helpers.addCrewCandidate('離線招募');
+    const elapsedAfterTargetMs = Math.max(0, nowMs - recruitTargetMs);
+    const gained = Math.min(6 - State.crewPool.length, 1 + Math.floor(elapsedAfterTargetMs / 600000));
+    for (let i = 0; i < gained; i++) addCand('離線招募');
+    if (State.crewPool.length >= 6) {
+      State.recruitSecLeft = 600;
+    } else {
+      const remSec = Math.floor(elapsedAfterTargetMs / 1000) % 600;
+      State.recruitSecLeft = Math.max(1, 600 - remSec);
     }
-    State.recruitSecLeft = 600;
+    if (gained > 0) Hooks.scheduleAutoSave('crew_recruit');
   } else {
     State.recruitSecLeft = Math.max(0, Math.ceil((recruitTargetMs - nowMs) / 1000));
   }
