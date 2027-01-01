@@ -33,12 +33,20 @@ interface Star { x: number; y: number; s: number; c: string; v: number; tw: numb
 interface Bokeh { x: number; y: number; r: number; v: number; c: string; }
 interface Debris { x: number; y: number; w: number; h: number; v: number; shade: string; }
 interface Shockwave { x: number; y: number; r: number; maxR: number; color: string; life: number; maxLife: number; }
+type ProjectileFx = 'bullet' | 'rocket' | 'gatling' | 'rail' | 'plasma' | 'torp' | 'grenade';
+type BeamFx = 'laser' | 'omega' | 'saber' | 'zap' | 'funnel' | 'pd';
 interface Projectile {
   x: number; y: number; vx: number; vy: number; color: string; damage: number;
   team: 'ally' | 'enemy'; attacker: Fighter; target?: Fighter | null; homing: boolean;
   life: number; trail: Array<{ x: number; y: number }>;
+  fxKind?: ProjectileFx;
+  smokeTick?: number;
 }
-interface Beam { x1: number; y1: number; x2: number; y2: number; color: string; width: number; life: number; }
+interface Beam {
+  x1: number; y1: number; x2: number; y2: number; color: string; width: number; life: number;
+  maxLife?: number;
+  fxKind?: BeamFx;
+}
 interface Particle { x: number; y: number; vx: number; vy: number; life: number; maxLife: number; size: number; color: string; }
 interface FloatText { x: number; y: number; txt: string; color: string; life: number; }
 
@@ -127,27 +135,28 @@ function buildMaxPresetFleet(): FleetUnit[] {
   const units: FleetUnit[] = [];
   for (let i = 0; i < 2; i++) {
     units.push(createUnit('capital', `測試主艦 ${i + 1}`, {
-      hull: i === 0 ? 'sh_cap_std' : 'sh_cap_hvy',
-      core: 'sc_fus', engine: 'se_pls', bridge: 'sb_snp',
-      weapon1: i === 0 ? 'sw1_pls' : 'sw1_las',
+      hull: i === 0 ? 'sh_cap_car' : 'sh_cap_drd',
+      core: 'sc_fus', engine: i === 0 ? 'se_agv' : 'se_chem', bridge: 'sb_snp',
+      weapon1: i === 0 ? 'sw1_rkt' : 'sw1_pls',
       armor: i === 0 ? 'sa_hvy' : 'sa_lgt',
       weapon2: 'sw2_msl'
     }));
   }
   for (let i = 0; i < 8; i++) {
     units.push(createUnit('escort', `測試副艦 ${i + 1}`, {
-      hull: i % 3 === 0 ? 'sh_esc_epc' : (i % 2 === 0 ? 'sh_esc_int' : 'sh_esc_std'),
-      core: 'sc_sml', engine: 'se_pls', bridge: 'sb_std',
-      weapon1: i % 2 === 0 ? 'sw1_kin' : 'sw1_las',
+      hull: ['sh_esc_epc', 'sh_esc_int', 'sh_esc_gun', 'sh_esc_stl', 'sh_esc_std'][i % 5],
+      core: 'sc_sml', engine: i % 3 === 0 ? 'se_agv' : 'se_pls', bridge: i % 2 ? 'sb_aeg' : 'sb_std',
+      weapon1: i % 4 === 0 ? 'sw1_kin' : (i % 4 === 1 ? 'sw1_gat' : (i % 4 === 2 ? 'sw1_rkt' : 'sw1_las')),
       armor: i % 2 === 0 ? 'sa_lgt' : '',
       weapon2: i % 2 === 0 ? 'sw2_msl' : 'sw2_flk'
     }));
   }
   for (let i = 0; i < 20; i++) {
     units.push(createUnit('bot', `蜂群機 ${i + 1}`, {
-      hull: i % 4 === 0 ? 'bh_hvy' : (i % 2 === 0 ? 'bh_ass' : 'bh_std'),
+      hull: ['bh_hvy', 'bh_ass', 'bh_sni', 'bh_epc', 'bh_std'][i % 5],
       core: 'bc_std',
-      weapon1: i % 3 === 0 ? 'bw1_swd' : (i % 2 === 0 ? 'bw1_lnc' : 'bw1_gun'),
+      engine: ['be_std', 'be_jet', 'be_agv', 'be_std'][i % 4],
+      weapon1: i % 5 === 1 ? 'bw1_rkt' : (i % 5 === 3 ? 'bw1_gat' : (i % 3 === 0 ? 'bw1_swd' : (i % 2 === 0 ? 'bw1_lnc' : 'bw1_gun'))),
       armor: i % 3 === 0 ? 'ba_std' : '',
       weapon2: i % 4 === 0 ? 'bw2_rkt' : '',
       gadget: i % 5 === 0 ? 'bg_rep' : ''
@@ -632,21 +641,123 @@ function stepBattle(dt: number): void {
       u.x = Math.max(18, Math.min(Battle.width - 18, u.x));
       u.y = Math.max(30, Math.min(Battle.height - 20, u.y));
 
-      // 主武器開火
+      // 主武器開火（依 weaponStyle / weaponType 發射對應彈藥與光束特效）
       u.cdMain -= dt;
       if (u.cdMain <= 0 && dist <= effRange * 1.15) {
-        u.cdMain = Math.max(0.28, 1 / u.fireRate);
-        if (u.weaponType === 'laser' || u.weaponType === 'heavyLaser' || u.weaponType === 'melee') {
+        u.cdMain = Math.max(0.24, 1 / u.fireRate);
+        const ws = u.weaponStyle || '';
+        if (ws === 'rocket_pod' || ws === 'bazooka' || u.weaponType === 'rocket') {
+          // 實體火箭彈（多管火箭巢 2 發齊射 / 肩扛火箭筒 1 發重型火箭）
+          const salvo = ws === 'rocket_pod' ? 2 : 1;
+          if (Math.random() < 0.45) SFX.missile();
+          for (let k = 0; k < salvo; k++) {
+            const spread = salvo === 2 ? (k === 0 ? -0.11 : 0.11) : (Math.random() - 0.5) * 0.05;
+            const ang = Math.atan2(dy, dx) + spread;
+            const spd = ws === 'bazooka' ? 215 : 225;
+            Battle.projectiles.push({
+              x: u.x + Math.cos(ang) * 8,
+              y: u.y + Math.sin(ang) * 8,
+              vx: Math.cos(ang) * spd,
+              vy: Math.sin(ang) * spd,
+              color: u.weaponColor || '#ff6b35',
+              damage: salvo === 2 ? Math.round(u.damage * 0.56) : u.damage,
+              team: u.team,
+              attacker: u,
+              target: t,
+              homing: false,
+              life: 1.9,
+              trail: [],
+              fxKind: 'rocket',
+              smokeTick: 0
+            });
+          }
+        } else if (ws === 'gatling' || ws === 'bot_gatling') {
+          // 旋轉格林機砲：3 連發散射黃銅曳光彈雨
+          for (let k = 0; k < 3; k++) {
+            const spread = (k - 1) * 0.08 + (Math.random() - 0.5) * 0.05;
+            const ang = Math.atan2(dy, dx) + spread;
+            const spd = 335 + k * 22;
+            Battle.projectiles.push({
+              x: u.x + Math.cos(ang) * (5 + k * 4),
+              y: u.y + Math.sin(ang) * (5 + k * 4),
+              vx: Math.cos(ang) * spd,
+              vy: Math.sin(ang) * spd,
+              color: '#ffe066',
+              damage: Math.max(1, Math.round(u.damage * 0.36)),
+              team: u.team,
+              attacker: u,
+              homing: false,
+              life: 1.15,
+              trail: [],
+              fxKind: 'gatling'
+            });
+          }
+        } else if (ws === 'rail') {
+          // 磁軌實彈主砲：超高速金色穿甲長釘彈
+          const ang = Math.atan2(dy, dx);
+          const spd = 430;
+          Battle.projectiles.push({
+            x: u.x + Math.cos(ang) * 10,
+            y: u.y + Math.sin(ang) * 10,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd,
+            color: u.weaponColor || '#ffd166',
+            damage: u.damage,
+            team: u.team,
+            attacker: u,
+            homing: false,
+            life: 1.25,
+            trail: [],
+            fxKind: 'rail'
+          });
+          if (Math.random() < 0.35) SFX.laser();
+        } else if (ws === 'plasma') {
+          // 超重型離子巨砲：脈動電漿球彈
+          const ang = Math.atan2(dy, dx);
+          const spd = 250;
+          Battle.projectiles.push({
+            x: u.x + Math.cos(ang) * 9,
+            y: u.y + Math.sin(ang) * 9,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd,
+            color: u.weaponColor || '#ff4d6d',
+            damage: u.damage,
+            team: u.team,
+            attacker: u,
+            homing: false,
+            life: 1.8,
+            trail: [],
+            fxKind: 'plasma'
+          });
+          if (Math.random() < 0.35) SFX.laser();
+        } else if (ws === 'saber' || u.weaponType === 'melee') {
+          // 近戰光束刀：目標處揮出半月形弧光刀氣
+          Battle.beams.push({
+            x1: u.x, y1: u.y, x2: t.x, y2: t.y,
+            color: u.weaponColor || '#ff3b5c',
+            width: 3.0,
+            life: 0.22,
+            maxLife: 0.22,
+            fxKind: 'saber'
+          });
+          applyDamage(t, u.damage, u);
+          spawnExplosion(t.x, t.y, u.weaponColor || '#ff3b5c', 5);
+          if (Math.random() < 0.35) SFX.laser();
+        } else if (u.weaponType === 'laser' || u.weaponType === 'heavyLaser') {
+          const isOmega = ws === 'omega';
+          const beamLife = isOmega ? 0.24 : 0.14;
           Battle.beams.push({
             x1: u.x, y1: u.y, x2: t.x, y2: t.y,
             color: u.weaponColor || '#00e5ff',
-            width: u.weaponType === 'heavyLaser' ? 3 : (u.weaponType === 'melee' ? 2 : 1.5),
-            life: 0.14
+            width: isOmega ? 4.4 : (u.weaponType === 'heavyLaser' ? 3 : 1.6),
+            life: beamLife,
+            maxLife: beamLife,
+            fxKind: isOmega ? 'omega' : 'laser'
           });
           applyDamage(t, u.damage, u);
           if (Math.random() < 0.35) SFX.laser();
         } else {
-          const spd = 280;
+          const spd = 295;
           Battle.projectiles.push({
             x: u.x, y: u.y,
             vx: (dx / dist) * spd,
@@ -656,34 +767,70 @@ function stepBattle(dt: number): void {
             team: u.team,
             attacker: u,
             homing: false,
-            life: 1.6,
-            trail: []
+            life: 1.5,
+            trail: [],
+            fxKind: 'bullet'
           });
         }
       }
 
-      // 副武器 (追蹤飛彈 / 防空)
+      // 副武器 & 浮游感應砲 (追蹤飛彈 / 魚雷 / 榴彈 / 電弧 / 浮游砲 / 防空)
       if (u.subDamage > 0 && u.subRate > 0) {
         u.cdSub -= dt;
         if (u.cdSub <= 0 && dist <= u.range * 1.35) {
           u.cdSub = 1 / u.subRate;
+          const sws = u.subWeaponStyle || '';
+          const gs = u.gadgetStyle || '';
           if (u.subType === 'missile') {
-            if (Math.random() < 0.3) SFX.missile();
+            if (Math.random() < 0.32) SFX.missile();
+            const isTorp = sws === 'torp';
+            const isGren = sws === 'grenade';
             Battle.projectiles.push({
               x: u.x, y: u.y,
-              vx: (u.team === 'ally' ? 90 : -90),
-              vy: (Math.random() - 0.5) * 140,
-              color: '#ffbe3b',
+              vx: (u.team === 'ally' ? (isTorp ? 120 : 95) : (isTorp ? -120 : -95)),
+              vy: (Math.random() - 0.5) * (isGren ? 170 : 135),
+              color: u.subWeaponColor || (isTorp ? '#ff5d8f' : (isGren ? '#ff9f1c' : '#ffbe3b')),
               damage: u.subDamage,
               team: u.team,
               attacker: u,
               target: t,
-              homing: true,
-              life: 2.6,
-              trail: []
+              homing: !isGren,
+              life: isTorp ? 3.0 : 2.5,
+              trail: [],
+              fxKind: isTorp ? 'torp' : (isGren ? 'grenade' : 'rocket'),
+              smokeTick: 0
             });
+          } else if (sws === 'zap') {
+            Battle.beams.push({
+              x1: u.x, y1: u.y, x2: t.x, y2: t.y,
+              color: u.subWeaponColor || '#64dfdf',
+              width: 1.8,
+              life: 0.16,
+              maxLife: 0.16,
+              fxKind: 'zap'
+            });
+            applyDamage(t, u.subDamage, u);
+          } else if (gs === 'funnels') {
+            const fOffX = (u.team === 'ally' ? 14 : -14) + Math.cos(Battle.elapsed * 3 + u.phase) * 8;
+            const fOffY = Math.sin(Battle.elapsed * 3.6 + u.phase) * 16;
+            Battle.beams.push({
+              x1: u.x + fOffX, y1: u.y + fOffY, x2: t.x, y2: t.y,
+              color: u.gadgetColor || '#5eead4',
+              width: 1.6,
+              life: 0.15,
+              maxLife: 0.15,
+              fxKind: 'funnel'
+            });
+            applyDamage(t, u.subDamage, u);
           } else {
-            Battle.beams.push({ x1: u.x, y1: u.y, x2: t.x, y2: t.y, color: '#a8dadc', width: 1, life: 0.08 });
+            Battle.beams.push({
+              x1: u.x, y1: u.y, x2: t.x, y2: t.y,
+              color: sws === 'sub_laser' ? (u.subWeaponColor || '#5eead4') : '#a8dadc',
+              width: sws === 'sub_laser' ? 1.5 : 1.0,
+              life: 0.1,
+              maxLife: 0.1,
+              fxKind: 'pd'
+            });
             applyDamage(t, u.subDamage, u);
           }
         }
@@ -694,10 +841,11 @@ function stepBattle(dt: number): void {
   updateTeam(Battle.allies, Battle.enemies);
   updateTeam(Battle.enemies, Battle.allies);
 
-  // 投射物與飛彈尾跡
+  // 投射物、實體火箭煙跡與命中爆風
   for (let i = Battle.projectiles.length - 1; i >= 0; i--) {
     const p = Battle.projectiles[i];
     p.life -= dt;
+    const fx = p.fxKind || (p.homing ? 'rocket' : 'bullet');
     if (p.homing) {
       if (!p.target || !p.target.alive) {
         p.target = findTarget(p, p.team === 'ally' ? Battle.enemies : Battle.allies);
@@ -706,12 +854,38 @@ function stepBattle(dt: number): void {
         const dx = p.target.x - p.x;
         const dy = p.target.y - p.y;
         const d = Math.hypot(dx, dy) || 1;
-        const spd = 210;
+        const spd = fx === 'torp' ? 185 : 220;
         p.vx += ((dx / d) * spd - p.vx) * 5 * dt;
         p.vy += ((dy / d) * spd - p.vy) * 5 * dt;
       }
+    } else if (fx === 'grenade' && p.target && p.target.alive) {
+      const dx = p.target.x - p.x;
+      const dy = p.target.y - p.y;
+      const d = Math.hypot(dx, dy) || 1;
+      p.vx += ((dx / d) * 210 - p.vx) * 2.2 * dt;
+      p.vy += ((dy / d) * 210 - p.vy) * 2.2 * dt;
+    }
+
+    if (fx === 'rocket' || fx === 'torp' || fx === 'rail' || fx === 'plasma' || fx === 'grenade') {
       p.trail.push({ x: p.x, y: p.y });
-      if (p.trail.length > 7) p.trail.shift();
+      const maxTrail = fx === 'rocket' || fx === 'torp' ? 9 : 5;
+      if (p.trail.length > maxTrail) p.trail.shift();
+    }
+    if (fx === 'rocket' || fx === 'grenade') {
+      p.smokeTick = (p.smokeTick || 0) + dt;
+      if (p.smokeTick >= 0.045) {
+        p.smokeTick = 0;
+        Battle.particles.push({
+          x: p.x - p.vx * 0.015,
+          y: p.y - p.vy * 0.015,
+          vx: (Math.random() - 0.5) * 14,
+          vy: (Math.random() - 0.5) * 14,
+          life: 0.28,
+          maxLife: 0.28,
+          size: fx === 'rocket' ? 2.8 : 2.2,
+          color: Math.random() > 0.35 ? 'rgba(215, 224, 236, 0.72)' : '#ff9f1c'
+        });
+      }
     }
     p.x += p.vx * dt;
     p.y += p.vy * dt;
@@ -723,7 +897,18 @@ function stepBattle(dt: number): void {
       const r = f.id === RAID_BOSS_FIGHTER_ID ? 56 : (f.cls === 'capital' ? 17 : (f.cls === 'escort' ? 10 : 6));
       if (Math.hypot(p.x - f.x, p.y - f.y) <= r) {
         applyDamage(f, p.damage, p.attacker);
-        spawnExplosion(p.x, p.y, p.color, p.homing ? 6 : 3);
+        const burstN = (fx === 'rocket' || fx === 'torp' || fx === 'plasma') ? 9 : (fx === 'grenade' ? 7 : 3);
+        spawnExplosion(p.x, p.y, fx === 'rocket' ? '#ff7b25' : p.color, burstN);
+        if (fx === 'rocket' || fx === 'torp' || fx === 'plasma' || fx === 'grenade') {
+          Battle.shockwaves.push({
+            x: p.x, y: p.y,
+            r: 3,
+            maxR: fx === 'torp' ? 26 : (fx === 'plasma' ? 20 : 17),
+            color: fx === 'rocket' ? '#ff8c38' : p.color,
+            life: 0.26,
+            maxLife: 0.26
+          });
+        }
         hit = true;
         break;
       }
@@ -1163,16 +1348,67 @@ function renderBattle(): void {
     }
   }
 
-  // 8. 3D 投影雷射光束 Bloom 外暈 + 白芯
+  // 8. 3D 投影光束 / 弧光刀氣 / 鋸齒電弧 / 浮游感應砲光束
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
   for (const b of Battle.beams) {
     const p1 = projBattle(b.x1, b.y1, 11);
     const p2 = projBattle(b.x2, b.y2, 11);
     const avgS = (p1.s + p2.s) * 0.5;
+    const fx = b.fxKind || 'laser';
+    if (fx === 'saber') {
+      // 半月形高熱光束斬擊弧光
+      const ang = Math.atan2(p2.sy - p1.sy, p2.sx - p1.sx);
+      const r = 13 * p2.s;
+      const a = Math.max(0.15, b.life / (b.maxLife || 0.22));
+      ctx.strokeStyle = b.color;
+      ctx.globalAlpha = a * 0.55;
+      ctx.lineWidth = 6.5 * p2.s;
+      ctx.beginPath();
+      ctx.arc(p2.sx, p2.sy, r, ang - 1.15, ang + 1.15);
+      ctx.stroke();
+      ctx.strokeStyle = '#ffffff';
+      ctx.globalAlpha = a * 0.95;
+      ctx.lineWidth = 2.0 * p2.s;
+      ctx.beginPath();
+      ctx.arc(p2.sx, p2.sy, r, ang - 0.95, ang + 0.95);
+      ctx.stroke();
+      continue;
+    }
+    if (fx === 'zap') {
+      // 鋸齒狀特斯拉閃電電弧
+      const segs = 6;
+      ctx.beginPath();
+      ctx.moveTo(p1.sx, p1.sy);
+      const nx = -(p2.sy - p1.sy), ny = p2.sx - p1.sx;
+      const nl = Math.hypot(nx, ny) || 1;
+      for (let k = 1; k < segs; k++) {
+        const t = k / segs;
+        const jit = ((k % 2 === 0 ? 1 : -1) * (4 + Math.random() * 5)) * avgS;
+        ctx.lineTo(p1.sx + (p2.sx - p1.sx) * t + (nx / nl) * jit, p1.sy + (p2.sy - p1.sy) * t + (ny / nl) * jit);
+      }
+      ctx.lineTo(p2.sx, p2.sy);
+      ctx.strokeStyle = b.color;
+      ctx.globalAlpha = 0.5;
+      ctx.lineWidth = 4.2 * avgS;
+      ctx.stroke();
+      ctx.strokeStyle = '#e8ffff';
+      ctx.globalAlpha = 0.95;
+      ctx.lineWidth = 1.4 * avgS;
+      ctx.stroke();
+      continue;
+    }
+    if (fx === 'funnel') {
+      // 浮游感應砲懸浮發射點光暈
+      ctx.fillStyle = b.color;
+      ctx.globalAlpha = 0.9;
+      ctx.beginPath();
+      ctx.arc(p1.sx, p1.sy, 2.6 * p1.s, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.strokeStyle = b.color;
-    ctx.globalAlpha = 0.36;
-    ctx.lineWidth = b.width * 3.2 * avgS;
+    ctx.globalAlpha = fx === 'omega' ? 0.45 : 0.36;
+    ctx.lineWidth = b.width * (fx === 'omega' ? 4.2 : 3.2) * avgS;
     ctx.beginPath();
     ctx.moveTo(p1.sx, p1.sy);
     ctx.lineTo(p2.sx, p2.sy);
@@ -1183,29 +1419,126 @@ function renderBattle(): void {
     ctx.stroke();
 
     ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = Math.max(0.8, b.width * 0.4 * avgS);
+    ctx.lineWidth = Math.max(0.8, b.width * 0.42 * avgS);
     ctx.stroke();
+
+    if (fx === 'omega') {
+      // 星穹主砲砲口聚能光球
+      ctx.fillStyle = b.color;
+      ctx.globalAlpha = 0.65;
+      ctx.beginPath();
+      ctx.arc(p1.sx, p1.sy, 6.2 * p1.s, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
   ctx.globalAlpha = 1;
   ctx.restore();
 
-  // 9. 3D 投影飛彈弧線尾跡 & 實彈
+  // 9. 3D 投影實體火箭彈 / 格林曳光彈 / 磁軌穿甲彈 / 電漿球 / 重魚雷
   for (const p of Battle.projectiles) {
-    const alt = p.homing ? 17 : 11;
-    if (p.homing && p.trail.length > 1) {
-      ctx.strokeStyle = 'rgba(255, 190, 59, 0.72)';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      const first = projBattle(p.trail[0].x, p.trail[0].y, alt - 2);
-      ctx.moveTo(first.sx, first.sy);
-      for (let k = 1; k < p.trail.length; k++) {
-        const tp = projBattle(p.trail[k].x, p.trail[k].y, alt);
-        ctx.lineTo(tp.sx, tp.sy);
-      }
-      ctx.stroke();
-    }
+    const fx = p.fxKind || (p.homing ? 'rocket' : 'bullet');
+    const alt = (p.homing || fx === 'rocket' || fx === 'grenade') ? 16 : 11;
     const pp = projBattle(p.x, p.y, alt);
-    const r = (p.homing ? 2.4 : 2.0) * pp.s;
+    const pPrev = projBattle(p.x - p.vx * 0.035, p.y - p.vy * 0.035, alt);
+    const ang = Math.atan2(pp.sy - pPrev.sy, pp.sx - pPrev.sx);
+
+    if (fx === 'rocket' || fx === 'torp') {
+      // 濃煙＋火光尾跡
+      if (p.trail.length > 1) {
+        ctx.save();
+        ctx.strokeStyle = fx === 'torp' ? 'rgba(255, 110, 175, 0.72)' : 'rgba(220, 232, 245, 0.56)';
+        ctx.lineWidth = (fx === 'torp' ? 3.2 : 2.6) * pp.s;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        const first = projBattle(p.trail[0].x, p.trail[0].y, alt - 2);
+        ctx.moveTo(first.sx, first.sy);
+        for (let k = 1; k < p.trail.length; k++) {
+          const tp = projBattle(p.trail[k].x, p.trail[k].y, alt);
+          ctx.lineTo(tp.sx, tp.sy);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+      // 實體火箭彈身（銀白彈體 + 紅色尖彈頭 + 尾火）
+      ctx.save();
+      ctx.translate(pp.sx, pp.sy);
+      ctx.rotate(ang);
+      const sc = pp.s * (fx === 'torp' ? 1.25 : 1.0);
+      // 尾焰
+      ctx.fillStyle = fx === 'torp' ? '#00f5d4' : '#ff9f1c';
+      ctx.beginPath();
+      ctx.moveTo(-4.2 * sc, -1.6 * sc);
+      ctx.lineTo(-9.2 * sc, 0);
+      ctx.lineTo(-4.2 * sc, 1.6 * sc);
+      ctx.closePath();
+      ctx.fill();
+      // 金屬圓筒彈身
+      ctx.fillStyle = fx === 'torp' ? '#ffd6e8' : '#e6eef8';
+      ctx.fillRect(-4.4 * sc, -1.5 * sc, 6.4 * sc, 3.0 * sc);
+      // 紅色尖彈頭
+      ctx.fillStyle = fx === 'torp' ? '#ff3b7f' : '#ff3b30';
+      ctx.beginPath();
+      ctx.moveTo(2.0 * sc, -1.6 * sc);
+      ctx.lineTo(6.2 * sc, 0);
+      ctx.lineTo(2.0 * sc, 1.6 * sc);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+      continue;
+    }
+
+    if (fx === 'gatling') {
+      // 高速拉長黃銅曳光彈
+      ctx.save();
+      ctx.strokeStyle = '#ffe066';
+      ctx.lineWidth = 1.9 * pp.s;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(pPrev.sx, pPrev.sy);
+      ctx.lineTo(pp.sx, pp.sy);
+      ctx.stroke();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 0.8 * pp.s;
+      ctx.stroke();
+      ctx.restore();
+      continue;
+    }
+
+    if (fx === 'rail') {
+      // 磁軌超高速穿甲長釘彈 + 金色破空尾跡
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 209, 102, 0.55)';
+      ctx.lineWidth = 3.6 * pp.s;
+      ctx.beginPath();
+      ctx.moveTo(pPrev.sx - (pp.sx - pPrev.sx) * 1.4, pPrev.sy - (pp.sy - pPrev.sy) * 1.4);
+      ctx.lineTo(pp.sx, pp.sy);
+      ctx.stroke();
+      ctx.strokeStyle = '#fff9d6';
+      ctx.lineWidth = 1.5 * pp.s;
+      ctx.stroke();
+      ctx.restore();
+      continue;
+    }
+
+    if (fx === 'plasma') {
+      // 熾熱脈動電漿球
+      const r = (4.2 + Math.sin(Battle.elapsed * 24) * 0.7) * pp.s;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const g = ctx.createRadialGradient(pp.sx, pp.sy, 0.5, pp.sx, pp.sy, r * 2.2);
+      g.addColorStop(0, '#ffffff');
+      g.addColorStop(0.35, p.color);
+      g.addColorStop(1, 'rgba(255, 50, 120, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(pp.sx, pp.sy, r * 2.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      continue;
+    }
+
+    // 一般實彈 / 榴彈
+    const r = (fx === 'grenade' ? 2.8 : 2.0) * pp.s;
     ctx.fillStyle = p.color;
     ctx.beginPath();
     ctx.arc(pp.sx, pp.sy, r, 0, Math.PI * 2);

@@ -1,4 +1,5 @@
 import texAlienChitinUrl from '../assets/tex/tex-alien-chitin.png';
+import texCyberArmorUrl from '../assets/tex/tex-cyber-armor.png';
 import texDeckMechUrl from '../assets/tex/tex-deck-mech.png';
 import texFrameVentUrl from '../assets/tex/tex-frame-vent.png';
 import texHullPanelUrl from '../assets/tex/tex-hull-panel.png';
@@ -15,7 +16,7 @@ import type { LoadOut, SpriteUnitLike, UnitClass } from '../types';
 
 export type Vec3 = [number, number, number];
 export type Vec2 = [number, number];
-type TextureId = 'hull' | 'deck' | 'frame' | 'alien';
+type TextureId = 'hull' | 'deck' | 'frame' | 'alien' | 'cyber';
 
 interface TextureEntry {
   img: HTMLImageElement;
@@ -27,6 +28,7 @@ const TEX_URLS: Record<TextureId, string> = {
   deck: texDeckMechUrl,
   frame: texFrameVentUrl,
   alien: texAlienChitinUrl,
+  cyber: texCyberArmorUrl,
 };
 
 const texCache: Partial<Record<TextureId, TextureEntry>> = {};
@@ -558,6 +560,107 @@ function addLightRow(
   }
 }
 
+
+/* ───────────────────── 拆件模組：推進器 / 武器（按零件 style 切換實體造型） ───────────────────── */
+function hexA(hex: string, a: number): string {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex || '');
+  if (!m) return `rgba(120, 220, 255, ${a.toFixed(3)})`;
+  const n = parseInt(m[1], 16);
+  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a.toFixed(3)})`;
+}
+
+/** 一圈圈向後擴散淡出嘅反重力光圈（無火焰）。 */
+function addHaloRings(
+  b: ModelBuildCtx, rearX: number, y: number, z: number, rad: number,
+  col: string, t: number, n: number, spread: number, segs: number
+): void {
+  for (let i = 0; i < n; i++) {
+    const ph = (t * 0.85 + i / n) % 1;
+    const a = Math.max(0, 1 - ph) * 0.78;
+    if (a < 0.05) continue;
+    const r = rad * (0.62 + ph * 1.05);
+    const x = rearX - 0.8 - ph * spread;
+    addCylinderX(b, x - 0.22, x + 0.22, y, z, r, r, segs, hexA(col, a), {
+      emissive: true, stroke: '', doubleSided: true, capStart: false, capEnd: false, depthBias: 0.7
+    });
+  }
+}
+
+/** 推進器模組：thruster / ion / rocket_burn / antigrav / warp / wing_jet / seraph_wings。 */
+function addEngineModule(
+  b: ModelBuildCtx, style: string, x: number, y: number, z: number, rad: number, len: number,
+  col: string, dark: string, t: number, segs: number, flicker: number
+): void {
+  if (style === 'antigrav' || style === 'antigrav_halo' || style === 'seraph_wings') {
+    // 發光反重力圓盤發生器（無噴嘴、無火光）
+    addCylinderX(b, x - rad * 0.9, x + 0.5, y, z, rad * 1.18, rad * 1.02, segs, dark, { tex: 'frame', capStart: true, capStartColor: '#0c1626', depthBias: 0.15 });
+    addCylinderX(b, x - rad * 1.0, x - rad * 0.82, y, z, rad * 0.98, rad * 0.98, segs, col, { emissive: true, stroke: '', depthBias: 0.58 });
+    addCylinderX(b, x - rad * 1.02, x - rad * 0.92, y, z, rad * 0.5, rad * 0.5, segs, '#e8fffb', { emissive: true, stroke: '', depthBias: 0.66 });
+    addHaloRings(b, x - rad, y, z, rad, col, t, 4, len * 0.9, segs + 4);
+    return;
+  }
+  const flame = style === 'rocket_burn'
+    ? 'rgba(255, 122, 30, 0.88)'
+    : (style === 'warp' ? 'rgba(182, 118, 255, 0.84)' : (style === 'pulse' ? 'rgba(0, 242, 255, 0.88)' : (style === 'thruster' ? 'rgba(255, 168, 60, 0.85)' : 'rgba(20, 212, 255, 0.80)')));
+  const l = style === 'rocket_burn' ? len * 1.25 : len;
+  addThrusterBell(b, x, y, z, style === 'rocket_burn' ? rad * 1.18 : rad, l, col, flame, dark, flicker, segs);
+  if (style === 'rocket_burn') {
+    // 火星噴濺
+    for (let k = 0; k < 3; k++) {
+      const ph = (t * 3 + k * 0.33) % 1;
+      b.dots.push({ p: [x - rad * 1.6 - l * (0.45 + ph * 0.7), y + Math.sin(k * 2.1 + t * 9) * rad * 0.5, z + Math.cos(k * 1.7 + t * 7) * rad * 0.4], r: 1.0 * (1 - ph) + 0.4, color: '#ffd166' });
+    }
+  }
+  if (style === 'warp') {
+    addHaloRings(b, x - rad * 1.6, y, z, rad * 0.95, '#b388ff', t, 3, len * 0.55, segs + 2);
+  }
+}
+
+/** 多管火箭巢（箱式外殼 + 凹陷管口 + 紅白彈頭）。 */
+function addRocketPod(
+  b: ModelBuildCtx, x0: number, x1: number, y: number, z: number, w: number, h: number,
+  col: string, dark: string, cols = 3, rows = 2
+): void {
+  addBevelBox(b, x0, x1, y - w / 2, y + w / 2, z - h / 2, z + h / 2, col, 0.35, { tex: 'deck' });
+  addBox(b, x0 + 0.4, x1 - 0.4, y - w / 2 - 0.08, y + w / 2 + 0.08, z - 0.12, z + 0.12, dark, { tex: false, stroke: '' });
+  for (let ci = 0; ci < cols; ci++) {
+    for (let ri = 0; ri < rows; ri++) {
+      const ty = y + (ci - (cols - 1) / 2) * (w / cols) * 0.92;
+      const tz = z + (ri - (rows - 1) / 2) * (h / rows) * 0.92;
+      const r = Math.min(w / cols, h / rows) * 0.36;
+      addCylinderX(b, x1 - 0.5, x1 + 0.35, ty, tz, r * 1.05, r, 6, '#070c16', { tex: false, stroke: '', depthBias: 0.3 });
+      addCylinderX(b, x1 - 0.2, x1 + 0.8, ty, tz, r * 0.72, r * 0.1, 5, '#ff3b30', { emissive: true, stroke: '', depthBias: 0.5 });
+    }
+  }
+}
+
+/** 旋轉多管格林機砲（彈鼓 + 旋轉砲管束）。 */
+function addGatling(
+  b: ModelBuildCtx, x: number, y: number, z: number, len: number, r: number,
+  col: string, dark: string, t: number, glow: string
+): void {
+  addBevelBox(b, x - len * 0.35, x, y - r * 1.1, y + r * 1.1, z - r * 1.0, z + r * 1.0, dark, 0.3, { tex: 'frame' });
+  addCylinderX(b, x - len * 0.2, x + len * 0.35, y, z, r * 1.25, r * 1.25, 8, col, { tex: 'hull' });
+  const spin = t * 14;
+  for (let i = 0; i < 6; i++) {
+    const a = spin + (i / 6) * Math.PI * 2;
+    const oy = Math.cos(a) * r * 0.82, oz = Math.sin(a) * r * 0.82;
+    addSegment3D(b, [x + len * 0.3, y + oy, z + oz], [x + len, y + oy, z + oz], r * 0.2, r * 0.17, '#1a2335', { tex: false, stroke: '' });
+  }
+  addCylinderX(b, x + len * 0.96, x + len * 1.06, y, z, r * 1.0, r * 1.0, 8, glow, { emissive: true, stroke: '', capStart: false, depthBias: 0.5 });
+  if (Math.sin(t * 40) > 0.2) b.dots.push({ p: [x + len * 1.12, y, z], r: 1.6, color: '#fff3a0' });
+}
+
+/** 機械人右肩重型火箭筒（喇叭尾 + 紅頭彈）。 */
+function addBazooka(b: ModelBuildCtx, y: number, z: number, col: string, dark: string): void {
+  addCylinderX(b, -5.4, -4.2, y, z, 1.55, 1.15, 8, dark, { tex: 'frame', depthBias: 0.2 });
+  addCylinderX(b, -4.2, 7.8, y, z, 1.05, 1.05, 8, col, { tex: 'hull' });
+  addCylinderX(b, 7.8, 9.0, y, z, 1.28, 1.2, 8, dark, { tex: 'frame' });
+  addCylinderX(b, 8.6, 9.6, y, z, 0.95, 0.95, 8, '#05080f', { tex: false, stroke: '', depthBias: 0.35 });
+  addCylinderX(b, 8.9, 10.8, y, z, 0.7, 0.08, 6, '#ff3b30', { emissive: true, stroke: '', depthBias: 0.55 });
+  addBevelBox(b, 0.5, 3.6, y - 0.5, y + 0.5, z - 2.2, z - 0.9, dark, 0.2, { tex: 'frame' });
+}
+
 /* ───────────────────── 我方 3D 主艦（宇宙戰艦大和號 × Macross SDF-1） ───────────────────── */
 function buildCapitalModel(b: ModelBuildCtx, unit: SpriteUnitLike, t: number, detail: 'high' | 'medium' | 'low'): void {
   const hull = unit.hullColor || '#6ea8fe';
@@ -579,12 +682,13 @@ function buildCapitalModel(b: ModelBuildCtx, unit: SpriteUnitLike, t: number, de
   const segs = detail === 'high' ? 8 : 6;
   const flameCol = engStyle === 'warp' ? 'rgba(182, 118, 255, 0.84)' : (engStyle === 'pulse' ? 'rgba(0, 242, 255, 0.88)' : 'rgba(20, 212, 255, 0.80)');
 
+  const titanLike = hullStyle === 'titan' || hullStyle === 'dreadnought';
   let deckZ = 9.0;
   let hullHalfY = 6.8;
   let rearX = -17.5;
   let wingRootY = 17.5;
 
-  if (hullStyle === 'titan') {
+  if (titanLike) {
     // ── 泰坦級：Macross SDF-1 雙體分叉重裝航母 ──
     deckZ = 10.2;
     hullHalfY = 8.4;
@@ -685,6 +789,24 @@ function buildCapitalModel(b: ModelBuildCtx, unit: SpriteUnitLike, t: number, de
     }
   }
 
+  if (hullStyle === 'carrier') {
+    // 蒼穹級：不對稱斜角飛行甲板 + 藍光彈射跑道
+    addBevelBox(b, -15.5, 19.5, 2.2, 14.5, deckZ - 2.6, deckZ - 1.4, hiTrim, 0.5, { tex: 'deck', uvScale: 1.2 });
+    addBox(b, -13.5, 18.0, 8.2, 8.7, deckZ - 1.38, deckZ - 1.2, '#7df9ff', { emissive: true, stroke: '', depthBias: 0.5 });
+    for (let k = 0; k < 6; k++) {
+      const on = Math.sin(t * 5 - k * 0.9) > -0.2;
+      addBox(b, -12 + k * 5, -11 + k * 5, 5.8, 6.4, deckZ - 1.38, deckZ - 1.2, on ? '#ffd166' : '#2b3954', { emissive: on, stroke: '', depthBias: 0.5 });
+    }
+    addBevelBox(b, -4.0, 4.0, 11.0, 14.2, deckZ - 1.4, deckZ + 2.2, shadeHex(hull, 14), 0.4, { tex: 'hull' });
+  } else if (hullStyle === 'dreadnought') {
+    // 神罰級：三叉戟重裝衝角 + 階梯重甲
+    for (const sd of [-1, 0, 1]) {
+      addSegment3D(b, [20, sd * 3.4, 3.0], [29.5, sd * (sd === 0 ? 0 : 2.2), 3.6], 1.0, 0.16, shadeHex(hull, 30), { tex: 'hull' });
+    }
+    addBevelBox(b, -8, 14, -7.8, 7.8, deckZ - 1.2, deckZ - 0.2, shadeHex(hull, -8), 0.8, { tex: 'deck', uvScale: 1.1 });
+    addBevelBox(b, -5, 11, -5.6, 5.6, deckZ - 0.2, deckZ + 0.7, shadeHex(hull, 10), 0.7, { tex: 'cyber', uvScale: 1.1 });
+  }
+
   // ── 核心反應堆背鰭光條（依 core 變色）──
   addBevelBox(b, -2.2, 4.6, -1.25, 1.25, deckZ - 0.1, deckZ + 0.95, coreCol, 0.3, { emissive: true, stroke: '', depthBias: 0.42 });
 
@@ -703,18 +825,30 @@ function buildCapitalModel(b: ModelBuildCtx, unit: SpriteUnitLike, t: number, de
     addBevelBox(b, -10.5, 2.2, 4.7, 6.0, deckZ - 1.0, deckZ + 2.0, armorCol, 0.4, { tex: 'hull' });
   } else if (armorStyle === 'nano') {
     for (const sd of [-1, 1]) {
-      addBevelBox(b, -11.5, 8.8, sd * hullHalfY, sd * (hullHalfY + 1.6), 2.2, 5.8, armorCol, 0.5, { tex: 'hull' });
+      addBevelBox(b, -11.5, 8.8, sd * hullHalfY, sd * (hullHalfY + 1.6), 2.2, 5.8, armorCol, 0.5, { tex: 'cyber' });
       addBox(b, -9.8, 7.8, sd * (hullHalfY + 1.65), sd * (hullHalfY + 2.1), 3.6, 4.6, '#f0d6ff', { emissive: true, stroke: '', depthBias: 0.45 });
     }
   }
 
-  // ── 艦橋塔樓（大和號式多層寶塔艦橋 / 狙擊 / 量子）──
+  // ── 艦橋塔樓（大和號式多層寶塔艦橋 / 狙擊 / 神盾 / 量子）──
   if (brStyle === 'sniper') {
     addBevelBox(b, -10.2, -1.5, -2.9, 2.9, deckZ, deckZ + 3.2, hiTrim, 0.6, { tex: 'hull' });
     addBevelBox(b, -8.5, -2.8, -2.1, 2.1, deckZ + 3.2, deckZ + 5.2, shadeHex(hull, 20), 0.5, { tex: 'hull' });
     addBox(b, -2.5, -1.7, -2.1, 2.1, deckZ + 1.8, deckZ + 2.9, brCol, { emissive: true, stroke: '', depthBias: 0.45 });
     addBeam(b, -6.2, -7.8, -6.2, 7.8, 1.8, deckZ + 5.2, deckZ + 6.3, darkTrim, { tex: 'frame' });
     addBox(b, -6.6, -5.8, -7.5, 7.5, deckZ + 5.5, deckZ + 6.1, brCol, { emissive: true, stroke: '', depthBias: 0.52 });
+  } else if (brStyle === 'aegis') {
+    // 神盾八角相位陣列雷達塔
+    addCylinderZ(b, -6.2, 0, deckZ, deckZ + 4.8, 3.6, 2.6, 8, hiTrim, { tex: 'cyber' });
+    addCylinderZ(b, -6.2, 0, deckZ + 4.8, deckZ + 7.4, 2.5, 1.6, 8, shadeHex(hull, 18), { tex: 'hull' });
+    // 四面八角相位陣列發光板
+    addBox(b, -3.5, -2.9, -1.8, 1.8, deckZ + 1.6, deckZ + 3.8, brCol, { emissive: true, stroke: '', depthBias: 0.48 });
+    addBox(b, -7.4, -5.0, -3.3, -2.8, deckZ + 1.6, deckZ + 3.6, brCol, { emissive: true, stroke: '', depthBias: 0.48 });
+    addBox(b, -7.4, -5.0, 2.8, 3.3, deckZ + 1.6, deckZ + 3.6, brCol, { emissive: true, stroke: '', depthBias: 0.48 });
+    if (detail === 'high') {
+      b.lines.push({ a: [-6.2, 0, deckZ + 7.4], b: [-6.2, 0, deckZ + 12.2], color: '#9eeeff', width: 1.4 });
+      b.dots.push({ p: [-6.2, 0, deckZ + 12.4], r: 2.0, color: brCol });
+    }
   } else if (brStyle === 'quantum') {
     addBevelBox(b, -10.8, -2.4, -3.5, 3.5, deckZ, deckZ + 4.4, hiTrim, 0.7, { tex: 'hull' });
     addBevelBox(b, -9.0, -3.8, -2.4, 2.4, deckZ + 4.4, deckZ + 6.2, shadeHex(hull, 22), 0.5, { tex: 'hull' });
@@ -745,8 +879,17 @@ function buildCapitalModel(b: ModelBuildCtx, unit: SpriteUnitLike, t: number, de
 
   // ── 主武器砲塔群（大和號前二後一超射砲塔 / 磁軌 / 離子 / 星穹脊砲）──
   const aim = Math.sin(t * 1.15) * 0.48;
-  const gunBaseZ = hullStyle === 'titan' ? 7.4 : 6.4;
-  if (wStyle === 'rail') {
+  const gunBaseZ = titanLike ? 7.4 : 6.4;
+  if (wStyle === 'rocket_pod') {
+    for (const sd of [-1, 1]) {
+      addRocketPod(b, -1.5, 9.5, sd * 4.6, gunBaseZ + 1.6, 3.4, 3.2, hiTrim, darkTrim, 3, 2);
+    }
+    addTurret(b, -11.5, 0, deckZ - 0.1, 1.8, aim, hiTrim, darkTrim, wCol, 2, detail);
+  } else if (wStyle === 'gatling') {
+    addGatling(b, 2.0, -4.4, gunBaseZ + 1.4, 11, 1.25, hiTrim, darkTrim, t, wCol);
+    addGatling(b, 2.0, 4.4, gunBaseZ + 1.4, 11, 1.25, hiTrim, darkTrim, t + 0.3, wCol);
+    addTurret(b, -11.5, 0, deckZ - 0.1, 1.8, aim, hiTrim, darkTrim, wCol, 2, detail);
+  } else if (wStyle === 'rail') {
     // 超長雙導軌磁軌砲
     for (const sd of [-1, 1]) {
       addBevelBox(b, -2, 23.0, sd * 3.4, sd * 5.2, gunBaseZ, gunBaseZ + 1.9, darkTrim, 0.35, { tex: 'frame' });
@@ -766,7 +909,7 @@ function buildCapitalModel(b: ModelBuildCtx, unit: SpriteUnitLike, t: number, de
     addTurret(b, 4.5, 4.2, gunBaseZ, 1.75, -aim, hiTrim, darkTrim, wCol, 2, detail);
   } else {
     // 大和號經典「前二超射＋後一」主砲塔配置！
-    if (hullStyle === 'titan') {
+    if (titanLike) {
       addTurret(b, 2.2, -4.8, deckZ - 0.1, 2.3, aim, hiTrim, darkTrim, wCol, 3, detail);
       addTurret(b, 2.2, 4.8, deckZ - 0.1, 2.3, -aim, hiTrim, darkTrim, wCol, 3, detail);
     } else {
@@ -786,6 +929,11 @@ function buildCapitalModel(b: ModelBuildCtx, unit: SpriteUnitLike, t: number, de
   } else if (swStyle === 'flak') {
     for (const sd of [-1, 1]) {
       addTurret(b, -3.5, sd * 8.2, 5.0, 1.25, -aim * sd, swCol, darkTrim, '#a8f0ff', 2, detail);
+    }
+  } else if (swStyle === 'sub_laser') {
+    for (const sd of [-1, 1]) {
+      addBevelBox(b, -8.0, -1.0, sd * 8.2, sd * 10.2, 3.0, 4.4, darkTrim, 0.3, { tex: 'frame' });
+      addCylinderX(b, -1.0, 3.2, sd * 9.2, 3.7, 0.5, 0.36, 6, swCol, { emissive: true, stroke: '', depthBias: 0.5 });
     }
   } else if (swStyle === 'torp') {
     for (const sd of [-1, 1]) {
@@ -808,11 +956,12 @@ function buildCapitalModel(b: ModelBuildCtx, unit: SpriteUnitLike, t: number, de
         { y: 4.2, z: 3.3, r: 1.45, l: 8.8 },
       ];
   for (const nz of nozzles) {
-    addThrusterBell(b, rearX, nz.y, nz.z, nz.r, nz.l, engCol, flameCol, darkTrim, flicker, segs);
+    addEngineModule(b, engStyle, rearX, nz.y, nz.z, nz.r, nz.l, engCol, darkTrim, t, segs, flicker);
   }
   if (engStyle === 'warp') {
     for (const sd of [-1, 1]) {
       addCylinderX(b, -18.5, -14.8, sd * wingRootY, 3.0, 2.2, 1.8, segs, engCol, { emissive: true, stroke: '', depthBias: 0.55 });
+      addHaloRings(b, -18.8, sd * wingRootY, 3.0, 2.2, engCol, t + 0.4, 3, 7, segs + 2);
     }
   }
 
@@ -828,7 +977,7 @@ function buildCapitalModel(b: ModelBuildCtx, unit: SpriteUnitLike, t: number, de
       }
     }
     if (detail === 'high') {
-      const navY = hullStyle === 'titan' ? 19.8 : 17.5;
+      const navY = titanLike ? 19.8 : 17.5;
       b.dots.push({ p: [-4.5, -navY, 3.4], r: 1.5, color: '#ff3b5c' });
       b.dots.push({ p: [-4.5, navY, 3.4], r: 1.5, color: '#38f28d' });
     }
@@ -889,6 +1038,19 @@ function buildEscortModel(b: ModelBuildCtx, unit: SpriteUnitLike, t: number, det
       // 雙斜立垂直尾翼
       addWing(b, [-5.5, sd * 3.8, 4.2], [-12.2, sd * 3.8, 4.0], [-9.0, sd * 6.2, 8.6], [-13.2, sd * 6.0, 8.2], 0.55, 0.25, hiTrim, { tex: 'hull' });
     }
+  } else if (hullStyle === 'gunboat') {
+    // ── 鐵鎚級重砲艇：寬肩雙砲座 + 粗獷裝甲舷側 ──
+    for (const sd of [-1, 1]) {
+      addBevelBox(b, -9.5, 8.5, sd * 4.0, sd * 7.6, 0.9, 4.6, shadeHex(hull, -6), 0.7, { tex: 'deck' });
+      addWing(b, [1.0, sd * 7.4, 2.0], [-9.0, sd * 7.4, 1.8], [-3.0, sd * 12.4, 1.8], [-10.0, sd * 11.6, 1.6], 1.6, 0.8, armorCol, { tex: 'cyber' });
+      addTurret(b, 3.0, sd * 6.0, 4.6, 1.4, Math.sin(t * 1.3) * 0.5, hiTrim, darkTrim, wCol, 2, detail);
+    }
+  } else if (hullStyle === 'stealth') {
+    // ── 幻影級匿蹤艦：菱形折角扁平飛翼（無垂尾） ──
+    for (const sd of [-1, 1]) {
+      addWing(b, [13.0, sd * 1.2, 1.0], [-11.0, sd * 3.6, 0.8], [-2.0, sd * 15.6, 0.9], [-12.0, sd * 9.5, 0.8], 1.0, 0.4, shadeHex(hull, -14), { tex: 'cyber' });
+      addBox(b, -6.5, 0.5, sd * 7.5, sd * 7.9, 1.4, 1.7, '#7bdff2', { emissive: true, stroke: '', depthBias: 0.4 });
+    }
   } else {
     // ── 標準護衛艦：斜角箭頭副翼 + 翼端短艙 ──
     for (const sd of [-1, 1]) {
@@ -901,7 +1063,7 @@ function buildEscortModel(b: ModelBuildCtx, unit: SpriteUnitLike, t: number, det
   if (armorStyle === 'plate' || armorStyle === 'reactive' || armorStyle === 'nano') {
     const thick = armorStyle === 'reactive' ? 1.55 : 1.0;
     for (const sd of [-1, 1]) {
-      addBevelBox(b, -7.2, 4.4, sd * 4.4, sd * (4.4 + thick), 1.2, 4.8, armorCol, 0.4, { tex: 'hull' });
+      addBevelBox(b, -7.2, 4.4, sd * 4.4, sd * (4.4 + thick), 1.2, 4.8, armorCol, 0.4, { tex: armorStyle === 'nano' ? 'cyber' : 'hull' });
       if (armorStyle === 'nano') {
         addBox(b, -6.0, 3.8, sd * 5.25, sd * 5.68, 2.6, 3.6, '#f0d6ff', { emissive: true, stroke: '', depthBias: 0.42 });
       }
@@ -909,10 +1071,13 @@ function buildEscortModel(b: ModelBuildCtx, unit: SpriteUnitLike, t: number, det
   }
 
   // 流線駕駛艙 / 艦橋
-  addBevelBox(b, -4.0, 4.2, -2.4, 2.4, 4.6, 7.6, hiTrim, 0.8, { tex: 'hull' });
+  addBevelBox(b, -4.0, 4.2, -2.4, 2.4, 4.6, 7.6, hiTrim, 0.8, { tex: brStyle === 'aegis' ? 'cyber' : 'hull' });
   addBox(b, 2.6, 4.3, -1.75, 1.75, 5.4, 6.7, brCol, { emissive: true, stroke: '', depthBias: 0.42 });
   if (brStyle === 'sniper') {
     addBeam(b, -2.0, -5.0, -2.0, 5.0, 1.4, 7.5, 8.4, brCol, { emissive: true, stroke: '', depthBias: 0.48 });
+  } else if (brStyle === 'aegis') {
+    addCylinderZ(b, -0.6, 0, 7.4, 9.6, 1.9, 1.35, 8, hiTrim, { tex: 'cyber' });
+    addBox(b, 0.9, 1.4, -1.1, 1.1, 7.8, 9.0, brCol, { emissive: true, stroke: '', depthBias: 0.5 });
   } else if (brStyle === 'quantum') {
     addCylinderZ(b, -0.8, 0, 8.4 + Math.sin(t * 4) * 0.5, 9.8 + Math.sin(t * 4) * 0.5, 1.25, 1.25, 6, brCol, { emissive: true, stroke: '', depthBias: 0.52 });
   }
@@ -922,7 +1087,15 @@ function buildEscortModel(b: ModelBuildCtx, unit: SpriteUnitLike, t: number, det
 
   // 主武器（雙側圓砲管 / 脊砲）
   const gunLen = wStyle === 'rail' ? 17.0 : (wStyle === 'plasma' ? 13.5 : 11.8);
-  if (wStyle === 'omega') {
+  if (wStyle === 'rocket_pod') {
+    for (const sd of [-1, 1]) {
+      addRocketPod(b, -3.0, 9.0, sd * (hullStyle === 'seraph' ? 9.2 : 7.4), 2.8, 2.6, 2.4, hiTrim, darkTrim, 2, 2);
+    }
+  } else if (wStyle === 'gatling') {
+    for (const sd of [-1, 1]) {
+      addGatling(b, 0.0, sd * 7.6, 2.8, 9, 0.85, hiTrim, darkTrim, t + sd, wCol);
+    }
+  } else if (wStyle === 'omega') {
     addCylinderX(b, -1.5, 14.5, 0, 8.5, 1.05, 0.72, 6, wCol, { emissive: true, stroke: '', depthBias: 0.52 });
   } else {
     const gy = hullStyle === 'seraph' ? 10.6 : 8.4;
@@ -946,7 +1119,7 @@ function buildEscortModel(b: ModelBuildCtx, unit: SpriteUnitLike, t: number, det
   // 圓形雙/三矢量噴口 + 尾焰
   const engYs = engStyle === 'pulse' ? [-3.4, 0, 3.4] : [-2.6, 2.6];
   for (const ny of engYs) {
-    addThrusterBell(b, -12.0, ny, 2.6, 1.25, 8.0, engCol, flameCol, darkTrim, flicker, segs);
+    addEngineModule(b, engStyle, -12.0, ny, 2.6, 1.25, 8.0, engCol, darkTrim, t, segs, flicker);
   }
 
   if (detail !== 'low') {
@@ -975,7 +1148,10 @@ function buildBotModel(b: ModelBuildCtx, unit: SpriteUnitLike, t: number, detail
   const gadCol = unit.gadgetColor || '#38f28d';
   const gadStyle = unit.gadgetStyle || null;
   const isHeavy = hullStyle === 'mech';
-  const isBlade = hullStyle === 'blade';
+  const isBlade = hullStyle === 'blade' || hullStyle === 'valkyrie';
+  const isSniper = hullStyle === 'sniper_mech';
+  const isValk = hullStyle === 'valkyrie';
+  const botEng = unit.engineStyle && unit.engineStyle !== 'ion' ? unit.engineStyle : (gadStyle === 'jet' ? 'wing_jet' : 'thruster');
   const flicker = 0.78 + 0.32 * Math.sin(t * 28);
   const stride = Math.sin(t * 3.5) * 0.6;
 
@@ -1054,9 +1230,12 @@ function buildBotModel(b: ModelBuildCtx, unit: SpriteUnitLike, t: number, detail
       [2.0, sd * (torsoY + shW + shExtra), 10.6],
       [-2.4, sd * (torsoY + shW + shExtra), 10.6],
       -2.2, -1.4, armorCol,
-      { tex: 'hull', depthBias: 0.1 }
+      { tex: armorStyle === 'nano' ? 'cyber' : 'hull', depthBias: 0.1 }
     );
-    addBevelBox(b, -1.9, 1.9, sd * (torsoY + 0.4), sd * (torsoY + shW * 0.72), 12.4, 13.5, hiArmor, 0.35, { tex: 'hull' });
+    addBevelBox(b, -1.9, 1.9, sd * (torsoY + 0.4), sd * (torsoY + shW * 0.72), 12.4, 13.5, hiArmor, 0.35, { tex: armorStyle === 'nano' ? 'cyber' : 'hull' });
+    if (armorStyle === 'nano') {
+      addBox(b, -1.5, 1.5, sd * (torsoY + shW + 0.6), sd * (torsoY + shW + 1.0), 10.4, 11.4, '#e0aaff', { emissive: true, stroke: '', depthBias: 0.48 });
+    }
   }
 
   // ── 左臂＋關節＋六角形半透明能量光盾（略向前伸更顯眼）──
@@ -1077,6 +1256,11 @@ function buildBotModel(b: ModelBuildCtx, unit: SpriteUnitLike, t: number, detail
   if (wStyle === 'saber') {
     addCylinderX(b, 4.2, 7.0, rArmY + 0.4, 9.4, 0.52, 0.46, 6, darkFrame, { tex: 'frame' });
     addSegment3D(b, [6.6, rArmY + 0.4, 9.5], [20.4, rArmY - 1.5, 11.8], 0.72, 0.12, wCol, { emissive: true, stroke: '', depthBias: 0.68 });
+  } else if (wStyle === 'bazooka') {
+    addBazooka(b, rArmY - 0.6, 13.6, wCol, darkFrame);
+    addBevelBox(b, 3.4, 7.0, rArmY - 0.5, rArmY + 1.1, 8.4, 10.1, darkFrame, 0.28, { tex: 'frame' });
+  } else if (wStyle === 'bot_gatling') {
+    addGatling(b, 4.0, rArmY + 0.3, 9.4, 9.5, 0.8, hull, darkFrame, t, wCol);
   } else if (wStyle === 'lance') {
     addBevelBox(b, 3.6, 8.4, rArmY - 0.7, rArmY + 1.2, 8.4, 10.2, darkFrame, 0.3, { tex: 'frame' });
     addSegment3D(b, [7.8, rArmY + 0.3, 9.4], [22.0, rArmY + 0.3, 9.8], 0.78, 0.14, wCol, { emissive: true, stroke: '', depthBias: 0.64 });
@@ -1088,27 +1272,65 @@ function buildBotModel(b: ModelBuildCtx, unit: SpriteUnitLike, t: number, detail
 
   // ── 副武器（肩掛飛彈巢 / 電弧砲）──
   if (swStyle === 'pod') {
-    addBevelBox(b, -2.5, 3.4, -torsoY - 2.6, -torsoY + 0.2, 13.0, 16.0, swCol, 0.4, { tex: 'deck' });
+    addRocketPod(b, -2.5, 3.4, -torsoY - 1.2, 14.6, 2.8, 3.0, swCol, darkFrame, 3, 2);
+  } else if (swStyle === 'grenade') {
+    for (const off of [-0.55, 0.55]) {
+      addCylinderX(b, 2.4, 7.2, lArmY - 1.0 + off, 8.6, 0.42, 0.36, 6, swCol, { tex: 'hull' });
+      addCylinderX(b, 7.0, 7.6, lArmY - 1.0 + off, 8.6, 0.3, 0.3, 6, '#05080f', { tex: false, stroke: '' });
+    }
   } else if (swStyle === 'zap') {
     addCylinderX(b, -2.0, 5.2, torsoY + 1.2, 14.2, 0.85, 0.55, 6, swCol, { emissive: true, stroke: '', depthBias: 0.5 });
   }
 
-  // ── 背部推進背包＋Freedom/VF 展翼飛翼 ──
+  // ── 背部推進器模組（按推進器零件切換造型與特效）＋外掛配件 ──
   addBevelBox(b, -5.6, -2.6, -3.2, 3.2, 8.0, 13.2, darkFrame, 0.5, { tex: 'frame' });
-  if (gadStyle === 'jet' || isBlade) {
+  const engCol2 = unit.engineColor || '#00e5ff';
+  if (botEng === 'wing_jet' || (isBlade && botEng === 'thruster')) {
     for (const sd of [-1, 1]) {
-      addWing(b, [-3.8, sd * 2.8, 11.2], [-5.2, sd * 2.8, 9.8], [-10.8, sd * 13.8, 14.8], [-12.6, sd * 12.6, 13.0], 1.1, 0.42, gadStyle === 'jet' ? gadCol : hiArmor, { tex: 'deck' });
+      addWing(b, [-3.8, sd * 2.8, 11.2], [-5.2, sd * 2.8, 9.8], [-10.8, sd * 13.8, 14.8], [-12.6, sd * 12.6, 13.0], 1.1, 0.42, botEng === 'wing_jet' ? engCol2 : hiArmor, { tex: 'deck' });
       addWing(b, [-4.2, sd * 2.6, 9.2], [-5.4, sd * 2.6, 8.2], [-9.0, sd * 10.0, 7.8], [-10.4, sd * 8.8, 6.6], 0.8, 0.32, armorCol, { tex: 'hull' });
     }
-  } else if (gadStyle === 'repair') {
+  } else if (botEng === 'seraph_wings') {
+    for (const sd of [-1, 1]) {
+      for (let k = 0; k < 3; k++) {
+        const fa = 0.35 + k * 0.32;
+        addWing(b, [-4.4, sd * 2.4, 10.6 + k * 0.7], [-5.4, sd * 2.4, 10.0 + k * 0.7], [-9.5 - k * 1.2, sd * (8.5 + k * 3.2), 13.5 + k * 1.6 + Math.sin(t * 3 + k) * 0.4], [-11.0 - k * 1.2, sd * (8.0 + k * 3.0), 12.6 + k * 1.5], 0.3, 0.12, hexA(engCol2, 0.55 - fa * 0.2), { emissive: true, stroke: '', doubleSided: true, depthBias: 0.5 });
+      }
+    }
+  }
+  if (gadStyle === 'repair') {
     addCylinderZ(b, -5.4, 0, 12.8, 16.2, 1.25, 0.85, 6, gadCol, { emissive: true, stroke: '', depthBias: 0.5 });
   } else if (gadStyle === 'harvest') {
     addBevelBox(b, -6.0, -3.6, -3.4, 3.4, 12.8, 14.8, gadCol, 0.35, { tex: 'deck' });
+  } else if (gadStyle === 'ecm_wings') {
+    for (const sd of [-1, 1]) {
+      addWing(b, [-5.0, sd * 1.4, 13.0], [-5.8, sd * 1.4, 12.4], [-6.4, sd * 6.6, 17.2], [-7.4, sd * 6.0, 16.0], 0.25, 0.1, hexA(gadCol, 0.6), { emissive: true, stroke: '', doubleSided: true, depthBias: 0.45 });
+    }
+  } else if (gadStyle === 'funnels') {
+    for (let k = 0; k < 4; k++) {
+      const sd = k % 2 ? 1 : -1;
+      const fy = sd * (5.2 + (k >> 1) * 2.2);
+      const fz = 13.6 + (k >> 1) * 1.6 + Math.sin(t * 2.4 + k * 1.7) * 0.5;
+      addSegment3D(b, [-6.6, fy, fz], [-1.8, fy, fz - 0.4], 0.7, 0.14, gadCol, { tex: 'hull' });
+      b.dots.push({ p: [-1.7, fy, fz - 0.4], r: 1.0, color: '#b9fff3' });
+    }
+  }
+  if (isSniper) {
+    addSegment3D(b, [-1.0, rArmY + 1.0, 13.2], [14.0, rArmY + 0.6, 13.4], 0.5, 0.3, darkFrame, { tex: 'frame' });
+    addBox(b, 2.6, 5.4, rArmY + 0.3, rArmY + 1.3, 13.6, 14.6, '#00f2ff', { emissive: true, stroke: '', depthBias: 0.45 });
+  }
+  if (isValk) {
+    for (let k = 0; k < 4; k++) {
+      const a = -0.9 + k * 0.6;
+      addSegment3D(b, [1.0, 0, 16.3], [-1.6, Math.sin(a) * 4.6, 16.3 + Math.cos(a) * 3.4], 0.3, 0.06, '#ffd166', { emissive: true, stroke: '', depthBias: 0.5 });
+    }
+    addBevelBox(b, 3.4, 4.3, -2.1, 2.1, 9.2, 11.2, '#ff8fa3', 0.2, { emissive: true, stroke: '', depthBias: 0.45 });
   }
 
-  // 雙圓形背包推進噴口 + 動態尾焰
-  for (const ny of [-1.8, 1.8]) {
-    addThrusterBell(b, -5.4, ny, 9.1, 0.96, gadStyle === 'jet' ? 8.8 : 5.8, '#00e5ff', 'rgba(0, 229, 255, 0.85)', darkFrame, flicker, 6);
+  // 背包推進噴口／反重力光環
+  for (const ny of (botEng === 'antigrav_halo' || botEng === 'seraph_wings') ? [0] : [-1.8, 1.8]) {
+    addEngineModule(b, botEng, -5.4, ny, 9.1, botEng === 'antigrav_halo' || botEng === 'seraph_wings' ? 2.2 : 0.96,
+      botEng === 'wing_jet' ? 8.8 : (botEng === 'antigrav_halo' || botEng === 'seraph_wings' ? 7 : 5.8), engCol2, darkFrame, t, 6, flicker);
   }
 }
 
