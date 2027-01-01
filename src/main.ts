@@ -150,7 +150,19 @@ Hooks.switchTab = switchTab;
 Hooks.startBattle = startBattle;
 Hooks.isBattleActive = () => Battle.active;
 Hooks.resizeBattleCanvas = resizeBattleCanvas;
-Hooks.scheduleAutoSave = () => FleetCloud.scheduleSave(State, 2000);
+const FAST_SAVE_REASONS = new Set([
+  'build',
+  'build_batch',
+  'build_inject',
+  'build_complete',
+  'build_finish',
+  'crystal_socket',
+  'crystal_unsocket'
+]);
+Hooks.scheduleAutoSave = (reason?: string) => {
+  const delayMs = reason && FAST_SAVE_REASONS.has(reason) ? 150 : 2000;
+  FleetCloud.scheduleSave(State, delayMs);
+};
 Hooks.showLevelUpModal = showLevelUpModal;
 Hooks.showCelebrateModal = showCelebrateModal;
 Hooks.showExploreEvent = showExploreEvent;
