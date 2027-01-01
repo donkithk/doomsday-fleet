@@ -310,15 +310,20 @@ function startBackgroundTimers(): void {
     }
   }, 10000);
 
-  // 船塢開發倒數計時器（每秒推進）
-  setInterval(() => {
+  // 船塢開發倒數計時器（以真實系統時間差結算，手機鎖屏／切背景唔會停鐘）
+  let lastBuildTickMs = Date.now();
+  const tickBuildQueue = () => {
+    const now = Date.now();
+    const deltaSec = Math.floor((now - lastBuildTickMs) / 1000);
+    if (deltaSec <= 0) return;
+    lastBuildTickMs += deltaSec * 1000;
     let finishedAny = false;
     let buildingAny = false;
     for (let i = State.buildQueue.length - 1; i >= 0; i--) {
       const job = State.buildQueue[i];
       if (job.stage === 'building') {
         buildingAny = true;
-        job.timeLeft -= 1;
+        job.timeLeft -= deltaSec;
         if (job.timeLeft <= 0) {
           State.buildQueue.splice(i, 1);
           if (State.fleet[job.cls].length < getFleetLimit(job.cls)) {
@@ -347,7 +352,8 @@ function startBackgroundTimers(): void {
     } else if (buildingAny && State.activeTab === 'hangar' && State.hangarTab === 'build') {
       updateQueueDom();
     }
-  }, 1000);
+  };
+  setInterval(tickBuildQueue, 1000);
 
   // 人員自動招募倒數（以真實系統時間差結算，每 10 分鐘補充 1 位，手機切背景／鎖屏亦會補算）
   let lastRecruitTickMs = Date.now();
@@ -378,14 +384,16 @@ function startBackgroundTimers(): void {
     }
   };
   setInterval(tickCrewRecruit, 1000);
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') tickCrewRecruit();
-  });
 
-  // 艦隊單位隨時間自然修復（0 血至滿血需時 30 分鐘 = 1800 秒）
-  setInterval(() => {
+  // 艦隊單位隨時間自然修復（以真實系統時間差結算，0 血至滿血需時 30 分鐘 = 1800 秒）
+  let lastRepairTickMs = Date.now();
+  const tickNaturalRepair = () => {
+    const now = Date.now();
+    const deltaSec = Math.floor((now - lastRepairTickMs) / 1000);
+    if (deltaSec <= 0) return;
+    lastRepairTickMs += deltaSec * 1000;
     const repairMult = 1 + getTechLv('build_time') * (1 / 3);
-    const step = (1 / 1800) * repairMult;
+    const step = (deltaSec / 1800) * repairMult;
     let changed = false;
     [...State.fleet.capital, ...State.fleet.escort, ...State.fleet.bot].forEach(u => {
       const r = u.hpRatio === undefined ? 1 : u.hpRatio;
@@ -397,7 +405,19 @@ function startBackgroundTimers(): void {
     if (changed && State.activeTab === 'hangar' && State.hangarTab === 'refit' && !State.refitUnitId) {
       renderHangar();
     }
-  }, 1000);
+  };
+  setInterval(tickNaturalRepair, 1000);
+
+  // 切回前台時即時補算全部三個倒數（建造開發／人員招募／自然修復）
+  const catchUpAllTimers = () => {
+    tickBuildQueue();
+    tickCrewRecruit();
+    tickNaturalRepair();
+  };
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') catchUpAllTimers();
+  });
+  window.addEventListener('pageshow', catchUpAllTimers);
 }
 
 function bootstrap(): void {
