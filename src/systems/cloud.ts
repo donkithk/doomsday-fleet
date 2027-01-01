@@ -209,6 +209,7 @@ function namespaceIdForPlayer(pid: string, rawId: string): string {
 
 export interface SaveOptions {
   isAuto?: boolean;
+  allowDefaultOverwrite?: boolean;
 }
 
 export interface SaveResult {
@@ -216,6 +217,42 @@ export interface SaveResult {
   reason?: string;
   at?: number;
   remoteMs?: number;
+}
+
+function looksLikeDefaultStarterState(State: GameState): boolean {
+  const totalUnits = State.fleet.capital.length + State.fleet.escort.length + State.fleet.bot.length;
+  const anyTech = Object.values(State.tech || {}).some(lv => (lv || 0) > 0);
+  const ms = State.missionStats || { battleExp: 0, explored: 0, ruins: 0, wins: 0, stations: 0 };
+  // 注意：開頁時會自動撥開出生點周圍 7 格迷霧令 explored > 0，故容許初始少量探索格數
+  const anyMeaningfulStats =
+    (ms.battleExp || 0) > 0 ||
+    (ms.ruins || 0) > 0 ||
+    (ms.wins || 0) > 0 ||
+    (ms.stations || 0) > 0 ||
+    (ms.explored || 0) > 30;
+  return (
+    totalUnits <= 1 &&
+    State.fleet.escort.length === 0 &&
+    State.fleet.bot.length === 0 &&
+    (State.techLevel || 1) <= 1 &&
+    (State.techExp || 0) === 0 &&
+    (State.techPoints ?? 2) === 2 &&
+    Math.round(State.metal || 0) === 420 &&
+    Math.round(State.coins || 0) === 150 &&
+    !anyTech &&
+    !anyMeaningfulStats
+  );
+}
+
+function remotePlayerHasProgress(row: Record<string, unknown> | null | undefined): boolean {
+  if (!row) return false;
+  return (
+    Number(row.tech_level || 1) > 1 ||
+    Number(row.tech_exp || 0) > 0 ||
+    Number(row.tech_points ?? 2) !== 2 ||
+    Number(row.metal ?? 420) !== 420 ||
+    Number(row.coins ?? 150) !== 150
+  );
 }
 
 async function runQueuedSave(State: GameState, isAuto = true): Promise<SaveResult> {
@@ -231,14 +268,14 @@ async function runQueuedSave(State: GameState, isAuto = true): Promise<SaveResul
     const res = await saveGameState(State, { isAuto });
     if (res.saved) {
       onAutoSaveStatus?.('saved');
-    } else if (res.reason === 'remote_newer') {
-      // 另一部裝置已存入較新版本：放棄覆蓋並改為同步最新雲端存檔
+    } else if (res.reason === 'remote_newer' || res.reason === 'starter_overwrite_blocked') {
+      // 另一部裝置已存入較新版本，或本機仍為初始預設值：放棄覆蓋並改為同步最新雲端存檔
       const pull = await loadGameState(State).catch(() => ({ loaded: false }));
       if (pull.loaded) {
         onRemoteNewerDetected?.();
         onAutoSaveStatus?.('synced');
       } else {
-        onAutoSaveStatus?.('error', '偵測到另一裝置有較新存檔，已暫停覆蓋');
+        onAutoSaveStatus?.('error', res.reason === 'starter_overwrite_blocked' ? '已攔截預設值覆蓋雲端進度' : '偵測到另一裝置有較新存檔，已暫停覆蓋');
       }
     } else if (res.reason === 'initial_load_pending') {
       onAutoSaveStatus?.('saved');
@@ -336,16 +373,35 @@ async function saveGameStateImpl(State: GameState, opts: SaveOptions = {}): Prom
     return { saved: false, reason: 'initial_load_pending' };
   }
 
+  // 檢查遠端players現況（版本時間＋防預設初始值誤洗高進度帳號）
+  const verRes = await sb
+    .from('players')
+    .select('id, last_sync_at, tech_level, tech_exp, tech_points, metal, coins')
+    .eq('id', pid)
+    .maybeSingle();
+  assertDbOk('players:version_check', verRes);
+  const remotePlayer = (verRes.data || null) as Record<string, unknown> | null;
+  const remoteExists = Boolean(remotePlayer);
+
   // 多裝置衝突保護：自動存檔前先核對 DB 版本時間，如另一裝置較新則停止覆蓋
-  if (isAuto) {
-    const verRes = await sb.from('players').select('last_sync_at').eq('id', pid).maybeSingle();
-    assertDbOk('players:version_check', verRes);
-    const remoteIso = verRes.data?.last_sync_at ? String(verRes.data.last_sync_at) : null;
-    if (remoteIso) {
-      const remoteMs = new Date(remoteIso).getTime();
-      if (Number.isFinite(remoteMs) && remoteMs > lastKnownRemoteSyncMs + 2000) {
-        return { saved: false, reason: 'remote_newer', remoteMs };
+  if (isAuto && remotePlayer?.last_sync_at) {
+    const remoteMs = new Date(String(remotePlayer.last_sync_at)).getTime();
+    if (Number.isFinite(remoteMs) && remoteMs > lastKnownRemoteSyncMs + 2000) {
+      return { saved: false, reason: 'remote_newer', remoteMs };
+    }
+  }
+
+  // 防預設值洗帳保護：若本機仍係初始預設狀態，但雲端已有進度（含 tech_progress），攔截寫入
+  if (!opts.allowDefaultOverwrite && looksLikeDefaultStarterState(State)) {
+    let hasRemoteProgress = remotePlayerHasProgress(remotePlayer);
+    if (!hasRemoteProgress && remoteExists) {
+      const tpRes = await sb.from('tech_progress').select('lv').eq('player_id', pid).gt('lv', 0).limit(1);
+      if (!tpRes.error && Array.isArray(tpRes.data) && tpRes.data.length > 0) {
+        hasRemoteProgress = true;
       }
+    }
+    if (hasRemoteProgress) {
+      return { saved: false, reason: 'starter_overwrite_blocked' };
     }
   }
 
@@ -354,7 +410,7 @@ async function saveGameStateImpl(State: GameState, opts: SaveOptions = {}): Prom
   // 寫入前先清除任何重複實體 ID（修正舊版本重載後 counter 重置導致同艦隊重複 u1/u2 嘅問題）
   dedupeEntityIds(State);
 
-  // 1. 玩家資源、科技等級、招募到期時間、晶石與零件實例
+  // 準備 players 負載（既有帳號改為「最後先寫」，確保子表全部成功才更新資源與 last_sync_at，避免半截 split-brain）
   const recruitReadyAt = new Date(Date.now() + Math.max(0, State.recruitSecLeft || 0) * 1000).toISOString();
   const playerPayload: Record<string, unknown> = {
     id: pid,
@@ -373,15 +429,22 @@ async function saveGameStateImpl(State: GameState, opts: SaveOptions = {}): Prom
     last_sync_at: nowIso,
     updated_at: nowIso
   };
-  let playerRes = await sb.from('players').upsert(playerPayload);
-  if (playerRes.error && /(crystals|part_instances)/i.test(playerRes.error.message || '')) {
-    delete playerPayload.crystals;
-    delete playerPayload.part_instances;
-    playerRes = await sb.from('players').upsert(playerPayload);
-  }
-  assertDbOk('players', playerRes);
+  const upsertPlayerRow = async () => {
+    let playerRes = await sb!.from('players').upsert(playerPayload);
+    if (playerRes.error && /(crystals|part_instances)/i.test(playerRes.error.message || '')) {
+      delete playerPayload.crystals;
+      delete playerPayload.part_instances;
+      playerRes = await sb!.from('players').upsert(playerPayload);
+    }
+    assertDbOk('players', playerRes);
+  };
 
-  // 2. 艦隊單位（含已裝備零件凹槽與晶石 __meta）— 先 upsert 後清舊 ID，防斷線食船
+  // 若為全新玩家尚未有 players 主列，先建立主列以滿足子表外鍵約束
+  if (!remoteExists) {
+    await upsertPlayerRow();
+  }
+
+  // 1. 艦隊單位（含已裝備零件凹槽與晶石 __meta）— 先 upsert 後清舊 ID，防斷線食船
   const allUnits = [...State.fleet.capital, ...State.fleet.escort, ...State.fleet.bot];
   const buildFleetRows = () => allUnits.map(u => ({
     id: u.id,
@@ -422,7 +485,7 @@ async function saveGameStateImpl(State: GameState, opts: SaveOptions = {}): Prom
     await deleteStalePlayerRows(sb, 'fleet_units', pid, 'id', existingFleetIds, new Set(allUnits.map(u => u.id)));
   }
 
-  // 3. 部件倉庫（同步鏡像數量）— 先 upsert 後清已用完 part_id
+  // 2. 部件倉庫（同步鏡像數量）— 先 upsert 後清已用完 part_id
   syncInventoryFromInstances();
   const invRows = Object.entries(State.inventory || {})
     .filter(([, qty]) => qty > 0)
@@ -435,7 +498,7 @@ async function saveGameStateImpl(State: GameState, opts: SaveOptions = {}): Prom
   }
   await deleteStalePlayerRows(sb, 'inventory', pid, 'part_id', existingInvIds, new Set(invRows.map(r => r.part_id)));
 
-  // 4. 在編人員與候補名單 — 先 upsert 後清舊 ID
+  // 3. 在編人員與候補名單 — 先 upsert 後清舊 ID
   const buildCrewRows = () => (State.crew || []).map(c => ({
     id: c.id, player_id: pid, name: c.name, gender: c.gender || 'male',
     rank: c.rank, role: c.role, hp: c.hp ?? 100,
@@ -477,7 +540,7 @@ async function saveGameStateImpl(State: GameState, opts: SaveOptions = {}): Prom
   }
   await deleteStalePlayerRows(sb, 'crew_pool', pid, 'id', existingPoolIds, new Set((State.crewPool || []).map(c => c.id)));
 
-  // 5. 建造佇列（以 finish_at 時間戳保存，閂機都會繼續倒數）— 先 upsert 後清完工任務
+  // 4. 建造佇列（以 finish_at 時間戳保存，閂機都會繼續倒數）— 先 upsert 後清完工任務
   // （排在 fleet_units upsert 之後，確保完工艦船已安全入列先移除佇列）
   const buildQueueRows = () => (State.buildQueue || []).map(j => ({
     id: String(j.id),
@@ -505,7 +568,7 @@ async function saveGameStateImpl(State: GameState, opts: SaveOptions = {}): Prom
   }
   await deleteStalePlayerRows(sb, 'build_queue', pid, 'id', existingQueueIds, new Set((State.buildQueue || []).map(j => String(j.id))));
 
-  // 6. 科技樹進度
+  // 5. 科技樹進度
   const techRows = Object.entries(State.tech || {}).map(([node_id, lv]) => ({
     player_id: pid, node_id, lv: lv || 0
   }));
@@ -513,7 +576,7 @@ async function saveGameStateImpl(State: GameState, opts: SaveOptions = {}): Prom
     assertDbOk('tech_progress', await sb.from('tech_progress').upsert(techRows));
   }
 
-  // 7. 探索迷霧、駐點與補給站冷卻
+  // 6. 探索迷霧、駐點與補給站冷卻
   const stationCooldowns: Record<string, number> = {};
   (State.mapObjects || []).forEach(o => {
     if (o.type === 'station' && o.lastUsedAt) stationCooldowns[o.id] = o.lastUsedAt;
@@ -534,6 +597,11 @@ async function saveGameStateImpl(State: GameState, opts: SaveOptions = {}): Prom
     worldRes = await sb.from('world_progress').upsert(worldPayload);
   }
   assertDbOk('world_progress', worldRes);
+
+  // 7. 最後才提交 players 與 last_sync_at（確保所有子表都已成功寫入先推進版本時間）
+  if (remoteExists) {
+    await upsertPlayerRow();
+  }
 
   lastSavedAt = Date.now();
   lastKnownRemoteSyncMs = new Date(nowIso).getTime();
@@ -1001,7 +1069,15 @@ export function initCloudUI(cb: CloudUICallbacks): void {
   document.getElementById('cloud-save-now')?.addEventListener('click', async () => {
     setStatus('上傳中…');
     try {
-      const res = await FleetCloud.saveGameState(cb.state);
+      let res = await FleetCloud.saveGameState(cb.state);
+      if (!res.saved && res.reason === 'starter_overwrite_blocked') {
+        const proceed = window.confirm('偵測到本機目前仍為新帳號初始值，而雲端已有進度。\n確定要用本機初始值覆蓋雲端存檔嗎？（建議按「取消」，然後改按「立即下載」。）');
+        if (!proceed) {
+          setStatus('已取消上傳，請按「立即下載」還原雲端進度。', true);
+          return;
+        }
+        res = await FleetCloud.saveGameState(cb.state, { allowDefaultOverwrite: true });
+      }
       if (res.saved) {
         setStatus('✓ 已成功上傳存檔至 Supabase！');
         renderAutoSaveStatus('saved');
@@ -1053,14 +1129,49 @@ export function initCloudUI(cb: CloudUICallbacks): void {
     }
   }, 30000);
 
-  // 手機切背景 / 鎖屏 / 關分頁前立即補存一次
+  // 切回分頁／從背景甦醒時即時檢查雲端 last_sync_at，避免用舊分頁繼續遊玩
+  let lastResumeCheckAt = 0;
+  const checkRemoteOnResume = async (): Promise<void> => {
+    const now = Date.now();
+    if (!sb || saveInFlight || now - lastResumeCheckAt < 3000) return;
+    lastResumeCheckAt = now;
+    try {
+      const user = await FleetCloud.getUser();
+      if (!user) return;
+      if (initialLoadReadyForUserId !== user.id) {
+        void refreshCloudUI(true);
+        return;
+      }
+      const verRes = await sb.from('players').select('last_sync_at').eq('id', user.id).maybeSingle();
+      if (verRes.error || !verRes.data?.last_sync_at) return;
+      const remoteMs = new Date(String(verRes.data.last_sync_at)).getTime();
+      if (Number.isFinite(remoteMs) && remoteMs > lastKnownRemoteSyncMs + 2000) {
+        const pull = await FleetCloud.loadGameState(cb.state);
+        if (pull.loaded) {
+          onRemoteNewerDetected?.();
+          renderAutoSaveStatus('synced');
+        }
+      }
+    } catch (_) {
+      // Ignore transient resume checks
+    }
+  };
+
+  // 手機切背景 / 鎖屏 / 關分頁前立即補存一次；切返嚟立即核對雲端有冇較新存檔
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
       FleetCloud.flushSave(cb.state);
+    } else if (document.visibilityState === 'visible') {
+      void checkRemoteOnResume();
     }
   });
   window.addEventListener('pagehide', () => {
     FleetCloud.flushSave(cb.state);
+  });
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted) {
+      void checkRemoteOnResume();
+    }
   });
 
   const callbackErr = readOAuthErrorFromUrl();
