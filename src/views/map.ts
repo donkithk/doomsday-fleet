@@ -1,6 +1,6 @@
 import { formatSocketText } from '../data/crystals';
 import { RARITY_META, rollRandomPart } from '../data/parts';
-import { RAID_INTERACT_HEX_RANGE, RAID_TIER_SPECS } from '../data/raids';
+import { RAID_INTERACT_HEX_RANGE, RAID_OFFSCREEN_INDICATOR_MAX_HEX, RAID_TIER_SPECS } from '../data/raids';
 import { addCrewCandidate, renderCrewPortraits } from '../systems/crew';
 import { buildUnitVisualFromLoadOut, drawUnit3D } from '../systems/models3d';
 import {
@@ -45,6 +45,7 @@ import {
   addWalkingSteps,
   checkAutoTechLevelUp,
   computeUnitStats,
+  formatHexDistance,
   getOutpostLimit,
   getTechLv,
   loadOutpostsLocal
@@ -624,7 +625,8 @@ function drawMapPlayerFlagship(ctx: CanvasRenderingContext2D, cx: number, cy: nu
   ctx.translate(cx, cy);
   ctx.scale(1, k);
   const sweep = (t * 0.75) % 1;
-  const sweepR = (hiRes ? 20 : 8) + Math.round(sweep * (hiRes ? 72 : 26));
+  const zoomFactor = Math.max(MAP_ZOOM_MIN, Math.min(MAP_ZOOM_MAX, mapZoom));
+  const sweepR = ((hiRes ? 20 : 8) + Math.round(sweep * (hiRes ? 72 : 26))) * zoomFactor;
   ctx.strokeStyle = `rgba(0, 229, 255, ${(1 - sweep) * 0.5})`;
   ctx.lineWidth = 1;
   ctx.beginPath();
@@ -633,7 +635,7 @@ function drawMapPlayerFlagship(ctx: CanvasRenderingContext2D, cx: number, cy: nu
   if (State.radarPulse > 0) {
     ctx.strokeStyle = `rgba(56, 242, 141, ${State.radarPulse * 0.85})`;
     ctx.beginPath();
-    ctx.arc(0, 0, (hiRes ? 30 : 12) + Math.round((1 - State.radarPulse) * (hiRes ? 96 : 34)), 0, Math.PI * 2);
+    ctx.arc(0, 0, ((hiRes ? 30 : 12) + Math.round((1 - State.radarPulse) * (hiRes ? 96 : 34))) * zoomFactor, 0, Math.PI * 2);
     ctx.stroke();
     State.radarPulse = Math.max(0, State.radarPulse - 0.03);
   }
@@ -645,23 +647,21 @@ function drawMapPlayerFlagship(ctx: CanvasRenderingContext2D, cx: number, cy: nu
   while (diff < -Math.PI) diff += Math.PI * 2;
   State.playerHeading += diff * 0.22;
 
-  // 3. 共用模組化 3D 主艦渲染（會隨換裝零件即時改變造型與配色）
+  // 3. 共用模組化 3D 主艦渲染（會隨地圖縮放與換裝零件即時改變尺寸與造型）
   const flagship = State.fleet.capital[0];
   const visual = buildUnitVisualFromLoadOut('capital', flagship?.loadOut);
-  const shipScale = hiRes
-    ? Math.max(0.85, Math.min(1.45, 0.95 + (mapZoom - 0.5) * 0.28))
-    : 0.45;
+  const shipScale = (hiRes ? 1.05 : 0.45) * zoomFactor;
   drawUnit3D(ctx, cx, cy, visual, 'ally', {
     pitch,
     yaw,
     heading: State.playerHeading,
     scale: shipScale,
-    perspectiveD: hiRes ? 250 : 120,
+    perspectiveD: (hiRes ? 250 : 120) * Math.max(0.6, zoomFactor),
     t,
     hover: 7.5 + Math.sin(t * 2.4) * 1.4,
     showShadow: true,
     detail: hiRes ? 'high' : 'low',
-    strokeWidth: hiRes ? 0.7 : 0.4,
+    strokeWidth: (hiRes ? 0.7 : 0.4) * Math.max(0.65, Math.min(1.35, zoomFactor)),
   });
 }
 
@@ -1211,7 +1211,7 @@ function renderMapFrame(ts: number): void {
     const inRange = distHex <= RAID_INTERACT_HEX_RANGE;
     if (p && p.x >= -80 && p.x <= W + 80 && p.y >= -100 && p.y <= H + 80) {
       drawList.push({ kind: 'raid', raid, x: p.x, y: p.y, s: p.s, inRange });
-    } else {
+    } else if (distHex <= RAID_OFFSCREEN_INDICATOR_MAX_HEX) {
       const ddx = (center.wx - px) * yawC - (center.wy - py) * yawS;
       const ddy = (center.wx - px) * yawS + (center.wy - py) * yawC;
       offscreenRaids.push({ raid, dx: ddx, dy: ddy, distHex });
@@ -1219,7 +1219,7 @@ function renderMapFrame(ts: number): void {
   }
 
   drawList.sort((a, b) => a.y - b.y);
-  const sizeBase = Math.max(0.75, Math.min(1.4, z)) * 1.05;
+  const sizeBase = Math.max(MAP_ZOOM_MIN, Math.min(MAP_ZOOM_MAX, z)) * 1.05;
   for (const d of drawList) {
     const u = sizeBase * d.s;
     if (d.kind === 'outpost') {
@@ -1276,50 +1276,85 @@ function renderMapFrame(ts: number): void {
   screenOutpostsCache = screenOutposts;
   screenRaidsCache = screenRaids;
 
-  // 駐點與已發現 Raid Boss 在畫面外時，於邊緣顯示方位指示標記
+  // 駐點與 20 格內已發現 Raid Boss 在畫面外時，於邊緣顯示方位指示標記（自動微調防重疊）
+  const placedBadges: Array<{ x: number; y: number; w: number; h: number }> = [];
+  const placeBadgePos = (
+    ix: number,
+    baseIy: number,
+    bw: number,
+    bh: number,
+    padTop: number,
+    padBot: number
+  ): number => {
+    const minY = padTop;
+    const maxY = Math.max(padTop, H - padBot);
+    const overlaps = (y: number) => placedBadges.some(b =>
+      Math.abs(ix - b.x) < (bw + b.w) * 0.5 + 4 && Math.abs(y - b.y) < (bh + b.h) * 0.5 + 3
+    );
+    let iy = Math.max(minY, Math.min(maxY, baseIy));
+    if (overlaps(iy)) {
+      const step = bh + 4;
+      for (let k = 1; k <= 12; k++) {
+        const up = iy - k * step;
+        if (up >= minY && !overlaps(up)) { iy = up; break; }
+        const down = iy + k * step;
+        if (down <= maxY && !overlaps(down)) { iy = down; break; }
+      }
+    }
+    placedBadges.push({ x: ix, y: iy, w: bw, h: bh });
+    return iy;
+  };
+
   for (const off of offscreenOutposts) {
     const ang = Math.atan2(off.dy, off.dx);
     const padX = 56;
     const padTop = 76;
-    const padBot = 140;
     const maxRx = Math.max(40, W / 2 - padX);
-    const maxRy = Math.max(40, Math.min(cy - padTop, H - padBot - cy));
     const ix = cx + Math.cos(ang) * maxRx;
-    const iy = Math.max(padTop, Math.min(H - padBot, cy + Math.sin(ang) * maxRy));
-    const label = `🏰 ${off.distHex * HEX_METERS}m`;
+    const padBot = Math.min(H * 0.42, ix > cx ? 255 : 185);
+    const maxRy = Math.max(40, Math.min(cy - padTop, H - padBot - cy));
+    const rawIy = cy + Math.sin(ang) * maxRy;
+    const label = `🏰 ${formatHexDistance(off.distHex)}`;
     c.save();
     c.font = 'bold 10px monospace';
     const tw = c.measureText(label).width;
+    const bw = tw + 12;
+    const bh = 18;
+    const iy = placeBadgePos(ix, rawIy, bw, bh, padTop, padBot);
     c.fillStyle = 'rgba(5, 14, 32, 0.88)';
     c.strokeStyle = '#f5c542';
     c.lineWidth = 1.2;
-    c.fillRect(ix - tw / 2 - 6, iy - 9, tw + 12, 18);
-    c.strokeRect(ix - tw / 2 - 6, iy - 9, tw + 12, 18);
+    c.fillRect(ix - bw / 2, iy - bh / 2, bw, bh);
+    c.strokeRect(ix - bw / 2, iy - bh / 2, bw, bh);
     c.fillStyle = '#ffeb99';
     c.textAlign = 'center';
     c.textBaseline = 'middle';
     c.fillText(label, ix, iy);
     c.restore();
   }
+  offscreenRaids.sort((a, b) => a.distHex - b.distHex);
   for (const off of offscreenRaids) {
     const ang = Math.atan2(off.dy, off.dx);
     const padX = 62;
     const padTop = 76;
-    const padBot = 140;
     const maxRx = Math.max(40, W / 2 - padX);
-    const maxRy = Math.max(40, Math.min(cy - padTop, H - padBot - cy));
     const ix = cx + Math.cos(ang) * maxRx;
-    const iy = Math.max(padTop, Math.min(H - padBot, cy + Math.sin(ang) * maxRy));
+    const padBot = Math.min(H * 0.42, ix > cx ? 255 : 185);
+    const maxRy = Math.max(40, Math.min(cy - padTop, H - padBot - cy));
+    const rawIy = cy + Math.sin(ang) * maxRy;
     const spec = RAID_TIER_SPECS[off.raid.tier];
-    const label = `👹${spec.stars} ${off.distHex * HEX_METERS}m`;
+    const label = `👹${spec.stars} ${formatHexDistance(off.distHex)}`;
     c.save();
     c.font = 'bold 10px monospace';
     const tw = c.measureText(label).width;
+    const bw = tw + 12;
+    const bh = 18;
+    const iy = placeBadgePos(ix, rawIy, bw, bh, padTop, padBot);
     c.fillStyle = 'rgba(26, 7, 36, 0.92)';
     c.strokeStyle = spec.color;
     c.lineWidth = 1.3;
-    c.fillRect(ix - tw / 2 - 6, iy - 9, tw + 12, 18);
-    c.strokeRect(ix - tw / 2 - 6, iy - 9, tw + 12, 18);
+    c.fillRect(ix - bw / 2, iy - bh / 2, bw, bh);
+    c.strokeRect(ix - bw / 2, iy - bh / 2, bw, bh);
     c.fillStyle = spec.color;
     c.textAlign = 'center';
     c.textBaseline = 'middle';
@@ -1740,7 +1775,7 @@ export function initMapView(): void {
       return;
     }
 
-    // 優先檢查是否點到玩家駐點（3 格 ≈ 150m 範圍內可開啟）
+    // 優先檢查是否點到玩家駐點（3 格 / 60km 範圍內可開啟）
     let hitOp: ScreenOutpost | null = null;
     let bestOpDist = Infinity;
     for (const opItem of screenOutpostsCache) {
@@ -1754,7 +1789,7 @@ export function initMapView(): void {
       const opDist = distanceToOutpostHexes(curHex.q, curHex.r, hitOp.outpost);
       if (opDist > OUTPOST_INTERACT_HEX_RANGE) {
         SFX.err();
-        toast(`距離駐點過遠（${opDist} 格 / 約 ${opDist * HEX_METERS}m），需移動至 ${OUTPOST_INTERACT_HEX_RANGE} 格（${OUTPOST_INTERACT_HEX_RANGE * HEX_METERS}m）內方可互動`, 'danger');
+        toast(`距離駐點過遠（${opDist} 格 / 約 ${formatHexDistance(opDist)}），需移動至 ${OUTPOST_INTERACT_HEX_RANGE} 格（${formatHexDistance(OUTPOST_INTERACT_HEX_RANGE)}）內方可互動`, 'danger');
         return;
       }
       SFX.click();
@@ -1762,7 +1797,7 @@ export function initMapView(): void {
       return;
     }
 
-    // 檢查是否點到合作 Raid Boss（須已探索迷霧＋現場 3 格 / 60m 內，已擊破未領獎者則可打開領獎）
+    // 檢查是否點到合作 Raid Boss（須已探索迷霧＋現場 3 格 / 60km 內，已擊破未領獎者則可打開領獎）
     let hitRaid: ScreenRaid | null = null;
     let bestRaidDist = Infinity;
     for (const rItem of screenRaidsCache) {
@@ -1777,7 +1812,7 @@ export function initMapView(): void {
       const canRemoteClaim = hitRaid.raid.status === 'defeated' && hitRaid.raid.myDamage > 0 && !hitRaid.raid.claimed;
       if (rDist > RAID_INTERACT_HEX_RANGE && !canRemoteClaim) {
         SFX.err();
-        toast(`距離 Raid Boss 過遠（${rDist} 格 / 約 ${rDist * HEX_METERS}m），只限現場 ${RAID_INTERACT_HEX_RANGE} 格（${RAID_INTERACT_HEX_RANGE * HEX_METERS}m）內討伐`, 'danger');
+        toast(`距離 Raid Boss 過遠（${rDist} 格 / 約 ${formatHexDistance(rDist)}），只限現場 ${RAID_INTERACT_HEX_RANGE} 格（${formatHexDistance(RAID_INTERACT_HEX_RANGE)}）內討伐`, 'danger');
         return;
       }
       SFX.click();
@@ -1800,7 +1835,7 @@ export function initMapView(): void {
     const hexDist = hexDistance(curHex.q, curHex.r, item.obj.q, item.obj.r);
     if (hexDist > INTERACT_HEX_RANGE) {
       SFX.err();
-      toast(`距離過遠（${hexDist} 格），需移動至 ${INTERACT_HEX_RANGE} 格範圍內先可互動`, 'danger');
+      toast(`距離過遠（${hexDist} 格 / 約 ${formatHexDistance(hexDist)}），需移動至 ${INTERACT_HEX_RANGE} 格（${formatHexDistance(INTERACT_HEX_RANGE)}）內先可互動`, 'danger');
       return;
     }
     {
@@ -2026,7 +2061,7 @@ export function initMapView(): void {
       revealOutpostArea(aq, ar);
       SFX.build();
       State.radarPulse = 1.0;
-      toast(`🏰 駐點「${op.name}」落成！進入 ${OUTPOST_INTERACT_HEX_RANGE} 格（${OUTPOST_INTERACT_HEX_RANGE * HEX_METERS}m）內即可每 30 分鐘免費全艦隊修復`, 'loot');
+      toast(`🏰 駐點「${op.name}」落成！進入 ${OUTPOST_INTERACT_HEX_RANGE} 格（${formatHexDistance(OUTPOST_INTERACT_HEX_RANGE)}）內即可每 30 分鐘免費全艦隊修復`, 'loot');
       exitOutpostPlaceMode();
       updateMapHUD();
     }
@@ -2154,7 +2189,7 @@ function renderOutpostModal(): void {
   const moveLeft = getOutpostMoveLeftMs(op);
   const damagedCnt = getDamagedUnitCount();
   const totalUnits = State.fleet.capital.length + State.fleet.escort.length + State.fleet.bot.length;
-  const interactMeters = OUTPOST_INTERACT_HEX_RANGE * HEX_METERS;
+  const interactDist = formatHexDistance(OUTPOST_INTERACT_HEX_RANGE);
 
   const canRepair = inRange && repairLeft === 0;
   const canRelocate = moveLeft === 0 && State.metal >= OUTPOST_RELOCATE_COST.metal && State.coins >= OUTPOST_RELOCATE_COST.coins;
@@ -2174,9 +2209,9 @@ function renderOutpostModal(): void {
         <b style="color:var(--cyan)">${op.lat.toFixed(4)}, ${op.lng.toFixed(4)}</b>
       </div>
       <div class="outpost-summary-row">
-        <span>目前距離（${OUTPOST_INTERACT_HEX_RANGE} 格 / ${interactMeters}m 內可操作）</span>
+        <span>目前距離（${OUTPOST_INTERACT_HEX_RANGE} 格 / ${interactDist} 內可操作）</span>
         <span class="${inRange ? 'outpost-badge-ok' : 'outpost-badge-far'}">
-          ${inRange ? `✓ 範圍內（${distHex} 格 · 約 ${distHex * HEX_METERS}m）` : `✕ 過遠（${distHex} 格 · 約 ${distHex * HEX_METERS}m）`}
+          ${inRange ? `✓ 範圍內（${distHex} 格 · 約 ${formatHexDistance(distHex)}）` : `✕ 過遠（${distHex} 格 · 約 ${formatHexDistance(distHex)}）`}
         </span>
       </div>
       <div class="outpost-summary-row">
@@ -2197,7 +2232,7 @@ function renderOutpostModal(): void {
         </div>
         <div class="outpost-mod-desc">每 30 分鐘可免費將全體主艦、副艦及機械人裝甲修復至 100%（各駐點獨立計算冷卻）。</div>
         <button id="outpost-repair-btn" class="px-btn primary" ${canRepair ? '' : 'disabled'} style="padding:7px;font-size:11px">
-          ${!inRange ? `需進入 ${OUTPOST_INTERACT_HEX_RANGE} 格（${interactMeters}m）內方可修復` : (repairLeft > 0 ? `⏳ 修復冷卻中（${formatDurationMs(repairLeft)}）` : '🔧 免費全艦隊 100% 修復')}
+          ${!inRange ? `需進入 ${OUTPOST_INTERACT_HEX_RANGE} 格（${interactDist}）內方可修復` : (repairLeft > 0 ? `⏳ 修復冷卻中（${formatDurationMs(repairLeft)}）` : '🔧 免費全艦隊 100% 修復')}
         </button>
       </div>
 
@@ -2260,7 +2295,7 @@ function renderOutpostModal(): void {
     const curNow = worldToHex(State.playerPos.lat, State.playerPos.lng);
     if (distanceToOutpostHexes(curNow.q, curNow.r, op) > OUTPOST_INTERACT_HEX_RANGE) {
       SFX.err();
-      toast(`距離駐點超過 ${OUTPOST_INTERACT_HEX_RANGE} 格（${interactMeters}m），無法進行修復`, 'danger');
+      toast(`距離駐點超過 ${OUTPOST_INTERACT_HEX_RANGE} 格（${interactDist}），無法進行修復`, 'danger');
       renderOutpostModal();
       return;
     }

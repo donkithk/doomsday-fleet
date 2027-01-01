@@ -12,7 +12,8 @@ export const RAID_ENTRY_ENERGY = 30;
 export const RAID_SORTIE_DURATION_SEC = 60;
 export const RAID_ACTIVE_DURATION_MS = 10 * 60 * 1000;     // 出場後限時 10 分鐘
 export const RAID_SPAWN_WINDOW_MS = 2 * 60 * 60 * 1000;    // 每 2 小時一個刷新週期
-export const RAID_INTERACT_HEX_RANGE = 3;                   // 3 格（60m）內可點擊互動
+export const RAID_INTERACT_HEX_RANGE = 3;                   // 3 格（60km）內可點擊互動
+export const RAID_OFFSCREEN_INDICATOR_MAX_HEX = 20;         // 畫面外邊緣標記限 20 格（400km）內顯示
 export const RAID_SECTOR_STRIDE = 14;                       // 每 14×14 格區域生成 1 隻共享 Boss
 export const RAID_TOP_RANK_THRESHOLD = 3;                   // 前 3 名獲額外獎
 export const RAID_SHARE_BONUS_THRESHOLD = 0.20;             // 或傷害佔比 ≥20% 獲額外獎
@@ -117,12 +118,31 @@ export interface DeterministicRaidSeed {
   windowIdx: number;
 }
 
+export function getCurrentRaidWindowIdx(nowMs = Date.now()): number {
+  return Math.floor(nowMs / RAID_SPAWN_WINDOW_MS);
+}
+
+/**
+ * 判斷未曾開打（dormant）嘅區域 Boss 係咪已過 2 小時刷新週期
+ * （已開戰 active 或待領獎 defeated 唔受影響）
+ */
+export function isExpiredDormantRegionalRaid(
+  raid: { id: string; status: string; isTest?: boolean },
+  nowMs = Date.now()
+): boolean {
+  if (raid.isTest || raid.status !== 'dormant') return false;
+  const match = /_w(\d+)$/.exec(raid.id);
+  if (!match) return true;
+  const win = Number(match[1]);
+  return !Number.isFinite(win) || win < getCurrentRaidWindowIdx(nowMs);
+}
+
 /**
  * 依區域宏格與 2 小時週期決定性計算共享 Boss 座標與階級
  * （同區所有玩家計出完全一致嘅 id、4 格座標同階級）
  */
 export function getRegionalRaidSeeds(curQ: number, curR: number, nowMs = Date.now()): DeterministicRaidSeed[] {
-  const windowIdx = Math.floor(nowMs / RAID_SPAWN_WINDOW_MS);
+  const windowIdx = getCurrentRaidWindowIdx(nowMs);
   const baseRq = Math.floor(curQ / RAID_SECTOR_STRIDE);
   const baseRr = Math.floor(curR / RAID_SECTOR_STRIDE);
   const out: DeterministicRaidSeed[] = [];

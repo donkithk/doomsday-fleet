@@ -11,7 +11,8 @@ import {
   RAID_SORTIE_DURATION_SEC,
   RAID_TIER_SPECS,
   RAID_TOP_RANK_THRESHOLD,
-  getRegionalRaidSeeds
+  getRegionalRaidSeeds,
+  isExpiredDormantRegionalRaid
 } from '../data/raids';
 import type { Part, PartInstance, RaidBossState, RaidContributor, RaidTier, TechCrystal } from '../types';
 import { getSupabaseClient, getUser } from './cloud';
@@ -19,12 +20,12 @@ import { axialDistance, formatDurationMs, getOutpostFootprint, isHexOccupiedByOu
 import { SFX } from './sfx';
 import {
   DEFAULT_FLEET_NAME,
-  HEX_METERS,
   Hooks,
   State,
   addCrystal,
   addPart,
   addTechExp,
+  formatHexDistance,
   genUniqueId
 } from './state';
 import { toast, updateTopHUD } from './ui';
@@ -185,7 +186,7 @@ export function distanceToRaidHexes(curQ: number, curR: number, raid: { q: numbe
 }
 
 export function isRaidVisibleOnMap(raid: RaidBossState): boolean {
-  if (raid.status === 'expired') return false;
+  if (raid.status === 'expired' || isExpiredDormantRegionalRaid(raid)) return false;
   // 已擊破嘅 Boss：只對有參與輸出且未領獎嘅玩家保留顯示，其他人即時隱藏
   if (raid.status === 'defeated' && (raid.claimed || raid.myDamage <= 0)) return false;
   // 必須先探索撥開 4 格佔地內至少 1 格迷霧先會喺星圖顯示
@@ -218,6 +219,9 @@ export function getRaidTimeLeftMs(raid: RaidBossState, now = Date.now()): number
 }
 
 export function refreshRaidStatusLocal(raid: RaidBossState, now = Date.now()): void {
+  if (isExpiredDormantRegionalRaid(raid, now)) {
+    raid.status = 'expired';
+  }
   if (raid.status === 'active' && raid.hp > 0 && raid.expiresAt && now >= raid.expiresAt) {
     raid.status = 'expired';
   }
@@ -286,7 +290,7 @@ export async function syncNearbyRaids(curQ: number, curR: number, force = false)
   const prevStatusById = new Map<string, RaidBossState['status']>();
   for (const existing of State.raidBosses) {
     prevStatusById.set(existing.id, existing.status);
-    if (existing.isTest && existing.status === 'expired') continue;
+    if (existing.status === 'expired' && !(existing.myDamage > 0 && !existing.claimed)) continue;
     byId.set(existing.id, existing);
   }
   for (const s of seeds) {
@@ -1291,7 +1295,7 @@ function renderRaidModal(raid: RaidBossState, curQ: number, curR: number, loadin
       ${renderRaidSyncBadge()}
       <div class="outpost-summary-row" style="font-size:10px;color:#9cb4d4">
         <span>4 格佔地 (${raid.q}, ${raid.r})</span>
-        <span style="color:${inRange ? '#38f28d' : '#ff5c7a'}">距離 ${distHex} 格（約 ${distHex * HEX_METERS}m）</span>
+        <span style="color:${inRange ? '#38f28d' : '#ff5c7a'}">距離 ${distHex} 格（約 ${formatHexDistance(distHex)}）</span>
       </div>
       <div style="margin-top:3px">
         <div style="display:flex;justify-content:space-between;font-size:10px;margin-bottom:2px">
@@ -1336,7 +1340,7 @@ function renderRaidModal(raid: RaidBossState, curQ: number, curR: number, loadin
       <div class="warn-box" style="text-align:center">⏳ 10 分鐘限時已過，${raid.name} 已躍遷撤離（未獲勝）。</div>` : ''}
 
     ${!isDefeated && !isExpired ? `
-      ${!inRange ? `<div class="warn-box">⚠ 需行近至 ${RAID_INTERACT_HEX_RANGE} 格（${RAID_INTERACT_HEX_RANGE * HEX_METERS}m）內方可開戰（只限現場附近）</div>` : ''}
+      ${!inRange ? `<div class="warn-box">⚠ 需行近至 ${RAID_INTERACT_HEX_RANGE} 格（${formatHexDistance(RAID_INTERACT_HEX_RANGE)}）內方可開戰（只限現場附近）</div>` : ''}
       ${!hasEnergy ? `<div class="warn-box">⚠ 能量不足（目前 ${State.energy}⚡，每次出擊需消耗 ${RAID_ENTRY_ENERGY}⚡）</div>` : ''}
       ${healthyUnits.length === 0 ? `<div class="warn-box">⚠ 艦隊全數停擺，請先前往駐點或補給站修復後再入場！</div>` : ''}
       <button type="button" id="raid-fight-btn" class="px-btn danger" ${canFight ? '' : 'disabled'} style="padding:8px;font-size:11.5px;font-weight:800">
