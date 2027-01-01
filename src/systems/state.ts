@@ -279,13 +279,37 @@ export function migrateLegacyInventoryAndFleet(): void {
       }
     }
   }
+  // 舊版「高機動推進背包」(bg_thr, 外掛槽) 無損升級為推進器槽 be_jet（保留 uid / 凹槽 / 晶石）
+  for (const inst of State.partInstances) {
+    if (inst.partId === 'bg_thr') inst.partId = 'be_jet';
+  }
   syncInventoryFromInstances();
   const allUnits = [...State.fleet.capital, ...State.fleet.escort, ...State.fleet.bot];
   for (const u of allUnits) {
+    migrateBotEngineSlot(u);
     u.loadOutMeta = ensureLoadOutMeta(u.loadOut, u.loadOutMeta);
   }
   for (const j of State.buildQueue) {
+    migrateBotEngineSlot(j);
     j.loadOutMeta = ensureLoadOutMeta(j.loadOut, j.loadOutMeta);
+  }
+}
+
+function migrateBotEngineSlot(u: { cls: UnitClass; loadOut: LoadOut; loadOutMeta?: LoadOutMeta }): void {
+  if (u.cls !== 'bot') return;
+  const lo = u.loadOut;
+  if (lo.gadget === 'bg_thr') {
+    lo.engine = 'be_jet';
+    const gm = u.loadOutMeta?.gadget;
+    if (gm) {
+      u.loadOutMeta!.engine = { ...gm, partId: 'be_jet' };
+      delete u.loadOutMeta!.gadget;
+    }
+    delete lo.gadget;
+  }
+  if (!lo.engine || !PART_BY_ID[lo.engine]) {
+    lo.engine = 'be_std';
+    if (u.loadOutMeta) u.loadOutMeta.engine = createPartInstance('be_std', 0);
   }
 }
 
@@ -714,6 +738,11 @@ export function initGameData(createInitialCandidate?: () => GameState['crewPool'
   addPart('bc_std', 2);
   addPart('bw1_gun', 2);
   addPart('ba_std', 1);
-  addPart('bg_thr', 1);
+  addPart('be_std', 2);
+  addPart('be_jet', 1);
+  addPart('be_agv', 1);
+  addPart('bw1_rkt', 1);
+  addPart('sw1_rkt', 1);
+  addPart('se_agv', 1);
   addPart('bw1_swd', 1);
 }
