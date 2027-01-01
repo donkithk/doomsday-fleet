@@ -587,10 +587,7 @@ function renderHangarRefit(container: HTMLElement): void {
           <div class="slot-row ${isPreviewSlot ? 'previewing' : ''}">
             <div class="slot-head">
               <span>${s.label} ${renderSocketPipsHtml(curInst, { dataAttr: 'data-socket-slot', dataVal: s.key })}</span>
-              <div style="display:flex;align-items:center;gap:4px">
-                ${curInst && curInst.sockets > 0 ? `<button class="px-btn primary socket-btn-mini" data-socket-slot="${s.key}">💎 鑲嵌</button>` : ''}
-                <span class="badge ${s.required ? 'badge-req' : 'badge-opt'}">${s.required ? '必須' : '選配'}</span>
-              </div>
+              ${curInst && curInst.sockets > 0 ? `<button class="px-btn primary socket-btn-mini" data-socket-slot="${s.key}">💎 鑲嵌</button>` : ''}
             </div>
             <div style="font-size:10.5px;color:${curPart ? RARITY_META[curPart.rarity].color : '#7c97be'}">
               目前：${curPart ? `${curPart.name} (${describePartShort(curPart)})` : '空'}
