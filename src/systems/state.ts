@@ -102,7 +102,7 @@ export const State: GameState = {
   fleetName: DEFAULT_FLEET_NAME,
   metal: 420,
   coins: 150, // 贈送 150 初始金幣方便立刻體驗科技研發
-  tech: { build_cost: 0, forge_cap: 0, fleet_cap: 0, radar_amp: 0, outpost_base: 0, build_time: 0, combat_core: 0, ruin_sensor: 0, step_overflow: 0 },
+  tech: { build_cost: 0, forge_cap: 0, fleet_cap: 0, radar_amp: 0, outpost_base: 0, build_time: 0, combat_core: 0, ruin_sensor: 0, crew_cap: 0, step_overflow: 0 },
   techLevel: 1,
   techExp: 0,
   techPoints: 2, // 初始贈送 2 點科技點（每升 1 級 +2 點）
@@ -483,6 +483,13 @@ export function getFleetLimit(cls: UnitClass): number {
   if (cls === 'bot') return FLEET_LIMITS.bot + lv * 3;
   if (cls === 'escort') return FLEET_LIMITS.escort + lv;
   return FLEET_LIMITS.capital + (lv >= 3 ? 1 : 0);
+}
+
+export const BASE_CREW_LIMIT = 20;
+export const CREW_LIMIT_PER_TECH = 10;
+
+export function getCrewLimit(): number {
+  return BASE_CREW_LIMIT + getTechLv('crew_cap') * CREW_LIMIT_PER_TECH;
 }
 
 export function getForgeCostSteps(cls: UnitClass): number {

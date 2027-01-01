@@ -49,6 +49,7 @@ import {
   ensureLoadOutMeta,
   fmtSec,
   getBuildTimeSec,
+  getCrewLimit,
   getFleetLimit,
   getForgeCostSteps,
   getForgeStepCap,
@@ -862,7 +863,7 @@ function renderHangarTech(container: HTMLElement): void {
 
       <div class="ok-box" style="flex-shrink:0;font-size:9.5px;margin-bottom:2px;display:flex;justify-content:space-between;align-items:center;gap:6px">
         <div>
-          動能 <b>+${getTechLv('forge_cap') * 1500}</b> · 步數 <b>-${getTechLv('build_cost') * 10}%</b> · 傷害 <b>+${getTechLv('combat_core') * 12}%</b> · HP <b>+${getTechLv('combat_core') * 15}%</b> · 掃描 <b>${Math.max(8, 20 - getTechLv('radar_amp') * 4)}⚡</b> · 駐點 <b>${getTechLv('outpost_base')}</b>${getTechLv('step_overflow') > 0 ? ' · <b style="color:#c77dff">超頻轉化ON</b>' : ''}
+          動能 <b>+${getTechLv('forge_cap') * 1500}</b> · 步數 <b>-${getTechLv('build_cost') * 10}%</b> · 傷害 <b>+${getTechLv('combat_core') * 12}%</b> · HP <b>+${getTechLv('combat_core') * 15}%</b> · 掃描 <b>${Math.max(8, 20 - getTechLv('radar_amp') * 4)}⚡</b> · 駐點 <b>${getTechLv('outpost_base')}</b> · 人員上限 <b>${getCrewLimit()}</b>${getTechLv('step_overflow') > 0 ? ' · <b style="color:#c77dff">超頻轉化ON</b>' : ''}
         </div>
         <button class="px-btn" id="btn-reset-tech" style="flex-shrink:0;padding:2px 6px;font-size:9px">↺ 重置</button>
       </div>
@@ -976,6 +977,8 @@ function renderHangarTech(container: HTMLElement): void {
       SFX.build();
       if (td.id === 'outpost_base') {
         toast(`🏰 星域駐點建設 Lv.${lv + 1}！駐點上限增至 ${lv + 1} 個，可前往星圖建立 2×2 專屬基地`, 'loot');
+      } else if (td.id === 'crew_cap') {
+        toast(`🛏 艦員宿舍擴建 Lv.${lv + 1}！在編人員上限提升至 ${getCrewLimit()} 人`, 'loot');
       } else {
         const maxedMsg = (lv + 1 >= td.max) ? '（已滿級，可解鎖下一階段！）' : '';
         toast(`🔬 ${td.name} 升至 Lv.${lv + 1}${maxedMsg}`, 'success');
@@ -990,6 +993,8 @@ function renderHangarTech(container: HTMLElement): void {
 
 function renderHangarCrew(container: HTMLElement): void {
   const allUnits = [...State.fleet.capital, ...State.fleet.escort, ...State.fleet.bot];
+  const crewLimit = getCrewLimit();
+  const rosterFull = State.crew.length >= crewLimit;
   const poolFull = State.crewPool.length >= CREW_POOL_MAX;
   const statusTxt = poolFull
     ? `<span style="color:var(--amber)">已滿額 (${State.crewPool.length}/${CREW_POOL_MAX}) 暫停招募</span>`
@@ -1021,7 +1026,7 @@ function renderHangarCrew(container: HTMLElement): void {
                 </div>
               </div>
               <div class="crew-actions">
-                <button class="px-btn primary" data-hire="${cr.id}" style="flex:1;padding:4px;font-size:10px">加入艦隊</button>
+                <button class="px-btn ${rosterFull ? '' : 'primary'}" data-hire="${cr.id}" style="flex:1;padding:4px;font-size:10px">${rosterFull ? '在編已滿' : '加入艦隊'}</button>
                 <button class="px-btn" data-dismiss="${cr.id}" style="flex:1;padding:4px;font-size:10px">放棄</button>
               </div>
             </div>`;
@@ -1076,7 +1081,8 @@ function renderHangarCrew(container: HTMLElement): void {
           </div>
           <div class="crew-actions">
             <span style="font-size:9.5px;color:var(--text-dim);flex-shrink:0">駐艦：</span>
-            <select data-assign="${cr.id}">${optionsHtml}</select>
+            <select data-assign="${cr.id}" style="flex:1;min-width:0">${optionsHtml}</select>
+            <button class="px-btn danger" data-release="${cr.id}" style="flex-shrink:0;padding:4px 8px;font-size:9.5px" ${State.crew.length <= 1 ? 'disabled' : ''}>離隊</button>
           </div>
         </div>`;
   }).join('');
@@ -1085,7 +1091,7 @@ function renderHangarCrew(container: HTMLElement): void {
   container.innerHTML = `
       <div class="tech-header">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
-          <div>在編 <b style="color:#fff">${State.crew.length}</b> 人${unmannedCnt > 0 ? ` · <span style="color:#ff5c7a">缺員 ${unmannedCnt} 艦</span>` : ` · <span style="color:#38f28d">全艦滿編</span>`}</div>
+          <div>在編 <b style="color:${rosterFull ? '#ffbe3b' : '#fff'}">${State.crew.length}/${crewLimit}</b> 人${unmannedCnt > 0 ? ` · <span style="color:#ff5c7a">缺員 ${unmannedCnt} 艦</span>` : ` · <span style="color:#38f28d">全艦滿編</span>`}</div>
           <button class="px-btn" id="btn-dev-recruit" style="padding:2px 6px;font-size:9px">⏩ 立即招募(測)</button>
         </div>
         <div style="font-size:9.5px;color:var(--text-dim);margin-top:4px">${statusTxt}</div>
@@ -1094,7 +1100,7 @@ function renderHangarCrew(container: HTMLElement): void {
       <div style="flex-shrink:0;font-size:10.5px;font-weight:bold;color:var(--amber)">候補人員名單（最多 ${CREW_POOL_MAX} 人）</div>
       ${poolHtml}
 
-      <div style="flex-shrink:0;font-size:10.5px;font-weight:bold;color:var(--cyan);margin-top:4px">在編艦隊人員（每單位需至少 1 人操作）</div>
+      <div style="flex-shrink:0;font-size:10.5px;font-weight:bold;color:var(--cyan);margin-top:4px">在編艦隊人員（${State.crew.length}/${crewLimit} · 科技「艦員宿舍擴建」可提升上限）</div>
       <div class="filter-sort-row">
         <select id="crew-role-sel">
           <option value="all" ${crFilter === 'all' ? 'selected' : ''}>篩選：全部人員</option>
@@ -1134,6 +1140,12 @@ function renderHangarCrew(container: HTMLElement): void {
   container.querySelectorAll<HTMLButtonElement>('[data-hire]').forEach(btn => {
     btn.addEventListener('click', () => {
       SFX.unlock();
+      const limit = getCrewLimit();
+      if (State.crew.length >= limit) {
+        SFX.err();
+        toast(`在編人員已達上限（${State.crew.length}/${limit}），請升級科技「艦員宿舍擴建」或先遣散部分人員`, 'danger');
+        return;
+      }
       const idx = State.crewPool.findIndex(c => c.id === btn.dataset.hire);
       if (idx < 0) return;
       const cand = State.crewPool.splice(idx, 1)[0];
@@ -1157,6 +1169,30 @@ function renderHangarCrew(container: HTMLElement): void {
       toast(`已放棄候補人員 ${cand.name}`, 'info');
       renderHangar();
       Hooks.scheduleAutoSave('crew_dismiss');
+    });
+  });
+
+  container.querySelectorAll<HTMLButtonElement>('[data-release]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      SFX.unlock();
+      if (State.crew.length <= 1) {
+        SFX.err();
+        toast('艦隊必須保留至少 1 名在編人員！', 'danger');
+        return;
+      }
+      const idx = State.crew.findIndex(c => c.id === btn.dataset.release);
+      if (idx < 0) return;
+      const cr = State.crew[idx];
+      const assignedUnit = allUnits.find(u => u.id === cr.assignedUnitId);
+      const warn = assignedUnit ? `\n（目前正駐艦「${assignedUnit.name}」，離隊後該單位將變為無人操作）` : '';
+      if (!window.confirm(`確定要讓「${cr.name}」離隊嗎？離隊後將無法復原。${warn}`)) return;
+      State.crew.splice(idx, 1);
+      SFX.click();
+      toast(`已讓 ${cr.name} 離隊（在編 ${State.crew.length}/${getCrewLimit()}）`, 'info');
+      renderCrewPortraits();
+      updateTopHUD();
+      renderHangar();
+      Hooks.scheduleAutoSave('crew_release');
     });
   });
 
