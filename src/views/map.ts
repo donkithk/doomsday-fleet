@@ -2,6 +2,7 @@ import { formatSocketText } from '../data/crystals';
 import { RARITY_META, rollRandomPart } from '../data/parts';
 import { RAID_INTERACT_HEX_RANGE, RAID_OFFSCREEN_INDICATOR_MAX_HEX, RAID_TIER_SPECS } from '../data/raids';
 import { addCrewCandidate, renderCrewPortraits } from '../systems/crew';
+import { gameIconHtml } from '../systems/icons';
 import { buildUnitVisualFromLoadOut, drawUnit3D } from '../systems/models3d';
 import {
   OUTPOST_INTERACT_HEX_RANGE,
@@ -554,9 +555,9 @@ export function updateMapHUD(): void {
       const anyReadyInRange = State.outposts.some(op =>
         distanceToOutpostHexes(cur.q, cur.r, op) <= OUTPOST_INTERACT_HEX_RANGE && getOutpostRepairLeftMs(op) === 0
       );
-      opBtn.textContent = anyReadyInRange
-        ? `🏰 駐點 · 可修復`
-        : `🏰 駐點 (${State.outposts.length}/${limit})`;
+      opBtn.innerHTML = anyReadyInRange
+        ? `${gameIconHtml('outpost', 16)} 駐點 · 可修復`
+        : `${gameIconHtml('outpost', 16)} 駐點 (${State.outposts.length}/${limit})`;
       if (anyReadyInRange) opBtn.classList.add('outpost-btn-ready');
     }
   }
@@ -565,14 +566,16 @@ export function updateMapHUD(): void {
     const unclaimed = getUnclaimedDefeatedRaids();
     raidBtn.classList.toggle('has-reward', unclaimed.length > 0);
     if (unclaimed.length > 0) {
-      raidBtn.textContent = `🎁 領取討伐獎勵 (${unclaimed.length})`;
+      raidBtn.style.display = '';
+      raidBtn.innerHTML = `${gameIconHtml('raid', 16)} 領取討伐獎勵 (${unclaimed.length})`;
     } else {
       const activeNearby = getNearestVisibleRaid(cur.q, cur.r);
       if (activeNearby) {
         const leftTxt = activeNearby.status === 'dormant' ? '10:00' : formatDurationMs(getRaidTimeLeftMs(activeNearby)).replace(' ', '');
-        raidBtn.textContent = `👹 討伐戰情 (${leftTxt})`;
+        raidBtn.style.display = '';
+        raidBtn.innerHTML = `${gameIconHtml('raid', 16)} 討伐戰情 (${leftTxt})`;
       } else {
-        raidBtn.textContent = '👹 召喚測試 Boss';
+        raidBtn.style.display = 'none';
       }
     }
   }
@@ -1462,65 +1465,52 @@ export function initMapView(): void {
     }
   }, 50);
 
-  const pedometerBtn = document.getElementById('pedometer-btn');
-  const setPedometerUI = () => {
-    if (!pedometerBtn) return;
-    pedometerBtn.textContent = pedometerOn ? '🏃 計步感應: 開' : '🏃 計步感應: 關';
-    pedometerBtn.classList.toggle('success', pedometerOn);
-  };
-
-  pedometerBtn?.addEventListener('click', async () => {
+  togglePedometerImpl = async (): Promise<boolean> => {
     SFX.unlock();
     if (pedometerOn) {
       pedometerOn = false;
       window.removeEventListener('devicemotion', onDeviceMotion);
-      setPedometerUI();
       toast('已關閉前景計步感應', '');
-      return;
+      return false;
     }
     if (typeof window.DeviceMotionEvent === 'undefined') {
       SFX.err();
       toast('此瀏覽器或裝置不支援動態感應計步', 'danger');
-      return;
+      return false;
     }
     try {
       const DME = window.DeviceMotionEvent as unknown as DeviceMotionEventiOS;
-      // iOS 13+ Safari 需要明確點擊授權
       if (typeof DME.requestPermission === 'function') {
         const res = await DME.requestPermission();
         if (res !== 'granted') {
           SFX.err();
           toast('未授權動態感應權限，未能啟用室內計步', 'danger');
-          return;
+          return false;
         }
       }
       pedometerOn = true;
       gravBaseline = 9.8;
       window.addEventListener('devicemotion', onDeviceMotion, { passive: true });
-      setPedometerUI();
       toast('前景計步已啟動！保持頁面開啟步行或輕晃即可累積鍛造動能', 'success');
+      return true;
     } catch (_) {
       SFX.err();
       toast('無法啟動動態感應（請確認以 HTTPS 手機瀏覽器開啟）', 'danger');
+      return false;
     }
-  });
+  };
 
   // GPS / 模擬模式切換
-  const modeToggleBtn = document.getElementById('mode-toggle-btn');
   const dpadWrap = document.getElementById('dpad-wrap');
   const gpsPill = document.getElementById('gps-status-pill');
 
   const applyMapModeUI = () => {
     dpadWrap?.classList.toggle('hidden', !State.simMode);
     gpsPill?.classList.toggle('active', !State.simMode);
-    if (modeToggleBtn) {
-      modeToggleBtn.textContent = State.simMode ? '🕹 模擬模式' : '🛰 GPS 模式';
-      modeToggleBtn.classList.toggle('amber', State.simMode);
-      modeToggleBtn.classList.toggle('success', !State.simMode);
-    }
   };
+  applyMapModeUI();
 
-  modeToggleBtn?.addEventListener('click', () => {
+  toggleMapSimModeImpl = () => {
     SFX.unlock();
     State.simMode = !State.simMode;
     applyMapModeUI();
@@ -1546,7 +1536,7 @@ export function initMapView(): void {
           if (degDist > 0.000015) {
             State.targetHeading = Math.atan2(-dLat, dLng);
             const meters = degDist * 111000;
-            if (meters < 150) { // 過濾異常跳點
+            if (meters < 150) {
               addWalkingSteps(meters / 0.75);
             }
           }
@@ -1564,7 +1554,7 @@ export function initMapView(): void {
             gpsPill.classList.add('warn');
             gpsPill.textContent = '⚠ 未取得 GPS 權限';
           }
-          toast('無法取得 GPS 定位（可能未授權），可隨時切回模擬模式測試', 'danger');
+          toast('無法取得 GPS 定位（可能未授權），可隨時於設定切回模擬模式', 'danger');
         },
         { enableHighAccuracy: true, maximumAge: 3000, timeout: 10000 }
       );
@@ -1573,7 +1563,7 @@ export function initMapView(): void {
       stopGPSWatch();
       toast('已切換至模擬模式，可使用方向鍵測試移動與自動掃描', 'loot');
     }
-  });
+  };
 
   // 綁定 D-Pad
   document.querySelectorAll<HTMLElement>('.dpad-btn').forEach(btn => {
@@ -2323,3 +2313,30 @@ function renderOutpostModal(): void {
     enterOutpostPlaceMode(op.id);
   });
 }
+
+let togglePedometerImpl: () => Promise<boolean> = async () => false;
+let toggleMapSimModeImpl: () => void = () => {};
+
+export function isPedometerEnabled(): boolean {
+  return pedometerOn;
+}
+
+export function togglePedometerMode(): Promise<boolean> {
+  return togglePedometerImpl();
+}
+
+export function toggleMapSimMode(): void {
+  toggleMapSimModeImpl();
+}
+
+export async function triggerTestRaidBossSummon(): Promise<void> {
+  SFX.unlock();
+  const cur = worldToHex(State.playerPos.lat, State.playerPos.lng);
+  const boss = await summonTestRaidBoss(cur.q, cur.r);
+  const spec = RAID_TIER_SPECS[boss.tier];
+  SFX.boom();
+  State.radarPulse = 1.0;
+  toast(`測試召喚：${spec.stars} ${boss.name}（佔地 4 格 · 限時 10:00）！已切換回星圖`, 'loot');
+  updateMapHUD();
+}
+

@@ -9,6 +9,7 @@ import {
   renderCrewPortraits
 } from './systems/crew';
 import { getLevelUpTasks } from './data/techTree';
+import { hydrateStaticIcons } from './systems/icons';
 import { SFX } from './systems/sfx';
 import {
   DEFAULT_FLEET_NAME,
@@ -41,6 +42,7 @@ import {
   startMapLoop,
   updateMapHUD
 } from './views/map';
+import { renderSettingsView } from './views/settings';
 
 /* =========================================================
  * 9. 分頁切換與初始化
@@ -55,8 +57,10 @@ function switchTab(tab: ActiveTab): void {
   document.querySelectorAll<HTMLElement>('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
   document.getElementById('explore-view')?.classList.toggle('active', tab === 'explore');
   document.getElementById('hangar-view')?.classList.toggle('active', tab === 'hangar');
+  document.getElementById('settings-view')?.classList.toggle('active', tab === 'settings');
   if (tab === 'explore') resizeMapCanvas();
   if (tab === 'hangar') renderHangar();
+  if (tab === 'settings') renderSettingsView();
 }
 
 function showLevelUpModal(info: { fromLv: number; toLv: number; gainedPoints: number }): void {
@@ -242,7 +246,7 @@ function bindAppShellEvents(): void {
     SFX.unlock();
     SFX.muted = !SFX.muted;
     const btn = e.currentTarget as HTMLElement | null;
-    if (btn) btn.textContent = SFX.muted ? '🔇' : '🔊';
+    if (btn) btn.classList.toggle('is-muted', SFX.muted);
   });
 
   // 科技升級慶祝彈窗按鈕
@@ -421,6 +425,7 @@ function startBackgroundTimers(): void {
 }
 
 function bootstrap(): void {
+  hydrateStaticIcons();
   initMapView();
   initBattleView();
   bindAppShellEvents();

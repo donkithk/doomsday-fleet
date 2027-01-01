@@ -4,7 +4,7 @@ export type PartCategory = 'ship' | 'bot';
 export type SlotKey = 'hull' | 'core' | 'engine' | 'bridge' | 'weapon1' | 'armor' | 'weapon2' | 'gadget';
 export type CrewRank = 'common' | 'rare' | 'epic' | 'legendary';
 export type CrewRole = 'captain' | 'crew' | 'pilot';
-export type ActiveTab = 'explore' | 'hangar' | 'battle';
+export type ActiveTab = 'explore' | 'hangar' | 'battle' | 'settings';
 export type HangarTab = 'build' | 'refit' | 'inv' | 'tech' | 'crew';
 
 export interface RarityMeta {
