@@ -12,6 +12,7 @@ export const TECH_DEFS: TechDef[] = [
   { id: 'build_time',    branch: '工業', name: '船塢流水線',   tier: 3, max: 3, req: ['forge_cap'],                               desc: '開發 -15%｜自然維修加速' },
   { id: 'combat_core',   branch: '軍事', name: '武裝裝甲整合', tier: 3, max: 3, req: ['fleet_cap'],                               desc: '每級 傷害+12%｜HP+15%' },
   { id: 'ruin_sensor',   branch: '探索', name: '廢墟補給超頻', tier: 3, max: 3, req: ['radar_amp'],                               desc: '雙件掉率+5%｜站CD-4m' },
+  { id: 'crew_cap',      branch: '基地', name: '艦員宿舍擴建', tier: 3, max: 5, req: ['outpost_base'],                            desc: '每級人員上限 +10（20→70）' },
   // T4 終極（需任兩條 T3 滿級）
   { id: 'step_overflow', branch: '終極', name: '步數超頻轉化', tier: 4, max: 1, reqAny2: ['build_time', 'combat_core', 'ruin_sensor'], desc: '溢出步數轉金屬金幣｜戰鬥耗能減半' }
 ];
