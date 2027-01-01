@@ -349,18 +349,38 @@ function startBackgroundTimers(): void {
     }
   }, 1000);
 
-  // 人員自動招募倒數（每 10 分鐘 1 位，候補滿 6 人暫停）
-  setInterval(() => {
-    if (State.crewPool.length >= CREW_POOL_MAX) return;
-    State.recruitSecLeft -= 1;
-    if (State.recruitSecLeft <= 0) {
+  // 人員自動招募倒數（以真實系統時間差結算，每 10 分鐘補充 1 位，手機切背景／鎖屏亦會補算）
+  let lastRecruitTickMs = Date.now();
+  const tickCrewRecruit = () => {
+    const now = Date.now();
+    const deltaSec = Math.floor((now - lastRecruitTickMs) / 1000);
+    if (deltaSec <= 0) return;
+    lastRecruitTickMs += deltaSec * 1000;
+    if (State.crewPool.length >= CREW_POOL_MAX) {
       State.recruitSecLeft = RECRUIT_INTERVAL_SEC;
-      addCrewCandidate('定期招募');
+      return;
+    }
+    State.recruitSecLeft -= deltaSec;
+    let added = 0;
+    while (State.recruitSecLeft <= 0 && State.crewPool.length < CREW_POOL_MAX) {
+      State.recruitSecLeft += RECRUIT_INTERVAL_SEC;
+      if (addCrewCandidate('定期招募')) added += 1;
+      else break;
+    }
+    if (State.crewPool.length >= CREW_POOL_MAX) {
+      State.recruitSecLeft = RECRUIT_INTERVAL_SEC;
+    }
+    if (added > 0) {
+      Hooks.scheduleAutoSave('crew_recruit');
     } else if (State.activeTab === 'hangar' && State.hangarTab === 'crew') {
       const tEl = document.getElementById('crew-recruit-timer');
       if (tEl) tEl.textContent = fmtSec(State.recruitSecLeft);
     }
-  }, 1000);
+  };
+  setInterval(tickCrewRecruit, 1000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') tickCrewRecruit();
+  });
 
   // 艦隊單位隨時間自然修復（0 血至滿血需時 30 分鐘 = 1800 秒）
   setInterval(() => {

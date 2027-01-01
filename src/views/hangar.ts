@@ -1741,12 +1741,12 @@ function drawPreviewUnit(unit: SpriteUnitLike): void {
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, W, H);
 
-  // 以 3/4 斜視立體角度繪製艦艇／機械人（即時呈現所有換裝部件造型）
+  // 以正面偏右 3/4 斜視立體角度繪製艦艇／機械人（即時呈現所有換裝部件造型）
   const sc = unit.cls === 'capital' ? 2.55 : (unit.cls === 'escort' ? 3.2 : 3.4);
-  drawUnit3D(ctx, W * 0.5, H * 0.62, unit, 'ally', {
-    pitch: 38,
+  drawUnit3D(ctx, W * 0.5, unit.cls === 'bot' ? H * 0.66 : H * 0.56, unit, 'ally', {
+    pitch: 36,
     yaw: 0,
-    heading: -0.45,
+    heading: 0.92,
     scale: sc,
     perspectiveD: 420,
     t: 1.2,
