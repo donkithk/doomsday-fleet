@@ -143,7 +143,7 @@ export const State: GameState = {
   radarPulse: 0, // 0~1 自動掃描波動畫進度
   // UI 狀態
   activeTab: 'explore',
-  hangarTab: 'build',
+  hangarTab: 'refit',
   buildClass: 'escort', // 'capital' | 'escort' | 'bot'
   buildDraft: {},
   buildDraftUids: {},

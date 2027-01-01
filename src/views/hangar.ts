@@ -729,63 +729,76 @@ function renderHangarRefit(container: HTMLElement): void {
     return;
   }
 
-  const listHtml = allUnits.map(u => {
+  const unitRenderMap = new Map<string, SpriteUnitLike>();
+  const tilesHtml = allUnits.map(u => {
     u.loadOutMeta = ensureLoadOutMeta(u.loadOut, u.loadOutMeta);
     const st = computeUnitStats(u.cls, u.loadOut, u.loadOutMeta);
+    unitRenderMap.set(u.id, { cls: u.cls, ...st });
     let filledCry = 0;
-    let totalSockets = 0;
     for (const inst of Object.values(u.loadOutMeta)) {
       if (!inst) continue;
-      totalSockets += inst.sockets;
       filledCry += inst.crystals.filter(Boolean).length;
     }
-    const cryTag = filledCry > 0
-      ? `<span style="color:#c77dff;font-size:9px">💎×${filledCry}</span>`
-      : (totalSockets > 0 ? `<span style="color:#88a4cc;font-size:9px">◇×${totalSockets}</span>` : '');
-    const clsTxt = u.cls === 'capital' ? '主艦' : (u.cls === 'escort' ? '副艦' : '機械人');
+    const pilot = getUnitPilot(u.id);
+    const badgeHtml = !pilot
+      ? `<span style="color:#ff5c7a" title="無人操作">⚠</span>`
+      : (filledCry > 0 ? `<span style="color:#c77dff">💎${filledCry}</span>` : '');
+    const clsTxt = u.cls === 'capital' ? '主' : (u.cls === 'escort' ? '副' : '機');
     const clsCol = u.cls === 'capital' ? 'var(--cyan)' : (u.cls === 'escort' ? 'var(--green)' : 'var(--amber)');
     const ratio = u.hpRatio === undefined ? 1 : u.hpRatio;
     const pct = Math.round(ratio * 100);
     const curHp = Math.round(st.hp * ratio);
-    const remMin = ratio < 1 ? Math.ceil((1 - ratio) * 30) : 0;
-    const statusTag = ratio <= 0.005
-      ? `<span style="color:#ff3b5c;font-size:9px">[停擺 · 修復約${remMin}分]</span>`
-      : (ratio < 0.995 ? `<span style="color:#ffbe3b;font-size:9px">[受損 ${pct}% · 約${remMin}分]</span>` : `<span style="color:#38f28d;font-size:9px">[滿血]</span>`);
     const barCol = ratio <= 0.005 ? '#ff3b5c' : (ratio < 0.6 ? '#ffbe3b' : '#38f28d');
     return `
-        <div class="unit-card">
-          <div class="unit-card-info">
-            <div class="unit-card-title">
-              <span style="color:${clsCol}">[${clsTxt}]</span> ${u.name} ${statusTag} ${cryTag}
-            </div>
-            <div style="height:4px;background:#10192e;border:1px solid #243b66;margin:3px 0"><div style="height:100%;width:${pct}%;background:${barCol}"></div></div>
-            ${(() => {
-              const caps = getUnitStatCaps(u.cls);
-              const hpCol = ratio < 0.35 ? '#ff5c7a' : (ratio < 0.7 ? '#ffbe3b' : '#38f28d');
-              return `<div class="sbar-grid cols-3" style="margin-top:3px">
-                ${renderStatBar('HP', curHp, st.hp, hpCol, `${curHp}/${st.hp}`)}
-                ${renderStatBar('火力', st.damage + st.subDamage, caps.damage + caps.subDamage, '#ff5c7a')}
-                ${renderStatBar('減傷', st.armor, caps.armor, '#5da9ff')}
-              </div>`;
-            })()}
-            ${(() => {
-              const p = getUnitPilot(u.id);
-              if (!p) return `<div style="font-size:9px;color:#ff5c7a;margin-top:2px">⚠ 無人操作（需到「人員」分頁指派）</div>`;
-              const rm = CREW_RANK_META[p.rank];
-              const match = CREW_ROLE_META[p.role].matchCls === u.cls;
-              return `<div style="font-size:9px;color:${rm.color};margin-top:2px">👨‍🚀 操作：${p.name} [${rm.label}]${match ? ' · ✓ 適性+15%' : ''}</div>`;
-            })()}
+        <button type="button" class="refit-unit-tile" data-edit="${u.id}" style="border-top-color:${clsCol}">
+          <div class="refit-tile-head">
+            <span class="refit-tile-cls" style="color:${clsCol}">${clsTxt}</span>
+            ${badgeHtml}
           </div>
-          <button class="px-btn primary" data-edit="${u.id}">改裝</button>
-        </div>`;
+          <div class="refit-tile-canvas-wrap">
+            <canvas class="refit-tile-canvas" width="140" height="112" data-unit-thumb="${u.id}"></canvas>
+          </div>
+          <div class="refit-tile-name" title="${u.name}">${u.name}</div>
+          <div class="refit-tile-hp-row">
+            <span>HP</span>
+            <span style="color:${barCol};font-weight:700">${curHp}/${st.hp}</span>
+          </div>
+          <div class="refit-tile-hpbar"><div style="width:${pct}%;background:${barCol}"></div></div>
+        </button>`;
   }).join('');
 
   container.innerHTML = `
-      <div style="font-size:10.5px;color:var(--text-dim)">點擊任一單位即可替換身上部件或鑲嵌技術晶石，換下的舊部件會完整保留凹槽與晶石退回倉庫。</div>
-      ${listHtml || '<div class="warn-box">目前無已組裝單位</div>'}
+      <div style="font-size:10.5px;color:var(--text-dim)">點擊任一單位進入詳情頁替換部件或鑲嵌技術晶石（舊部件完整保留凹槽與晶石退回倉庫）。</div>
+      ${tilesHtml ? `<div class="refit-unit-grid">${tilesHtml}</div>` : '<div class="warn-box">目前無已組裝單位</div>'}
     `;
-  container.querySelectorAll<HTMLButtonElement>('[data-edit]').forEach(btn => {
+
+  container.querySelectorAll<HTMLCanvasElement>('canvas[data-unit-thumb]').forEach(cv => {
+    const uid = cv.dataset.unitThumb;
+    const uVisual = uid ? unitRenderMap.get(uid) : null;
+    if (!uVisual) return;
+    const ctx = cv.getContext('2d');
+    if (!ctx) return;
+    const W = cv.width, H = cv.height;
+    ctx.clearRect(0, 0, W, H);
+    const sc = uVisual.cls === 'capital' ? 1.85 : (uVisual.cls === 'escort' ? 2.35 : 2.65);
+    drawUnit3D(ctx, W * 0.5, uVisual.cls === 'bot' ? H * 0.68 : H * 0.56, uVisual, 'ally', {
+      pitch: 36,
+      yaw: 0,
+      heading: 0.92,
+      scale: sc,
+      perspectiveD: 360,
+      t: 1.2,
+      hover: uVisual.cls === 'bot' ? 3.0 : 5.0,
+      showShadow: true,
+      detail: 'high',
+      strokeWidth: 0.85,
+    });
+  });
+
+  container.querySelectorAll<HTMLElement>('[data-edit]').forEach(btn => {
     btn.addEventListener('click', () => {
+      SFX.unlock();
+      SFX.click();
       State.refitUnitId = btn.dataset.edit || null;
       State.refitPreview = null;
       renderHangar();
