@@ -424,7 +424,11 @@ export function addTechExp(amount: number): void {
   checkAutoTechLevelUp();
 }
 
-export const HEX_METERS = 20; // 每格六角中心距 ≈ 20 米真實距離
+export const HEX_METERS = 20; // 每格六角中心距 ≈ 20 米真實 GPS 步行距離
+export const HEX_DISPLAY_KM = 20; // 遊戲內太空航行顯示距離：1 格 = 20 km
+export function formatHexDistance(hexes: number): string {
+  return `${Math.round(hexes * HEX_DISPLAY_KM)}km`;
+}
 export const OUTPOST_TECH_ID = 'outpost_base';
 const OUTPOST_LOCAL_KEY = 'df_outposts_v1';
 
