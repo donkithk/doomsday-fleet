@@ -135,7 +135,11 @@ let autoSaveEnabled = true;
 let saveInFlight = false;
 let saveQueued = false;
 let saveQueuedState: GameState | null = null;
-let onAutoSaveStatus: ((status: 'saving' | 'saved' | 'error' | 'disabled', detail?: string) => void) | null = null;
+let saveQueuedIsAuto = true;
+let initialLoadReadyForUserId: string | null = null;
+let lastKnownRemoteSyncMs = 0;
+let onAutoSaveStatus: ((status: 'saving' | 'saved' | 'error' | 'disabled' | 'synced', detail?: string) => void) | null = null;
+let onRemoteNewerDetected: (() => void) | null = null;
 
 try {
   const stored = window.localStorage.getItem(AUTO_SAVE_STORAGE_KEY);
@@ -172,7 +176,7 @@ export function scheduleSave(State: GameState, delayMs = 2000, force = false): v
   if (saveTimer) clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     saveTimer = null;
-    void runQueuedSave(State);
+    void runQueuedSave(State, true);
   }, delayMs);
 }
 
@@ -183,7 +187,7 @@ export function flushSave(State: GameState): void {
     clearTimeout(saveTimer);
     saveTimer = null;
   }
-  void runQueuedSave(State);
+  void runQueuedSave(State, true);
 }
 
 let saveMutex: Promise<unknown> = Promise.resolve();
@@ -193,22 +197,50 @@ function isDuplicateKeyError(err: { message?: string; code?: string } | null | u
   return err.code === '23505' || /duplicate key|unique constraint/i.test(err.message || '');
 }
 
+function isPkOrRlsCollisionError(err: { message?: string; code?: string } | null | undefined): boolean {
+  if (!err) return false;
+  return isDuplicateKeyError(err) || err.code === '42501' || /row-level security/i.test(err.message || '');
+}
+
 function namespaceIdForPlayer(pid: string, rawId: string): string {
   const tag = pid.slice(0, 8);
   return rawId.startsWith(`${tag}_`) ? rawId : `${tag}_${rawId}`;
 }
 
-async function runQueuedSave(State: GameState): Promise<{ saved: boolean; reason?: string; at?: number }> {
+export interface SaveOptions {
+  isAuto?: boolean;
+}
+
+export interface SaveResult {
+  saved: boolean;
+  reason?: string;
+  at?: number;
+  remoteMs?: number;
+}
+
+async function runQueuedSave(State: GameState, isAuto = true): Promise<SaveResult> {
   if (saveInFlight) {
     saveQueued = true;
     saveQueuedState = State;
+    saveQueuedIsAuto = saveQueuedIsAuto && isAuto;
     return { saved: false, reason: 'queued' };
   }
   saveInFlight = true;
   onAutoSaveStatus?.('saving');
   try {
-    const res = await saveGameState(State);
+    const res = await saveGameState(State, { isAuto });
     if (res.saved) {
+      onAutoSaveStatus?.('saved');
+    } else if (res.reason === 'remote_newer') {
+      // 另一部裝置已存入較新版本：放棄覆蓋並改為同步最新雲端存檔
+      const pull = await loadGameState(State).catch(() => ({ loaded: false }));
+      if (pull.loaded) {
+        onRemoteNewerDetected?.();
+        onAutoSaveStatus?.('synced');
+      } else {
+        onAutoSaveStatus?.('error', '偵測到另一裝置有較新存檔，已暫停覆蓋');
+      }
+    } else if (res.reason === 'initial_load_pending') {
       onAutoSaveStatus?.('saved');
     }
     return res;
@@ -216,14 +248,16 @@ async function runQueuedSave(State: GameState): Promise<{ saved: boolean; reason
     const msg = err instanceof Error ? err.message : String(err);
     console.warn('[FleetCloud] save failed:', err);
     onAutoSaveStatus?.('error', msg);
-    throw err;
+    return { saved: false, reason: msg };
   } finally {
     saveInFlight = false;
     if (saveQueued && saveQueuedState) {
       const nextState = saveQueuedState;
+      const nextAuto = saveQueuedIsAuto;
       saveQueued = false;
       saveQueuedState = null;
-      void runQueuedSave(nextState).catch(() => {});
+      saveQueuedIsAuto = true;
+      void runQueuedSave(nextState, nextAuto);
     }
   }
 }
@@ -255,25 +289,66 @@ function unpackLoadOutFromDb(raw: unknown): { loadOut: LoadOut; loadOutMeta: Loa
   return { loadOut, loadOutMeta: ensureLoadOutMeta(loadOut, rawMeta) };
 }
 
-export async function saveGameState(State: GameState): Promise<{ saved: boolean; reason?: string; at?: number }> {
-  // 取消等待中嘅防抖自動存檔，並將所有手動／自動存檔排成單一序列，避免並發 delete+insert 撞 primary key
+/**
+ * 安全同步玩家子表：先讀取現有主鍵 → upsert 最新列 → 最後才刪除已移除嘅舊 ID
+ * （永不先清空整張表，手機鎖屏／斷網時唔會食船或清空倉庫）
+ */
+async function deleteStalePlayerRows(
+  client: SupabaseClient,
+  table: string,
+  pid: string,
+  keyCol: string,
+  existingIds: string[],
+  keepIds: Set<string>
+): Promise<void> {
+  const stale = existingIds.filter(id => id && !keepIds.has(id));
+  if (stale.length === 0) return;
+  const CHUNK = 100;
+  for (let i = 0; i < stale.length; i += CHUNK) {
+    const slice = stale.slice(i, i + CHUNK);
+    assertDbOk(`${table}:prune`, await client.from(table).delete().eq('player_id', pid).in(keyCol, slice));
+  }
+}
+
+export async function saveGameState(State: GameState, opts: SaveOptions = {}): Promise<SaveResult> {
+  // 取消等待中嘅防抖自動存檔，並將所有手動／自動存檔排成單一序列，避免並發寫入撞 primary key
   if (saveTimer) {
     clearTimeout(saveTimer);
     saveTimer = null;
   }
   const task = saveMutex.then(
-    () => saveGameStateImpl(State),
-    () => saveGameStateImpl(State)
+    () => saveGameStateImpl(State, opts),
+    () => saveGameStateImpl(State, opts)
   );
   saveMutex = task.catch(() => {});
   return task;
 }
 
-async function saveGameStateImpl(State: GameState): Promise<{ saved: boolean; reason?: string; at?: number }> {
+async function saveGameStateImpl(State: GameState, opts: SaveOptions = {}): Promise<SaveResult> {
   if (!sb) return { saved: false, reason: 'not_initialized' };
   const user = await getUser();
   if (!user) return { saved: false, reason: 'not_signed_in' };
   const pid = user.id;
+  const isAuto = Boolean(opts.isAuto);
+
+  // 防止剛開頁未完成雲端載入前，自動存檔用預設狀態覆蓋雲端進度
+  if (isAuto && initialLoadReadyForUserId !== pid) {
+    return { saved: false, reason: 'initial_load_pending' };
+  }
+
+  // 多裝置衝突保護：自動存檔前先核對 DB 版本時間，如另一裝置較新則停止覆蓋
+  if (isAuto) {
+    const verRes = await sb.from('players').select('last_sync_at').eq('id', pid).maybeSingle();
+    assertDbOk('players:version_check', verRes);
+    const remoteIso = verRes.data?.last_sync_at ? String(verRes.data.last_sync_at) : null;
+    if (remoteIso) {
+      const remoteMs = new Date(remoteIso).getTime();
+      if (Number.isFinite(remoteMs) && remoteMs > lastKnownRemoteSyncMs + 2000) {
+        return { saved: false, reason: 'remote_newer', remoteMs };
+      }
+    }
+  }
+
   const nowIso = new Date().toISOString();
 
   // 寫入前先清除任何重複實體 ID（修正舊版本重載後 counter 重置導致同艦隊重複 u1/u2 嘅問題）
@@ -306,7 +381,7 @@ async function saveGameStateImpl(State: GameState): Promise<{ saved: boolean; re
   }
   assertDbOk('players', playerRes);
 
-  // 2. 艦隊單位（含已裝備零件凹槽與晶石 __meta）
+  // 2. 艦隊單位（含已裝備零件凹槽與晶石 __meta）— 先 upsert 後清舊 ID，防斷線食船
   const allUnits = [...State.fleet.capital, ...State.fleet.escort, ...State.fleet.bot];
   const buildFleetRows = () => allUnits.map(u => ({
     id: u.id,
@@ -316,10 +391,12 @@ async function saveGameStateImpl(State: GameState): Promise<{ saved: boolean; re
     hp_ratio: u.hpRatio === undefined ? 1 : u.hpRatio,
     loadout: packLoadOutForDb(u.loadOut, u.loadOutMeta)
   }));
-  assertDbOk('fleet_units:delete', await sb.from('fleet_units').delete().eq('player_id', pid));
+  const existingFleetRes = await sb.from('fleet_units').select('id').eq('player_id', pid);
+  assertDbOk('fleet_units:existing', existingFleetRes);
+  const existingFleetIds = (existingFleetRes.data || []).map(r => String(r.id));
   if (allUnits.length > 0) {
-    let fleetIns = await sb.from('fleet_units').insert(buildFleetRows());
-    if (isDuplicateKeyError(fleetIns.error)) {
+    let fleetUp = await sb.from('fleet_units').upsert(buildFleetRows());
+    if (isPkOrRlsCollisionError(fleetUp.error)) {
       // 若資料表主鍵為全域單欄 id 與其他玩家撞號，自動為本玩家單位加上 player 前綴並同步更新人員駐艦指派
       const idMap = new Map<string, string>();
       for (const u of allUnits) {
@@ -339,23 +416,26 @@ async function saveGameStateImpl(State: GameState): Promise<{ saved: boolean; re
           State.refitUnitId = idMap.get(State.refitUnitId) || State.refitUnitId;
         }
       }
-      assertDbOk('fleet_units:delete', await sb.from('fleet_units').delete().eq('player_id', pid));
-      fleetIns = await sb.from('fleet_units').insert(buildFleetRows());
+      fleetUp = await sb.from('fleet_units').upsert(buildFleetRows());
     }
-    assertDbOk('fleet_units:insert', fleetIns);
+    assertDbOk('fleet_units:upsert', fleetUp);
+    await deleteStalePlayerRows(sb, 'fleet_units', pid, 'id', existingFleetIds, new Set(allUnits.map(u => u.id)));
   }
 
-  // 3. 部件倉庫（同步鏡像數量）
+  // 3. 部件倉庫（同步鏡像數量）— 先 upsert 後清已用完 part_id
   syncInventoryFromInstances();
   const invRows = Object.entries(State.inventory || {})
     .filter(([, qty]) => qty > 0)
     .map(([part_id, qty]) => ({ player_id: pid, part_id, qty }));
-  assertDbOk('inventory:delete', await sb.from('inventory').delete().eq('player_id', pid));
+  const existingInvRes = await sb.from('inventory').select('part_id').eq('player_id', pid);
+  assertDbOk('inventory:existing', existingInvRes);
+  const existingInvIds = (existingInvRes.data || []).map(r => String(r.part_id));
   if (invRows.length > 0) {
-    assertDbOk('inventory:insert', await sb.from('inventory').insert(invRows));
+    assertDbOk('inventory:upsert', await sb.from('inventory').upsert(invRows));
   }
+  await deleteStalePlayerRows(sb, 'inventory', pid, 'part_id', existingInvIds, new Set(invRows.map(r => r.part_id)));
 
-  // 4. 在編人員與候補名單
+  // 4. 在編人員與候補名單 — 先 upsert 後清舊 ID
   const buildCrewRows = () => (State.crew || []).map(c => ({
     id: c.id, player_id: pid, name: c.name, gender: c.gender || 'male',
     rank: c.rank, role: c.role, hp: c.hp ?? 100,
@@ -364,16 +444,18 @@ async function saveGameStateImpl(State: GameState): Promise<{ saved: boolean; re
     color: c.color, hair: c.hair, accent: c.accent,
     assigned_unit_id: c.assignedUnitId || null
   }));
-  assertDbOk('crew:delete', await sb.from('crew').delete().eq('player_id', pid));
+  const existingCrewRes = await sb.from('crew').select('id').eq('player_id', pid);
+  assertDbOk('crew:existing', existingCrewRes);
+  const existingCrewIds = (existingCrewRes.data || []).map(r => String(r.id));
   if ((State.crew || []).length > 0) {
-    let crewIns = await sb.from('crew').insert(buildCrewRows());
-    if (isDuplicateKeyError(crewIns.error)) {
+    let crewUp = await sb.from('crew').upsert(buildCrewRows());
+    if (isPkOrRlsCollisionError(crewUp.error)) {
       for (const c of State.crew || []) c.id = namespaceIdForPlayer(pid, c.id);
-      assertDbOk('crew:delete', await sb.from('crew').delete().eq('player_id', pid));
-      crewIns = await sb.from('crew').insert(buildCrewRows());
+      crewUp = await sb.from('crew').upsert(buildCrewRows());
     }
-    assertDbOk('crew:insert', crewIns);
+    assertDbOk('crew:upsert', crewUp);
   }
+  await deleteStalePlayerRows(sb, 'crew', pid, 'id', existingCrewIds, new Set((State.crew || []).map(c => c.id)));
 
   const buildPoolRows = () => (State.crewPool || []).map(c => ({
     id: c.id, player_id: pid, name: c.name, gender: c.gender || 'male',
@@ -382,18 +464,21 @@ async function saveGameStateImpl(State: GameState): Promise<{ saved: boolean; re
     skill: c.skill, skill2: c.skill2 || null,
     color: c.color, hair: c.hair, accent: c.accent
   }));
-  assertDbOk('crew_pool:delete', await sb.from('crew_pool').delete().eq('player_id', pid));
+  const existingPoolRes = await sb.from('crew_pool').select('id').eq('player_id', pid);
+  assertDbOk('crew_pool:existing', existingPoolRes);
+  const existingPoolIds = (existingPoolRes.data || []).map(r => String(r.id));
   if ((State.crewPool || []).length > 0) {
-    let poolIns = await sb.from('crew_pool').insert(buildPoolRows());
-    if (isDuplicateKeyError(poolIns.error)) {
+    let poolUp = await sb.from('crew_pool').upsert(buildPoolRows());
+    if (isPkOrRlsCollisionError(poolUp.error)) {
       for (const c of State.crewPool || []) c.id = namespaceIdForPlayer(pid, c.id);
-      assertDbOk('crew_pool:delete', await sb.from('crew_pool').delete().eq('player_id', pid));
-      poolIns = await sb.from('crew_pool').insert(buildPoolRows());
+      poolUp = await sb.from('crew_pool').upsert(buildPoolRows());
     }
-    assertDbOk('crew_pool:insert', poolIns);
+    assertDbOk('crew_pool:upsert', poolUp);
   }
+  await deleteStalePlayerRows(sb, 'crew_pool', pid, 'id', existingPoolIds, new Set((State.crewPool || []).map(c => c.id)));
 
-  // 5. 建造佇列（以 finish_at 時間戳保存，閂機都會繼續倒數）
+  // 5. 建造佇列（以 finish_at 時間戳保存，閂機都會繼續倒數）— 先 upsert 後清完工任務
+  // （排在 fleet_units upsert 之後，確保完工艦船已安全入列先移除佇列）
   const buildQueueRows = () => (State.buildQueue || []).map(j => ({
     id: String(j.id),
     player_id: pid,
@@ -407,16 +492,18 @@ async function saveGameStateImpl(State: GameState): Promise<{ saved: boolean; re
       ? new Date(Date.now() + Math.max(0, j.timeLeft || 0) * 1000).toISOString()
       : null
   }));
-  assertDbOk('build_queue:delete', await sb.from('build_queue').delete().eq('player_id', pid));
+  const existingQueueRes = await sb.from('build_queue').select('id').eq('player_id', pid);
+  assertDbOk('build_queue:existing', existingQueueRes);
+  const existingQueueIds = (existingQueueRes.data || []).map(r => String(r.id));
   if ((State.buildQueue || []).length > 0) {
-    let queueIns = await sb.from('build_queue').insert(buildQueueRows());
-    if (isDuplicateKeyError(queueIns.error)) {
+    let queueUp = await sb.from('build_queue').upsert(buildQueueRows());
+    if (isPkOrRlsCollisionError(queueUp.error)) {
       for (const j of State.buildQueue || []) j.id = namespaceIdForPlayer(pid, String(j.id));
-      assertDbOk('build_queue:delete', await sb.from('build_queue').delete().eq('player_id', pid));
-      queueIns = await sb.from('build_queue').insert(buildQueueRows());
+      queueUp = await sb.from('build_queue').upsert(buildQueueRows());
     }
-    assertDbOk('build_queue:insert', queueIns);
+    assertDbOk('build_queue:upsert', queueUp);
   }
+  await deleteStalePlayerRows(sb, 'build_queue', pid, 'id', existingQueueIds, new Set((State.buildQueue || []).map(j => String(j.id))));
 
   // 6. 科技樹進度
   const techRows = Object.entries(State.tech || {}).map(([node_id, lv]) => ({
@@ -449,6 +536,8 @@ async function saveGameStateImpl(State: GameState): Promise<{ saved: boolean; re
   assertDbOk('world_progress', worldRes);
 
   lastSavedAt = Date.now();
+  lastKnownRemoteSyncMs = new Date(nowIso).getTime();
+  initialLoadReadyForUserId = pid;
   return { saved: true, at: lastSavedAt };
 }
 
@@ -479,10 +568,16 @@ export async function loadGameState(State: GameState, helpers: CloudLoadHelpers 
   assertDbOk('tech_progress:select', tRes);
   assertDbOk('world_progress:select', wRes);
 
-  if (!pRes.data) return { loaded: false, reason: 'empty_profile' };
+  if (!pRes.data) {
+    initialLoadReadyForUserId = pid;
+    lastKnownRemoteSyncMs = 0;
+    return { loaded: false, reason: 'empty_profile' };
+  }
   const p = pRes.data;
   const nowMs = Date.now();
   const lastMs = p.last_sync_at ? new Date(p.last_sync_at).getTime() : nowMs;
+  lastKnownRemoteSyncMs = Number.isFinite(lastMs) ? lastMs : nowMs;
+  initialLoadReadyForUserId = pid;
   const offlineSec = Math.max(0, Math.floor((nowMs - lastMs) / 1000));
 
   // 離線能量自然回復（每 10 秒 +1 ⚡，上限 300）
@@ -779,17 +874,30 @@ export function initCloudUI(cb: CloudUICallbacks): void {
 
       if (autoLoad && loadedOnceForUserId !== user.id) {
         loadedOnceForUserId = user.id;
-        const res = await FleetCloud.loadGameState(cb.state).catch(() => ({ loaded: false, offlineSec: 0 }));
-        if (res.loaded) {
-          cb.updateTopHUD();
-          if (cb.state.activeTab === 'hangar') cb.renderHangar();
-          Hooks.updateMapHUD();
-          cb.toast('☁ 已同步雲端存檔（離線 ' + Math.floor((res.offlineSec || 0) / 60) + ' 分鐘）', 'success');
-          checkAutoTechLevelUp();
+        try {
+          const res = await FleetCloud.loadGameState(cb.state);
+          if (res.loaded) {
+            cb.updateTopHUD();
+            if (cb.state.activeTab === 'hangar') cb.renderHangar();
+            Hooks.updateMapHUD();
+            cb.toast('☁ 已同步雲端存檔（離線 ' + Math.floor((res.offlineSec || 0) / 60) + ' 分鐘）', 'success');
+            checkAutoTechLevelUp();
+          }
+        } catch (e) {
+          // 網絡錯誤時重設，避免未下載完存檔就被自動存檔覆蓋，並容許下次重試
+          loadedOnceForUserId = null;
+          initialLoadReadyForUserId = null;
+          console.warn('[FleetCloud] initial load failed:', e);
         }
       }
     } else {
       loadedOnceForUserId = null;
+      initialLoadReadyForUserId = null;
+      lastKnownRemoteSyncMs = 0;
+      if (saveTimer) {
+        clearTimeout(saveTimer);
+        saveTimer = null;
+      }
       updateCloudButton(false);
       setStatus('未登入（可用 Google / Apple 或 Email 登入同步雲端存檔）');
       loginBox!.style.display = 'flex';
@@ -845,7 +953,7 @@ export function initCloudUI(cb: CloudUICallbacks): void {
     return [d.getHours(), d.getMinutes(), d.getSeconds()].map(n => String(n).padStart(2, '0')).join(':');
   };
 
-  const renderAutoSaveStatus = (status: 'saving' | 'saved' | 'error' | 'disabled', detail?: string): void => {
+  const renderAutoSaveStatus = (status: 'saving' | 'saved' | 'error' | 'disabled' | 'synced', detail?: string): void => {
     if (!autoSaveStatusEl) return;
     if (status === 'disabled' || !isAutoSaveEnabled()) {
       autoSaveStatusEl.textContent = '自動存檔：已暫停';
@@ -855,6 +963,11 @@ export function initCloudUI(cb: CloudUICallbacks): void {
     if (status === 'saving') {
       autoSaveStatusEl.textContent = '自動存檔：儲存中…';
       autoSaveStatusEl.style.color = '#ffbe3b';
+      return;
+    }
+    if (status === 'synced') {
+      autoSaveStatusEl.textContent = '自動存檔：已拉取另一裝置較新進度';
+      autoSaveStatusEl.style.color = '#00e5ff';
       return;
     }
     if (status === 'error') {
@@ -869,6 +982,13 @@ export function initCloudUI(cb: CloudUICallbacks): void {
   };
 
   onAutoSaveStatus = renderAutoSaveStatus;
+  onRemoteNewerDetected = () => {
+    cb.updateTopHUD();
+    if (cb.state.activeTab === 'hangar') cb.renderHangar();
+    Hooks.updateMapHUD();
+    cb.toast('☁ 偵測到另一部裝置有較新存檔，已自動同步最新進度！', 'loot');
+    checkAutoTechLevelUp();
+  };
   if (autoSaveToggle) {
     autoSaveToggle.checked = isAutoSaveEnabled();
     autoSaveToggle.addEventListener('change', () => {
