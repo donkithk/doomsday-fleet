@@ -284,6 +284,7 @@ export interface GameState {
   mapObjects: MapObject[];
   outposts: OutpostState[];
   raidBosses: RaidBossState[];
+  claimedAchievements: string[];
   simMode: boolean;
   gpsWatchId: number | null;
   playerHeading: number;

@@ -321,16 +321,7 @@ export function revealHex(q: number, r: number, quiet = false): boolean {
   }
 
   if (!quiet) {
-    // 探索新迷霧格機率掉落部件
-    if (Math.random() < 0.28) {
-      const part = rollRandomPart(false);
-      const [inst] = addPart(part.id, 1);
-      const sock = formatSocketText(inst);
-      toast(`迷霧解鎖掉落：【${RARITY_META[part.rarity].label}】${part.name}${sock ? ` ${sock}` : ''}`, 'loot');
-    } else {
-      State.metal += 10;
-      State.energy += 8;
-    }
+    // 迷霧探索獎勵已整合至「星際成就與里程碑」，更新頂部 HUD 與成就紅點
     updateTopHUD();
   }
   return true;

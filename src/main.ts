@@ -1,4 +1,9 @@
 import './styles.css';
+import {
+  loadClaimedAchievementsLocal,
+  openAchievementModal,
+  updateAchievementBadge
+} from './systems/achievements';
 import { FleetCloud, initCloudUI } from './systems/cloud';
 import {
   CREW_POOL_MAX,
@@ -161,7 +166,8 @@ const FAST_SAVE_REASONS = new Set([
   'build_complete',
   'build_finish',
   'crystal_socket',
-  'crystal_unsocket'
+  'crystal_unsocket',
+  'achievement_claim'
 ]);
 Hooks.scheduleAutoSave = (reason?: string) => {
   const delayMs = reason && FAST_SAVE_REASONS.has(reason) ? 150 : 2000;
@@ -240,6 +246,12 @@ function bindAppShellEvents(): void {
     } else if (e.key === 'Escape') {
       closeNameModal();
     }
+  });
+
+  document.getElementById('ach-btn')?.addEventListener('click', () => {
+    SFX.unlock();
+    SFX.click();
+    openAchievementModal();
   });
 
   document.getElementById('mute-btn')?.addEventListener('click', (e) => {
@@ -431,9 +443,11 @@ function bootstrap(): void {
   bindAppShellEvents();
 
   initGameData(generateCrewCandidate);
+  loadClaimedAchievementsLocal();
   initDraftForClass('escort');
   renderCrewPortraits();
   updateTopHUD();
+  updateAchievementBadge();
   resizeMapCanvas();
   initMapWorld();
   startMapLoop();

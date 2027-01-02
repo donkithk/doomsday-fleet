@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { GameState, LoadOut, LoadOutMeta, PartInstance, UnitClass } from '../types';
+import { saveClaimedAchievementsLocal, updateAchievementBadge } from './achievements';
 import { addCrewCandidate } from './crew';
 import {
   Hooks,
@@ -423,7 +424,11 @@ async function saveGameStateImpl(State: GameState, opts: SaveOptions = {}): Prom
     tech_level: State.techLevel || 1,
     tech_exp: State.techExp || 0,
     tech_points: State.techPoints || 0,
-    mission_stats: { ...(State.missionStats || {}), __fleetName: State.fleetName || '末日艦隊' },
+    mission_stats: {
+      ...(State.missionStats || {}),
+      __fleetName: State.fleetName || '末日艦隊',
+      __claimedAch: State.claimedAchievements || []
+    },
     crystals: State.crystals || {},
     part_instances: State.partInstances || [],
     recruit_ready_at: recruitReadyAt,
@@ -667,6 +672,13 @@ export async function loadGameState(State: GameState, helpers: CloudLoadHelpers 
     saveFleetNameLocal();
   }
   delete rawStats.__fleetName;
+  if (Array.isArray(rawStats.__claimedAch)) {
+    const cloudClaimed = (rawStats.__claimedAch as unknown[]).filter((x): x is string => typeof x === 'string');
+    State.claimedAchievements = Array.from(new Set(cloudClaimed));
+    saveClaimedAchievementsLocal();
+    updateAchievementBadge();
+  }
+  delete rawStats.__claimedAch;
   State.missionStats = {
     battleExp: Number(rawStats.battleExp || 0),
     explored: Number(rawStats.explored || 0),

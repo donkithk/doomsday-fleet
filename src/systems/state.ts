@@ -136,6 +136,7 @@ export const State: GameState = {
   mapObjects: [],
   outposts: [],
   raidBosses: [],
+  claimedAchievements: [],
   simMode: true, // true: 顯示虛擬方向鍵測試；false: 真實 GPS 定位
   gpsWatchId: null,
   playerHeading: -Math.PI / 2, // 目前船頭朝向（弧度，-PI/2 為朝北）
