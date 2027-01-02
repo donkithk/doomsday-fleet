@@ -210,8 +210,13 @@ let moveIntervalId: ReturnType<typeof setInterval> | null = null;
 // 前景加速度計室內計步感應 (DeviceMotionEvent)
 let pedometerOn = false;
 let lastStepAt = 0;
-let gravBaseline = 9.8;
+let gravBaseline: number | null = null;
 let motionActivePrev = false;
+let pedometerEventsReceived = 0;
+let pedometerSessionSteps = 0;
+let pedometerSensorMode: 'none' | 'gravity' | 'linear' = 'none';
+let pedometerHealthTimer: ReturnType<typeof setTimeout> | null = null;
+let lastStepGpsPos: { lat: number; lng: number } | null = null;
 
 interface DeviceMotionEventiOS extends DeviceMotionEvent {
   requestPermission?: () => Promise<'granted' | 'denied'>;
@@ -1403,22 +1408,65 @@ export function startMapLoop(): void {
   mapLoopId = requestAnimationFrame(loop);
 }
 
+function updatePedometerStatusDom(): void {
+  const el = document.getElementById('set-pedo-status');
+  if (!el) return;
+  if (!pedometerOn) {
+    el.innerHTML = '手機感應步行累積鍛造動能：<b>已關閉</b>';
+  } else if (pedometerEventsReceived === 0) {
+    el.innerHTML = '已開啟 · <b style="color:#ffbe3b">等待感應器訊號…</b>（本次 <b>0</b> 步）';
+  } else {
+    el.innerHTML = `已開啟 · <b style="color:#38f28d">感應正常</b>（本次已計 <b>${pedometerSessionSteps}</b> 步）`;
+  }
+}
+
+function readValidAccel(v: DeviceMotionEventAcceleration | null | undefined): { x: number; y: number; z: number } | null {
+  if (!v) return null;
+  if (typeof v.x !== 'number' || typeof v.y !== 'number' || typeof v.z !== 'number') return null;
+  if (!Number.isFinite(v.x) || !Number.isFinite(v.y) || !Number.isFinite(v.z)) return null;
+  return { x: v.x, y: v.y, z: v.z };
+}
+
 function onDeviceMotion(e: DeviceMotionEvent): void {
   if (!pedometerOn) return;
-  const acc = e.accelerationIncludingGravity || e.acceleration;
-  if (!acc || acc.x === null || acc.y === null || acc.z === null) return;
-  const mag = Math.hypot(acc.x, acc.y, acc.z);
-  // 低通濾波估算重力基準
-  gravBaseline = gravBaseline * 0.9 + mag * 0.1;
-  const delta = mag - gravBaseline;
+  const withGrav = readValidAccel(e.accelerationIncludingGravity);
+  const linear = !withGrav ? readValidAccel(e.acceleration) : null;
+  const vec = withGrav || linear;
+  if (!vec) return;
+
+  const isFirstEvent = pedometerEventsReceived === 0;
+  pedometerEventsReceived += 1;
+  pedometerSensorMode = withGrav ? 'gravity' : 'linear';
+
+  const mag = Math.hypot(vec.x, vec.y, vec.z);
+  let delta = 0;
+  if (withGrav) {
+    // 慢速低通濾波追蹤重力基準（60Hz 下時間常數約 0.4s，避免吃掉正常步行波峰）
+    if (gravBaseline === null) {
+      gravBaseline = mag;
+    } else {
+      gravBaseline = gravBaseline * 0.96 + mag * 0.04;
+    }
+    delta = mag - gravBaseline;
+  } else {
+    // 純線性加速度（已扣重力）
+    delta = mag;
+  }
+
   const now = Date.now();
-  // 波峰觸發（防連點冷卻 320ms）
-  if (delta > 1.75 && !motionActivePrev && (now - lastStepAt > 320)) {
+  const triggerThreshold = withGrav ? 1.1 : 1.15;
+  const resetThreshold = withGrav ? 0.42 : 0.45;
+  // 波峰觸發（防連點冷卻 280ms）
+  if (delta > triggerThreshold && !motionActivePrev && (now - lastStepAt > 280)) {
     motionActivePrev = true;
     lastStepAt = now;
+    pedometerSessionSteps += 1;
     addWalkingSteps(1);
-  } else if (delta < 0.7) {
+    updatePedometerStatusDom();
+  } else if (delta < resetThreshold) {
     motionActivePrev = false;
+  } else if (isFirstEvent) {
+    updatePedometerStatusDom();
   }
 }
 
@@ -1427,6 +1475,7 @@ function stopGPSWatch(): void {
     navigator.geolocation.clearWatch(State.gpsWatchId);
     State.gpsWatchId = null;
   }
+  lastStepGpsPos = null;
 }
 
 export function initMapView(): void {
@@ -1457,34 +1506,60 @@ export function initMapView(): void {
   }, 50);
 
   togglePedometerImpl = async (): Promise<boolean> => {
-    SFX.unlock();
     if (pedometerOn) {
+      SFX.unlock();
       pedometerOn = false;
+      motionActivePrev = false;
+      if (pedometerHealthTimer !== null) {
+        clearTimeout(pedometerHealthTimer);
+        pedometerHealthTimer = null;
+      }
       window.removeEventListener('devicemotion', onDeviceMotion);
       toast('已關閉前景計步感應', '');
+      updatePedometerStatusDom();
       return false;
     }
     if (typeof window.DeviceMotionEvent === 'undefined') {
+      SFX.unlock();
       SFX.err();
       toast('此瀏覽器或裝置不支援動態感應計步', 'danger');
       return false;
     }
     try {
+      // iOS Safari 嚴格要求 requestPermission 必須在用戶點擊手勢最前面呼叫
       const DME = window.DeviceMotionEvent as unknown as DeviceMotionEventiOS;
       if (typeof DME.requestPermission === 'function') {
         const res = await DME.requestPermission();
         if (res !== 'granted') {
+          SFX.unlock();
           SFX.err();
           toast('未授權動態感應權限，未能啟用室內計步', 'danger');
           return false;
         }
       }
+      SFX.unlock();
       pedometerOn = true;
-      gravBaseline = 9.8;
+      gravBaseline = null;
+      motionActivePrev = false;
+      lastStepAt = 0;
+      pedometerEventsReceived = 0;
+      pedometerSessionSteps = 0;
+      pedometerSensorMode = 'none';
+      window.removeEventListener('devicemotion', onDeviceMotion);
       window.addEventListener('devicemotion', onDeviceMotion, { passive: true });
+      if (pedometerHealthTimer !== null) clearTimeout(pedometerHealthTimer);
+      pedometerHealthTimer = setTimeout(() => {
+        pedometerHealthTimer = null;
+        if (pedometerOn && pedometerEventsReceived === 0) {
+          toast('⚠ 尚未收到動態感應訊號（請確認使用 HTTPS 手機瀏覽器且未封鎖動態權限，或切換至 GPS 模式步行）', 'danger');
+          updatePedometerStatusDom();
+        }
+      }, 3000);
       toast('前景計步已啟動！保持頁面開啟步行或輕晃即可累積鍛造動能', 'success');
+      updatePedometerStatusDom();
       return true;
     } catch (_) {
+      SFX.unlock();
       SFX.err();
       toast('無法啟動動態感應（請確認以 HTTPS 手機瀏覽器開啟）', 'danger');
       return false;
@@ -1519,20 +1594,35 @@ export function initMapView(): void {
         gpsPill.classList.remove('warn');
         gpsPill.textContent = '🛰 等待 GPS 定位訊號…';
       }
+      lastStepGpsPos = null;
       State.gpsWatchId = navigator.geolocation.watchPosition(
         (pos) => {
-          const dLat = pos.coords.latitude - State.playerPos.lat;
-          const dLng = pos.coords.longitude - State.playerPos.lng;
-          const degDist = Math.hypot(dLat, dLng);
-          if (degDist > 0.000015) {
+          const lat = pos.coords.latitude;
+          const lng = pos.coords.longitude;
+          const dLat = lat - State.playerPos.lat;
+          const dLng = lng - State.playerPos.lng;
+          if (Math.hypot(dLat, dLng) > 0.000008) {
             State.targetHeading = Math.atan2(-dLat, dLng);
-            const meters = degDist * 111000;
-            if (meters < 150) {
-              addWalkingSteps(meters / 0.75);
+          }
+
+          // 以獨立步數錨點累積 GPS 移動距離（避免慢行每秒 <1.7m 時被重設而永遠計唔到步）
+          if (!lastStepGpsPos) {
+            lastStepGpsPos = { lat, lng };
+          } else {
+            const cosLat = Math.cos(lat * Math.PI / 180);
+            const dLatM = (lat - lastStepGpsPos.lat) * 111132;
+            const dLngM = (lng - lastStepGpsPos.lng) * 111320 * cosLat;
+            const meters = Math.hypot(dLatM, dLngM);
+            if (meters >= 2.0) {
+              if (meters < 180) {
+                addWalkingSteps(meters / 0.72);
+              }
+              lastStepGpsPos = { lat, lng };
             }
           }
-          State.playerPos.lat = pos.coords.latitude;
-          State.playerPos.lng = pos.coords.longitude;
+
+          State.playerPos.lat = lat;
+          State.playerPos.lng = lng;
           if (gpsPill) {
             gpsPill.classList.remove('warn');
             gpsPill.textContent = '🛰 GPS 追蹤中 · 移動自動掃描';
@@ -2324,6 +2414,20 @@ let toggleMapSimModeImpl: () => void = () => {};
 
 export function isPedometerEnabled(): boolean {
   return pedometerOn;
+}
+
+export function getPedometerStatus(): {
+  enabled: boolean;
+  eventsReceived: number;
+  sessionSteps: number;
+  sensorMode: 'none' | 'gravity' | 'linear';
+} {
+  return {
+    enabled: pedometerOn,
+    eventsReceived: pedometerEventsReceived,
+    sessionSteps: pedometerSessionSteps,
+    sensorMode: pedometerSensorMode
+  };
 }
 
 export function togglePedometerMode(): Promise<boolean> {

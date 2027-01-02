@@ -713,6 +713,7 @@ export function addWalkingSteps(rawSteps: number): void {
   if (State.activeTab === 'hangar' && State.hangarTab === 'build') {
     Hooks.updateQueueDom();
   }
+  Hooks.scheduleAutoSave('steps');
 }
 
 export function initGameData(createInitialCandidate?: () => GameState['crewPool'][number]): void {

@@ -15,7 +15,7 @@ import {
 } from '../systems/state';
 import { toast, updateTopHUD } from '../systems/ui';
 import {
-  isPedometerEnabled,
+  getPedometerStatus,
   toggleMapSimMode,
   togglePedometerMode,
   triggerTestRaidBossSummon
@@ -29,7 +29,13 @@ export function renderSettingsView(): void {
   const body = document.getElementById('settings-body');
   if (!body) return;
 
-  const pedoOn = isPedometerEnabled();
+  const pedo = getPedometerStatus();
+  const pedoOn = pedo.enabled;
+  const pedoDescHtml = !pedoOn
+    ? '手機感應步行累積鍛造動能：<b>已關閉</b>'
+    : (pedo.eventsReceived === 0
+        ? '已開啟 · <b style="color:#ffbe3b">等待感應器訊號…</b>（本次 <b>0</b> 步）'
+        : `已開啟 · <b style="color:#38f28d">感應正常</b>（本次已計 <b>${pedo.sessionSteps}</b> 步）`);
   const simOn = State.simMode;
   const muted = SFX.muted;
   const queueCnt = State.buildQueue.length;
@@ -68,7 +74,7 @@ export function renderSettingsView(): void {
       <div class="settings-row">
         <div class="settings-row-info">
           <div class="settings-row-name">${gameIconHtml('steps', 18)} 前景計步感應</div>
-          <div class="settings-row-desc">手機感應步行累積鍛造動能：<b>${pedoOn ? '已開啟' : '已關閉'}</b></div>
+          <div id="set-pedo-status" class="settings-row-desc">${pedoDescHtml}</div>
         </div>
         <button id="set-toggle-pedo" class="px-btn ${pedoOn ? 'success' : ''} settings-act-btn">${pedoOn ? '開啟' : '關閉'}</button>
       </div>
