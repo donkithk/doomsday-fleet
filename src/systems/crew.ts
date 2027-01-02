@@ -67,11 +67,48 @@ export const CREW_PERSONALITY_META: Record<CrewPersonality, PersonalityMeta> = {
     short: '極遠站位 · 點殺主力',
     rangeFactor: 1.18, retreatHpRatio: 0.45, retreatSpeedMult: 0.95, moveSpeedMult: 0.98,
     mainRateMult: 0.96, subRateMult: 1.24, subRangeMult: 1.58, targetMode: 'capital'
+  },
+  decisive: {
+    id: 'decisive', label: '果斷', color: '#ff6b9d',
+    short: '迅捷前壓 · 速斬殘血',
+    rangeFactor: 0.72, retreatHpRatio: 0.18, retreatSpeedMult: 0.40, moveSpeedMult: 1.10,
+    mainRateMult: 1.12, subRateMult: 1.02, subRangeMult: 1.32, targetMode: 'weakest'
+  },
+  cunning: {
+    id: 'cunning', label: '狡猾', color: '#ffd166',
+    short: '游走拉距 · 副武收尾',
+    rangeFactor: 1.06, retreatHpRatio: 0.52, retreatSpeedMult: 1.15, moveSpeedMult: 1.12,
+    mainRateMult: 0.94, subRateMult: 1.22, subRangeMult: 1.50, targetMode: 'weakest'
+  },
+  steady: {
+    id: 'steady', label: '沉穩', color: '#4cc9f0',
+    short: '穩固陣線 · 均衡輸出',
+    rangeFactor: 0.90, retreatHpRatio: 0.25, retreatSpeedMult: 0.50, moveSpeedMult: 0.96,
+    mainRateMult: 1.04, subRateMult: 1.08, subRangeMult: 1.40, targetMode: 'closest'
+  },
+  aggressive: {
+    id: 'aggressive', label: '激進', color: '#ff4d6d',
+    short: '強襲主力 · 高頻主砲',
+    rangeFactor: 0.58, retreatHpRatio: 0.10, retreatSpeedMult: 0.20, moveSpeedMult: 1.15,
+    mainRateMult: 1.16, subRateMult: 0.92, subRangeMult: 1.26, targetMode: 'capital'
+  },
+  guardian: {
+    id: 'guardian', label: '守衛', color: '#2ec4b6',
+    short: '前中堅守 · 穩健抗壓',
+    rangeFactor: 0.78, retreatHpRatio: 0.15, retreatSpeedMult: 0.30, moveSpeedMult: 0.95,
+    mainRateMult: 1.02, subRateMult: 1.12, subRangeMult: 1.36, targetMode: 'closest'
+  },
+  skirmisher: {
+    id: 'skirmisher', label: '游擊', color: '#a8f07a',
+    short: '高速繞襲 · 靈活牽制',
+    rangeFactor: 0.95, retreatHpRatio: 0.42, retreatSpeedMult: 1.18, moveSpeedMult: 1.20,
+    mainRateMult: 1.03, subRateMult: 1.15, subRangeMult: 1.46, targetMode: 'weakest'
   }
 };
 
 export const CREW_PERSONALITY_LIST: CrewPersonality[] = [
-  'brave', 'timid', 'calm', 'reckless', 'cautious', 'sniper'
+  'brave', 'timid', 'calm', 'reckless', 'cautious', 'sniper',
+  'decisive', 'cunning', 'steady', 'aggressive', 'guardian', 'skirmisher'
 ];
 
 export const CREW_STAT_BAR_SCALE = 36; // 能力條視覺基準上限（涵蓋傳說潛力上限）

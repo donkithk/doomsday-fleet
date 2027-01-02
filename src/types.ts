@@ -148,7 +148,19 @@ export interface BuildJob {
   timeLeft: number;
 }
 
-export type CrewPersonality = 'brave' | 'timid' | 'calm' | 'reckless' | 'cautious' | 'sniper';
+export type CrewPersonality =
+  | 'brave'
+  | 'timid'
+  | 'calm'
+  | 'reckless'
+  | 'cautious'
+  | 'sniper'
+  | 'decisive'
+  | 'cunning'
+  | 'steady'
+  | 'aggressive'
+  | 'guardian'
+  | 'skirmisher';
 
 export interface CrewSkill {
   name: string;

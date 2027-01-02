@@ -682,10 +682,10 @@ function renderHangarRefit(container: HTMLElement): void {
                   <b>${curPilot.name}</b>
                   <span class="crew-badge" style="color:${rm.color}">${curPilot.rank === 'legendary' ? '★ ' : ''}${rm.label}</span>
                   <span class="crew-badge" style="color:var(--cyan)">${role.label}</span>
-                  <span class="crew-pers-badge" style="color:${pers.color}" title="${pers.short}">性格：${pers.label}</span>
+                  <span class="crew-pers-badge" style="color:${pers.color}">性格：${pers.label}</span>
                   ${isMatch ? `<span style="color:#38f28d;font-size:10px;font-weight:700">✓ 適性+15%</span>` : ''}
                 </div>
-                <div class="unit-pilot-sub">攻+${curPilot.atk}/${curPilot.atkMax}% · 防+${curPilot.def}/${curPilot.defMax}% · 速+${curPilot.spd}/${curPilot.spdMax}% · <span style="color:${pers.color}">${pers.short}</span></div>
+                <div class="unit-pilot-sub">攻+${curPilot.atk}/${curPilot.atkMax}% · 防+${curPilot.def}/${curPilot.defMax}% · 速+${curPilot.spd}/${curPilot.spdMax}% · <span style="color:#ffd166">${curPilot.skill.name}</span></div>
               </div>
               <button type="button" id="unit-change-pilot-btn" class="px-btn primary unit-pilot-btn">更換駕駛員</button>
             `;
@@ -1150,14 +1150,13 @@ function renderHangarCrew(container: HTMLElement): void {
                     <b style="color:#fff;font-size:11px">${cr.name}</b><span style="font-size:9.5px;color:${cr.gender === 'female' ? '#ff8cb8' : '#7ec8ff'}">${cr.gender === 'female' ? '♀' : '♂'}</span>
                     <span class="crew-badge" style="color:${rm.color}">${cr.rank === 'legendary' ? '★ ' : ''}${rm.label}</span>
                     <span class="crew-badge" style="color:var(--cyan)">${role.label}（${role.short}）</span>
-                    <span class="crew-pers-badge" style="color:${pers.color}" title="${pers.short}">性格：${pers.label}</span>
+                    <span class="crew-pers-badge" style="color:${pers.color}">性格：${pers.label}</span>
                   </div>
                   <div class="sbar-grid cols-3" style="margin-top:3px">
                     ${renderPotentialStatBar('攻', cr.atk, cr.atkMax ?? cr.atk, CREW_STAT_BAR_SCALE, '#ff5c7a')}
                     ${renderPotentialStatBar('防', cr.def, cr.defMax ?? cr.def, CREW_STAT_BAR_SCALE, '#38f28d')}
                     ${renderPotentialStatBar('速', cr.spd, cr.spdMax ?? cr.spd, CREW_STAT_BAR_SCALE, '#00e5ff')}
                   </div>
-                  <div class="crew-pers-hint">AI 傾向：<span style="color:${pers.color}">${pers.short}</span></div>
                   <div class="crew-meta-line" style="margin-top:2px">${cr.rank === 'legendary' && cr.skill2
                     ? `<span class="legend-skill-tag">✦ ${cr.skill.name}（${cr.skill.desc}）</span><span class="legend-skill-tag">✦ ${cr.skill2.name}（${cr.skill2.desc}）</span>`
                     : `技能：<span style="color:#ffd166">${cr.skill.name}</span>（${cr.skill.desc}）`}</div>
@@ -1202,7 +1201,7 @@ function renderHangarCrew(container: HTMLElement): void {
                 <b style="color:#fff;font-size:11px">${cr.name}</b><span style="font-size:9.5px;color:${cr.gender === 'female' ? '#ff8cb8' : '#7ec8ff'}">${cr.gender === 'female' ? '♀' : '♂'}</span>
                 <span class="crew-badge" style="color:${rm.color}">${cr.rank === 'legendary' ? '★ ' : ''}${rm.label}</span>
                 <span class="crew-badge" style="color:var(--cyan)">${role.label}</span>
-                <span class="crew-pers-badge" style="color:${pers.color}" title="${pers.short}">性格：${pers.label}</span>
+                <span class="crew-pers-badge" style="color:${pers.color}">性格：${pers.label}</span>
                 ${isMatch ? `<span style="color:#38f28d;font-size:9px">✓ 適性+15%</span>` : ''}
               </div>
               <div class="sbar-grid cols-3" style="margin-top:3px">
@@ -1210,10 +1209,9 @@ function renderHangarCrew(container: HTMLElement): void {
                     ${renderPotentialStatBar('防', cr.def, cr.defMax ?? cr.def, CREW_STAT_BAR_SCALE, '#38f28d')}
                     ${renderPotentialStatBar('速', cr.spd, cr.spdMax ?? cr.spd, CREW_STAT_BAR_SCALE, '#00e5ff')}
                   </div>
-                  <div class="crew-pers-hint">AI：<span style="color:${pers.color}">${pers.short}</span> · 實戰 <b>${cr.battles || 0}</b> 場</div>
                   <div class="crew-meta-line" style="margin-top:2px">${cr.rank === 'legendary' && cr.skill2
                     ? `<span class="legend-skill-tag">✦ ${cr.skill.name}（${cr.skill.desc}）</span><span class="legend-skill-tag">✦ ${cr.skill2.name}（${cr.skill2.desc}）</span>`
-                    : `技能：<span style="color:#ffd166">${cr.skill.name}</span>（${cr.skill.desc}）`}</div>
+                    : `技能：<span style="color:#ffd166">${cr.skill.name}</span>（${cr.skill.desc}）`} · <span style="color:var(--text-dim)">實戰 ${cr.battles || 0} 場</span></div>
             </div>
           </div>
           <div class="crew-actions">
@@ -1577,7 +1575,7 @@ function openUnitPilotPickerModal(unitId: string): void {
                   <span class="crew-pers-badge" style="color:${pers.color}">${pers.label}</span>
                   ${isMatch ? `<span style="color:#38f28d;font-size:10px;font-weight:700">✓ 適性+15%</span>` : ''}
                 </div>
-                <div class="pilot-pick-stats">攻+${cr.atk}/${cr.atkMax}% · 防+${cr.def}/${cr.defMax}% · 速+${cr.spd}/${cr.spdMax}% · <span style="color:${pers.color}">${pers.short}</span></div>
+                <div class="pilot-pick-stats">攻+${cr.atk}/${cr.atkMax}% · 防+${cr.def}/${cr.defMax}% · 速+${cr.spd}/${cr.spdMax}% · <span style="color:#ffd166">${cr.skill.name}</span></div>
                 <div class="pilot-pick-foot">${stateBadge}</div>
               </div>
             </button>`;
