@@ -96,7 +96,7 @@ const MAP_ZOOM_STORAGE_KEY = 'df_map_zoom';
 
 const POI_HIT_RADIUS_MIN = 10;
 const POI_HIT_RADIUS_MAX = 60;
-const POI_HIT_RADIUS_DEFAULT = 26;
+const POI_HIT_RADIUS_DEFAULT = 20;
 const POI_HIT_STORAGE_KEY = 'df_poi_hit_radius';
 
 const MAP_PITCH_MIN = 0;
@@ -274,12 +274,24 @@ function hash2(x: number, y: number): number {
   return s - Math.floor(s);
 }
 
+function getHexesWithinRadius(q: number, r: number, radius: number): Array<{ q: number; r: number }> {
+  const out: Array<{ q: number; r: number }> = [];
+  for (let dr = -radius; dr <= radius; dr++) {
+    for (let dq = -radius; dq <= radius; dq++) {
+      const nq = q + dq;
+      const nr = r + dr;
+      if (hexDistance(q, r, nq, nr) <= radius) out.push({ q: nq, r: nr });
+    }
+  }
+  return out;
+}
+
 function getPassiveRadarRadius(): number {
-  // 依據主艦艦橋鎖定/雷達性能決定自動掃描半徑（預設 1 格鄰域）
+  // 依據主艦艦橋鎖定/雷達性能決定自動掃描半徑（預設 3 格，高 ECM 艦橋 4 格；已較舊版 +2 格）
   const cap = State.fleet.capital[0];
-  if (!cap) return 0;
+  if (!cap) return 2;
   const st = computeUnitStats('capital', cap.loadOut, cap.loadOutMeta);
-  return st.ecm >= 30 ? 2 : 1;
+  return st.ecm >= 30 ? 4 : 3;
 }
 
 export function revealHex(q: number, r: number, quiet = false): boolean {
@@ -293,8 +305,8 @@ export function revealHex(q: number, r: number, quiet = false): boolean {
   const h = hash2(q + 31, r - 17);
   const w = hexToWorld(q, r);
   if (!(q === 0 && r === 0) && !isHexOccupiedByOutpost(q, r)) {
-    if (h > 0.89) {
-      // 敵人減少一半 (~11%)
+    if (h > 0.945) {
+      // 敵人出現率再減半 (~5.5%)
       State.mapObjects.push({
         id: 'obj_' + k + '_e',
         type: 'enemy',
@@ -303,8 +315,8 @@ export function revealHex(q: number, r: number, quiet = false): boolean {
         lng: w.lng + (hash2(r, q) - 0.5) * 0.0005,
         level: 1 + Math.floor(Math.hypot(q, r) * 0.45)
       });
-    } else if (h > 0.77) {
-      // 廢墟減少三分之二 (~12%)
+    } else if (h > 0.885) {
+      // 廢墟出現率再減半 (~6%)
       State.mapObjects.push({
         id: 'obj_' + k + '_s',
         type: 'ruin',
@@ -314,7 +326,7 @@ export function revealHex(q: number, r: number, quiet = false): boolean {
         metal: 25 + Math.floor(Math.random() * 45),
         energy: 15 + Math.floor(Math.random() * 35)
       });
-    } else if (h > 0.72) {
+    } else if (h > 0.835) {
       // 永久補給站 (~5%，每 20 分鐘冷卻)
       State.mapObjects.push({
         id: 'obj_' + k + '_st',
@@ -345,12 +357,9 @@ function revealOutpostArea(q: number, r: number): void {
 export function autoScanAtPlayer(quiet = false): number {
   const h = worldToHex(State.playerPos.lat, State.playerPos.lng);
   let newly = 0;
-  if (revealHex(h.q, h.r, quiet)) newly++;
   const rad = getPassiveRadarRadius();
-  if (rad >= 1) {
-    hexNeighbors(h.q, h.r).forEach(n => {
-      if (revealHex(n.q, n.r, quiet)) newly++;
-    });
+  for (const cell of getHexesWithinRadius(h.q, h.r, rad)) {
+    if (revealHex(cell.q, cell.r, quiet)) newly++;
   }
   if (newly > 0 && !quiet) {
     State.radarPulse = 1.0;
@@ -364,8 +373,9 @@ export function initMapWorld(): void {
   }
   loadRaidsLocal();
   State.outposts.forEach(op => revealOutpostArea(op.q, op.r));
-  revealHex(0, 0, true);
-  hexNeighbors(0, 0).forEach(n => revealHex(n.q, n.r, true));
+  for (const cell of getHexesWithinRadius(0, 0, getPassiveRadarRadius())) {
+    revealHex(cell.q, cell.r, true);
+  }
   // 確保起始周圍一定有 1 個廢墟、1 個敵訊、1 個永久補給站可立刻測試
   if (!State.mapObjects.some(o => o.type === 'ruin')) {
     const w = hexToWorld(1, 0);
@@ -627,7 +637,7 @@ function drawMapPlayerFlagship(ctx: CanvasRenderingContext2D, cx: number, cy: nu
   ctx.scale(1, k);
   const sweep = (t * 0.75) % 1;
   const zoomFactor = Math.max(MAP_ZOOM_MIN, Math.min(MAP_ZOOM_MAX, mapZoom));
-  const sweepR = ((hiRes ? 20 : 8) + Math.round(sweep * (hiRes ? 72 : 26))) * zoomFactor;
+  const sweepR = ((hiRes ? 16 : 6) + Math.round(sweep * (hiRes ? 58 : 22))) * zoomFactor;
   ctx.strokeStyle = `rgba(0, 229, 255, ${(1 - sweep) * 0.5})`;
   ctx.lineWidth = 1;
   ctx.beginPath();
@@ -636,7 +646,7 @@ function drawMapPlayerFlagship(ctx: CanvasRenderingContext2D, cx: number, cy: nu
   if (State.radarPulse > 0) {
     ctx.strokeStyle = `rgba(56, 242, 141, ${State.radarPulse * 0.85})`;
     ctx.beginPath();
-    ctx.arc(0, 0, ((hiRes ? 30 : 12) + Math.round((1 - State.radarPulse) * (hiRes ? 96 : 34))) * zoomFactor, 0, Math.PI * 2);
+    ctx.arc(0, 0, ((hiRes ? 24 : 10) + Math.round((1 - State.radarPulse) * (hiRes ? 84 : 30))) * zoomFactor, 0, Math.PI * 2);
     ctx.stroke();
     State.radarPulse = Math.max(0, State.radarPulse - 0.03);
   }
@@ -648,10 +658,10 @@ function drawMapPlayerFlagship(ctx: CanvasRenderingContext2D, cx: number, cy: nu
   while (diff < -Math.PI) diff += Math.PI * 2;
   State.playerHeading += diff * 0.22;
 
-  // 3. 共用模組化 3D 主艦渲染（會隨地圖縮放與換裝零件即時改變尺寸與造型）
+  // 3. 共用模組化 3D 主艦渲染（適度縮細以防地圖誤觸，並隨地圖縮放與換裝零件即時改變尺寸與造型）
   const flagship = State.fleet.capital[0];
   const visual = buildUnitVisualFromLoadOut('capital', flagship?.loadOut);
-  const shipScale = (hiRes ? 1.05 : 0.45) * zoomFactor;
+  const shipScale = (hiRes ? 0.76 : 0.34) * zoomFactor;
   drawUnit3D(ctx, cx, cy, visual, 'ally', {
     pitch,
     yaw,
@@ -659,10 +669,10 @@ function drawMapPlayerFlagship(ctx: CanvasRenderingContext2D, cx: number, cy: nu
     scale: shipScale,
     perspectiveD: (hiRes ? 250 : 120) * Math.max(0.6, zoomFactor),
     t,
-    hover: 7.5 + Math.sin(t * 2.4) * 1.4,
+    hover: 6.0 + Math.sin(t * 2.4) * 1.1,
     showShadow: true,
     detail: hiRes ? 'high' : 'low',
-    strokeWidth: (hiRes ? 0.7 : 0.4) * Math.max(0.65, Math.min(1.35, zoomFactor)),
+    strokeWidth: (hiRes ? 0.65 : 0.38) * Math.max(0.65, Math.min(1.3, zoomFactor)),
   });
 }
 
@@ -1220,7 +1230,7 @@ function renderMapFrame(ts: number): void {
   }
 
   drawList.sort((a, b) => a.y - b.y);
-  const sizeBase = Math.max(MAP_ZOOM_MIN, Math.min(MAP_ZOOM_MAX, z)) * 1.05;
+  const sizeBase = Math.max(MAP_ZOOM_MIN, Math.min(MAP_ZOOM_MAX, z)) * 0.74;
   for (const d of drawList) {
     const u = sizeBase * d.s;
     if (d.kind === 'outpost') {
@@ -1233,8 +1243,8 @@ function renderMapFrame(ts: number): void {
       screenOutposts.push({
         outpost: d.op,
         cssX: d.x,
-        cssY: d.y - 14 * u,
-        hitR: Math.max(poiHitRadiusCss, 34 * u),
+        cssY: d.y - 12 * u,
+        hitR: Math.max(Math.min(poiHitRadiusCss, 24), 28 * u),
       });
       continue;
     }
@@ -1243,8 +1253,8 @@ function renderMapFrame(ts: number): void {
       screenRaids.push({
         raid: d.raid,
         cssX: d.x,
-        cssY: d.y - 20 * u,
-        hitR: Math.max(poiHitRadiusCss, 54 * u),
+        cssY: d.y - 16 * u,
+        hitR: Math.max(Math.min(poiHitRadiusCss, 34), 44 * u),
       });
       continue;
     }
@@ -2048,31 +2058,15 @@ export function initMapView(): void {
           updateMapHUD();
           Hooks.scheduleAutoSave('station');
         } else if (item.obj.type === 'enemy') {
-          const allUnits = [...State.fleet.capital, ...State.fleet.escort, ...State.fleet.bot];
-          const readyCount = allUnits.filter(u => (u.hpRatio === undefined ? 1 : u.hpRatio) > 0.005).length;
-          if (readyCount === 0) {
-            SFX.err();
-            toast('所有艦艇均已受損停擺！請前往綠色「補給站」維修或等待自動修復', 'danger');
-            return;
-          }
-          // 實戰消耗 15 能量
-          const cost = getTechLv('step_overflow') > 0 ? 8 : 15;
-          if (State.energy < cost) {
-            SFX.err();
-            toast(`能量不足（出戰需要 ${cost} ⚡），請前往補給站或等待隨時間回復`, 'danger');
-            return;
-          }
-          State.energy -= cost;
-          updateTopHUD();
-          toast(`艦隊出擊（${readyCount} 單位可戰）！消耗 ${cost} ⚡ 能量`, '');
-          Hooks.startBattle({ mode: 'explore', useMaxPreset: false, sourceObjId: item.obj.id, level: item.obj.level });
+          SFX.click();
+          openEnemyConfirmModal(item.obj);
         }
         return;
       }
     }
   });
 
-  // 脈衝掃描
+  // 脈衝掃描（跟隨擴展 +2 格探索半徑）
   document.getElementById('scan-btn')?.addEventListener('click', () => {
     SFX.unlock();
     const radarLv = getTechLv('radar_amp');
@@ -2084,14 +2078,19 @@ export function initMapView(): void {
     }
     State.energy -= scanCost;
     const cur = worldToHex(State.playerPos.lat, State.playerPos.lng);
+    const baseRad = getPassiveRadarRadius();
+    const innerRad = baseRad + 1;
+    const outerRad = baseRad + 2;
     let revealed = 0;
     const outerChance = Math.min(0.95, 0.45 + radarLv * 0.15);
-    hexNeighbors(cur.q, cur.r).forEach(n => {
-      if (revealHex(n.q, n.r)) revealed++;
-      hexNeighbors(n.q, n.r).forEach(n2 => {
-        if (Math.random() < outerChance && revealHex(n2.q, n2.r)) revealed++;
-      });
-    });
+    for (const cell of getHexesWithinRadius(cur.q, cur.r, outerRad)) {
+      const d = hexDistance(cur.q, cur.r, cell.q, cell.r);
+      if (d <= innerRad) {
+        if (revealHex(cell.q, cell.r)) revealed++;
+      } else if (Math.random() < outerChance) {
+        if (revealHex(cell.q, cell.r)) revealed++;
+      }
+    }
     SFX.shield();
     State.radarPulse = 1.0;
     toast(revealed > 0 ? `超頻廣域掃描額外點亮 ${revealed} 個星域` : '遠距離星域已完全掃描', 'success');
@@ -2461,4 +2460,151 @@ export async function triggerTestRaidBossSummon(): Promise<void> {
   toast(`測試召喚：${spec.stars} ${boss.name}（佔地 4 格 · 限時 10:00）！已切換回星圖`, 'loot');
   updateMapHUD();
 }
+
+function evaluateEnemyDifficulty(enemyLevel: number): {
+  label: '容易' | '一般' | '困難';
+  color: string;
+  desc: string;
+  eCaps: number;
+  eEscs: number;
+  eBots: number;
+  readyCount: number;
+  allyPower: number;
+  enemyPower: number;
+} {
+  const readyAll = [...State.fleet.capital, ...State.fleet.escort, ...State.fleet.bot]
+    .filter(u => (u.hpRatio === undefined ? 1 : u.hpRatio) > 0.005);
+  const caps = State.fleet.capital.length;
+  const escs = State.fleet.escort.length;
+  const bots = State.fleet.bot.length;
+
+  let allyPower = 0;
+  for (const u of readyAll) {
+    const st = computeUnitStats(u.cls, u.loadOut, u.loadOutMeta);
+    const ratio = u.hpRatio === undefined ? 1 : u.hpRatio;
+    const effHp = st.hp * ratio * (1 + st.armor * 0.018);
+    const effDps = (st.damage * st.fireRate + (st.subDamage || 0) * (st.subRate || 0)) * (0.75 + st.accuracy * 0.003);
+    allyPower += effHp * 0.35 + effDps * 4.5;
+  }
+
+  const scaleMult = 0.85 + (enemyLevel - 1) * 0.22;
+  const eCaps = Math.min(2, Math.max(1, Math.floor(caps + (enemyLevel >= 3 ? 1 : 0))));
+  const eEscs = Math.min(8, Math.max(2, Math.round(escs * 0.8 + enemyLevel)));
+  const eBots = Math.min(18, Math.max(4, Math.round(bots * 0.7 + enemyLevel * 2)));
+
+  const enemyPower =
+    eCaps * ((620 * scaleMult * 1.18) * 0.35 + (30 * scaleMult * 0.75 + 14 * 0.4) * 4.5) +
+    eEscs * ((150 * scaleMult * 1.07) * 0.35 + (16 * scaleMult * 0.9) * 4.5) +
+    eBots * ((42 * scaleMult) * 0.35 + (7 * scaleMult * 1.35) * 4.5);
+
+  const ratio = enemyPower / Math.max(1, allyPower);
+  if (readyAll.length === 0 || ratio > 1.18) {
+    return {
+      label: '困難',
+      color: '#ff3b5c',
+      desc: readyAll.length === 0 ? '我方無可出擊單位，請先修復' : '敵軍戰力強勁，建議先強化艦隊',
+      eCaps, eEscs, eBots,
+      readyCount: readyAll.length,
+      allyPower: Math.round(allyPower),
+      enemyPower: Math.round(enemyPower),
+    };
+  }
+  if (ratio >= 0.78) {
+    return {
+      label: '一般',
+      color: '#ffbe3b',
+      desc: '勢均力敵，留意艦艇戰損',
+      eCaps, eEscs, eBots,
+      readyCount: readyAll.length,
+      allyPower: Math.round(allyPower),
+      enemyPower: Math.round(enemyPower),
+    };
+  }
+  return {
+    label: '容易',
+    color: '#38f28d',
+    desc: '我方戰力佔優，適合迎擊',
+    eCaps, eEscs, eBots,
+    readyCount: readyAll.length,
+    allyPower: Math.round(allyPower),
+    enemyPower: Math.round(enemyPower),
+  };
+}
+
+function openEnemyConfirmModal(enemyObj: MapObject): void {
+  const lv = enemyObj.level || 1;
+  const info = evaluateEnemyDifficulty(lv);
+  const cost = getTechLv('step_overflow') > 0 ? 8 : 15;
+  const canFight = info.readyCount > 0 && State.energy >= cost;
+
+  let modal = document.getElementById('enemy-confirm-modal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'enemy-confirm-modal';
+    modal.className = 'acct-modal-backdrop enemy-confirm-backdrop';
+    document.body.appendChild(modal);
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) modal!.style.display = 'none';
+    });
+  }
+
+  modal.innerHTML = `
+    <div class="enemy-confirm-card" style="border-color:${info.color}">
+      <div class="enemy-confirm-head">
+        ${gameIconHtml('battle', 26)}
+        <div>
+          <div class="enemy-confirm-title">遭遇異星艦隊 Lv.${lv}</div>
+          <div class="enemy-confirm-sub">母艦 ×${info.eCaps} · 巡洋 ×${info.eEscs} · 蜂群 ×${info.eBots}</div>
+        </div>
+      </div>
+
+      <div class="enemy-diff-box" style="border-color:${info.color}">
+        <div class="enemy-diff-kicker">挑戰難度</div>
+        <div class="enemy-diff-label" style="color:${info.color}">${info.label}</div>
+        <div class="enemy-diff-desc">${info.desc}</div>
+      </div>
+
+      <div class="enemy-confirm-meta">
+        <div class="enemy-meta-row"><span>可出擊單位</span><b>${info.readyCount} 艘</b></div>
+        <div class="enemy-meta-row"><span>出擊消耗能量</span><b style="color:${State.energy >= cost ? '#ffd166' : '#ff3b5c'}">-${cost} ⚡（目前 ${State.energy}）</b></div>
+      </div>
+
+      <div class="enemy-confirm-actions">
+        <button type="button" id="enemy-confirm-back" class="px-btn enemy-confirm-btn">返回</button>
+        <button type="button" id="enemy-confirm-go" class="px-btn ${canFight ? 'danger' : ''} enemy-confirm-btn" ${canFight ? '' : 'disabled'}>確定</button>
+      </div>
+    </div>
+  `;
+
+  modal.querySelector('#enemy-confirm-back')?.addEventListener('click', () => {
+    SFX.unlock();
+    SFX.click();
+    modal!.style.display = 'none';
+  });
+
+  modal.querySelector('#enemy-confirm-go')?.addEventListener('click', () => {
+    SFX.unlock();
+    const curReady = [...State.fleet.capital, ...State.fleet.escort, ...State.fleet.bot]
+      .filter(u => (u.hpRatio === undefined ? 1 : u.hpRatio) > 0.005).length;
+    if (curReady === 0) {
+      SFX.err();
+      toast('所有艦艇均已受損停擺！請前往綠色「補給站」維修或等待自動修復', 'danger');
+      return;
+    }
+    const curCost = getTechLv('step_overflow') > 0 ? 8 : 15;
+    if (State.energy < curCost) {
+      SFX.err();
+      toast(`能量不足（出戰需要 ${curCost} ⚡），請前往補給站或等待隨時間回復`, 'danger');
+      return;
+    }
+    State.energy -= curCost;
+    updateTopHUD();
+    modal!.style.display = 'none';
+    toast(`艦隊出擊（${curReady} 單位可戰）！消耗 ${curCost} ⚡ 能量`, '');
+    Hooks.startBattle({ mode: 'explore', useMaxPreset: false, sourceObjId: enemyObj.id, level: lv });
+  });
+
+  modal.style.display = 'flex';
+}
+
 
