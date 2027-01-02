@@ -256,7 +256,11 @@ export function distanceToRaidHexes(curQ: number, curR: number, raid: { q: numbe
 }
 
 export function isRaidVisibleOnMap(raid: RaidBossState): boolean {
-  if (raid.status === 'expired' || raid.status === 'defeated' || raid.hp <= 0) return false;
+  if (raid.status === 'expired') return false;
+  // 已擊破嘅 Boss：只對有參與輸出且尚未領獎嘅玩家保留顯示（改繪製為戰利品圖示，領獎後即消失）
+  if (raid.status === 'defeated' || raid.hp <= 0) {
+    return raid.myDamage > 0 && !raid.claimed;
+  }
   if (defeatedRaidMap.has(raid.id) || isExpiredDormantRegionalRaid(raid)) return false;
   // 必須先探索撥開 4 格佔地內至少 1 格迷霧先會喺星圖顯示
   return getRaidFootprint(raid.q, raid.r).some(c => State.exploredHexes.has(`${c.q},${c.r}`));
@@ -1197,6 +1201,116 @@ export function drawRaidBoss3D(
   const col = spec.color;
   const acc = spec.accent;
   const defeated = raid.status === 'defeated';
+  if (defeated) {
+    c.save();
+    c.translate(sx, sy);
+
+    // 1. 勝利信標地面脈衝環（翡翠綠＋鎏金）
+    c.save();
+    c.scale(1, 0.52 + 0.16 * (1 - tiltFactor));
+    const auraR = 54 * u;
+    const grad = c.createRadialGradient(0, 0, 4 * u, 0, 0, auraR);
+    grad.addColorStop(0, `rgba(255, 214, 102, ${0.42 + pulse * 0.18})`);
+    grad.addColorStop(0.55, `rgba(56, 242, 141, ${0.24 + pulse * 0.1})`);
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = grad;
+    c.beginPath();
+    c.arc(0, 0, auraR, 0, Math.PI * 2);
+    c.fill();
+
+    c.strokeStyle = '#ffbe3b';
+    c.lineWidth = 2.0 * Math.max(0.75, u);
+    c.beginPath();
+    c.arc(0, 0, (32 + pulse * 4) * u, t * 1.1, t * 1.1 + Math.PI * 1.5);
+    c.stroke();
+    c.strokeStyle = '#38f28d';
+    c.lineWidth = 1.4 * Math.max(0.75, u);
+    c.beginPath();
+    c.arc(0, 0, 22 * u, -t * 1.6, -t * 1.6 + Math.PI * 1.3);
+    c.stroke();
+    c.restore();
+
+    // 2. 上升勝利光柱
+    const crateY = -(20 + Math.sin(t * 2.8) * 3.5) * u;
+    const beamG = c.createLinearGradient(0, crateY - 24 * u, 0, 4 * u);
+    beamG.addColorStop(0, 'rgba(255, 226, 122, 0)');
+    beamG.addColorStop(0.5, `rgba(56, 242, 141, ${0.26 + pulse * 0.14})`);
+    beamG.addColorStop(1, 'rgba(255, 190, 59, 0.42)');
+    c.fillStyle = beamG;
+    c.fillRect(-13 * u, crateY - 24 * u, 26 * u, Math.max(12 * u, -(crateY - 24 * u) + 4 * u));
+
+    // 3. 浮空「戰利品艙／能量殘骸寶箱」圖示（完全區別於存活 Boss）
+    c.save();
+    c.translate(0, crateY);
+    const boxW = 36 * u;
+    const boxH = 26 * u;
+    const lidH = 9 * u;
+
+    // 背面金光暈
+    const glow = c.createRadialGradient(0, 0, 2 * u, 0, 0, 28 * u);
+    glow.addColorStop(0, `rgba(255, 232, 140, ${0.55 + pulse * 0.25})`);
+    glow.addColorStop(1, 'rgba(56, 242, 141, 0)');
+    c.fillStyle = glow;
+    c.beginPath();
+    c.arc(0, 0, 28 * u, 0, Math.PI * 2);
+    c.fill();
+
+    // 箱體（深翡翠金屬＋金色邊框）
+    c.fillStyle = '#0e2c26';
+    c.strokeStyle = '#ffbe3b';
+    c.lineWidth = Math.max(1.2, 2.0 * u);
+    c.fillRect(-boxW / 2, -boxH / 2 + lidH * 0.4, boxW, boxH - lidH * 0.4);
+    c.strokeRect(-boxW / 2, -boxH / 2 + lidH * 0.4, boxW, boxH - lidH * 0.4);
+
+    // 微微打開嘅金頂蓋（射出翡翠核心光芒）
+    c.fillStyle = '#38f28d';
+    c.fillRect(-boxW / 2 + 2 * u, -boxH / 2 + 1.5 * u, boxW - 4 * u, 4.5 * u);
+    c.fillStyle = '#183f35';
+    c.strokeStyle = '#ffe27a';
+    c.fillRect(-boxW / 2 - 2 * u, -boxH / 2 - lidH * 0.55, boxW + 4 * u, lidH);
+    c.strokeRect(-boxW / 2 - 2 * u, -boxH / 2 - lidH * 0.55, boxW + 4 * u, lidH);
+
+    // 中央發光金扣與星形晶石核心
+    c.fillStyle = '#ffe27a';
+    c.fillRect(-4 * u, -boxH / 2 + 1 * u, 8 * u, 9 * u);
+    c.fillStyle = '#00e5ff';
+    c.beginPath();
+    c.arc(0, -boxH / 2 + 5.5 * u, 2.2 * u, 0, Math.PI * 2);
+    c.fill();
+
+    // 繞箱飄浮嘅碎裂能量光粒
+    for (let i = 0; i < 4; i++) {
+      const a = t * 2.2 + i * (Math.PI / 2);
+      const px = Math.cos(a) * (24 * u);
+      const py = Math.sin(a) * (10 * u) - 2 * u;
+      c.fillStyle = i % 2 === 0 ? '#ffe27a' : '#38f28d';
+      c.beginPath();
+      c.arc(px, py, Math.max(1.3, 2.2 * u), 0, Math.PI * 2);
+      c.fill();
+    }
+    c.restore();
+
+    // 4. 頂部清晰「已擊破 · 領取獎勵」徽章
+    const tag = `${spec.stars} 已擊破 · 領獎`;
+    c.font = 'bold 10px monospace';
+    const tw = c.measureText(tag).width;
+    const bw = Math.max(82, tw + 14);
+    const bh = 18;
+    const tagY = crateY - 26 * u - 10;
+    c.fillStyle = 'rgba(4, 24, 18, 0.94)';
+    c.strokeStyle = '#ffbe3b';
+    c.lineWidth = 1.4;
+    c.fillRect(-bw / 2, tagY - bh / 2, bw, bh);
+    c.strokeRect(-bw / 2, tagY - bh / 2, bw, bh);
+    c.fillStyle = '#ffe27a';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText(tag, 0, tagY + 0.5);
+
+    c.restore();
+    return;
+  }
+
   const drawW = (raid.tier === 3 ? 118 : raid.tier === 2 ? 108 : 104) * u;
 
   c.save();

@@ -1255,7 +1255,7 @@ function renderMapFrame(ts: number): void {
     const inRange = distHex <= RAID_INTERACT_HEX_RANGE;
     if (p && p.x >= -80 && p.x <= W + 80 && p.y >= -100 && p.y <= H + 80) {
       drawList.push({ kind: 'raid', raid, x: p.x, y: p.y, s: p.s, inRange });
-    } else if (distHex <= RAID_OFFSCREEN_INDICATOR_MAX_HEX) {
+    } else if (distHex <= RAID_OFFSCREEN_INDICATOR_MAX_HEX || (raid.status === 'defeated' && raid.myDamage > 0 && !raid.claimed)) {
       const ddx = (center.wx - px) * yawC - (center.wy - py) * yawS;
       const ddy = (center.wx - px) * yawS + (center.wy - py) * yawC;
       offscreenRaids.push({ raid, dx: ddx, dy: ddy, distHex });
@@ -1473,19 +1473,22 @@ function renderMapFrame(ts: number): void {
     const maxRy = Math.max(40, Math.min(cy - padTop, H - padBot - cy));
     const rawIy = cy + Math.sin(ang) * maxRy;
     const spec = RAID_TIER_SPECS[off.raid.tier];
-    const label = `👹${spec.stars} ${formatHexDistance(off.distHex)}`;
+    const isDefeatedLoot = off.raid.status === 'defeated';
+    const label = isDefeatedLoot
+      ? `🎁 領獎 ${formatHexDistance(off.distHex)}`
+      : `👹${spec.stars} ${formatHexDistance(off.distHex)}`;
     c.save();
     c.font = 'bold 10px monospace';
     const tw = c.measureText(label).width;
     const bw = tw + 12;
     const bh = 18;
     const iy = placeBadgePos(ix, rawIy, bw, bh, padTop, padBot);
-    c.fillStyle = 'rgba(26, 7, 36, 0.92)';
-    c.strokeStyle = spec.color;
+    c.fillStyle = isDefeatedLoot ? 'rgba(6, 30, 22, 0.94)' : 'rgba(26, 7, 36, 0.92)';
+    c.strokeStyle = isDefeatedLoot ? '#ffbe3b' : spec.color;
     c.lineWidth = 1.3;
     c.fillRect(ix - bw / 2, iy - bh / 2, bw, bh);
     c.strokeRect(ix - bw / 2, iy - bh / 2, bw, bh);
-    c.fillStyle = spec.color;
+    c.fillStyle = isDefeatedLoot ? '#ffe27a' : spec.color;
     c.textAlign = 'center';
     c.textBaseline = 'middle';
     c.fillText(label, ix, iy);
