@@ -3285,6 +3285,220 @@ canvas.pixelated {
   padding: 4px 6px;
 }
 
+/* =========================================================
+ * 人員駐艦 4 格彈窗 ＋ 單位詳情駕駛員更換
+ * ========================================================= */
+.crew-assign-pick-btn {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 9px !important;
+  text-align: left;
+}
+.crew-assign-pick-txt {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 700;
+}
+.crew-assign-pick-arrow {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--cyan);
+  font-weight: 800;
+}
+.picker-modal-backdrop {
+  z-index: 960;
+}
+.picker-modal-card {
+  width: 100%;
+  max-width: 420px;
+  max-height: 85vh;
+  background: linear-gradient(180deg, #0c172e 0%, #071022 100%);
+  border: 2px solid #2b4c7a;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.76), 0 0 22px rgba(0, 229, 255, 0.18);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: hidden;
+}
+.picker-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #1e365c;
+}
+.picker-modal-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.picker-modal-title {
+  font-size: 14.5px;
+  font-weight: 900;
+  color: #eef6ff;
+  line-height: 1.25;
+}
+.picker-modal-sub {
+  font-size: 11px;
+  color: #9cb4d6;
+  margin-top: 2px;
+}
+.picker-modal-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.picker-modal-foot {
+  flex-shrink: 0;
+  padding-top: 6px;
+  border-top: 1px solid #1e365c;
+}
+.refit-unit-tile.is-selected-tile {
+  border-color: #ffbe3b !important;
+  box-shadow: 0 0 12px rgba(255, 190, 59, 0.35), inset 0 0 8px rgba(255, 190, 59, 0.18);
+}
+.refit-tile-pilot {
+  margin-top: 3px;
+  font-size: 9.5px;
+  font-weight: 700;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 1px 3px;
+  border-radius: 2px;
+}
+.refit-tile-pilot.is-self {
+  color: #ffbe3b;
+  background: rgba(255, 190, 59, 0.15);
+}
+.refit-tile-pilot.is-occ {
+  color: #9fc4ec;
+  background: rgba(0, 229, 255, 0.1);
+}
+.refit-tile-pilot.is-free {
+  color: #38f28d;
+  background: rgba(56, 242, 141, 0.12);
+}
+
+/* 單位詳情頁：駐艦駕駛員卡 */
+.unit-pilot-card {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  background: linear-gradient(135deg, rgba(12, 26, 52, 0.96), rgba(8, 17, 36, 0.96));
+  border: 1.5px solid #284b7a;
+  padding: 8px 10px;
+}
+.unit-pilot-card.no-pilot {
+  border-color: rgba(255, 92, 122, 0.65);
+  background: linear-gradient(135deg, rgba(44, 14, 26, 0.72), rgba(10, 18, 36, 0.95));
+}
+.unit-pilot-info,
+.unit-pilot-empty {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.unit-pilot-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: 12.5px;
+  color: #eef6ff;
+}
+.unit-pilot-sub {
+  font-size: 11px;
+  color: #a5bddf;
+  margin-top: 3px;
+  line-height: 1.35;
+}
+.unit-pilot-btn {
+  flex-shrink: 0;
+  padding: 7px 10px !important;
+  font-size: 12px !important;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+/* 駕駛員選擇清單彈窗 */
+.pilot-pick-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.pilot-pick-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 9px;
+  text-align: left;
+  background: rgba(11, 22, 44, 0.94);
+  border: 1.5px solid #243e66;
+  color: var(--text);
+  font-family: inherit;
+  cursor: pointer;
+}
+.pilot-pick-row:active {
+  transform: scale(0.99);
+}
+.pilot-pick-row.is-cur {
+  border-color: #ffbe3b;
+  background: linear-gradient(135deg, rgba(42, 32, 10, 0.62), rgba(12, 24, 48, 0.96));
+}
+.pilot-pick-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.pilot-pick-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: 12.5px;
+}
+.pilot-pick-stats {
+  font-size: 11px;
+  color: #b7c9e6;
+}
+.pilot-pick-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.pilot-pick-tag {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 2px;
+}
+.pilot-pick-tag.is-cur {
+  color: #ffbe3b;
+  background: rgba(255, 190, 59, 0.16);
+}
+.pilot-pick-tag.is-idle {
+  color: #38f28d;
+  background: rgba(56, 242, 141, 0.15);
+}
+.pilot-pick-tag.is-busy {
+  color: #8eb4de;
+  background: rgba(0, 229, 255, 0.1);
+}
+
+
 
 
 
