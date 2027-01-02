@@ -68,6 +68,7 @@ import type { LoadOut, LoadOutMeta, Part, PartInstance, SlotKey, SpriteUnitLike,
  * 7. 船塢 / 機庫模組化組裝介面 (Shipyard & Hangar)
  * ========================================================= */
 const RARITY_ORDER: Record<string, number> = { epic: 0, rare: 1, uncommon: 2, common: 3 };
+let refitClassFilter: 'all' | UnitClass = 'all';
 
 function matchesSlotForClass(p: Part, cls: UnitClass, slot: SlotKey): boolean {
   if (cls === 'bot') return p.category === 'bot' && p.slot === slot;
@@ -588,7 +589,7 @@ function renderHangarRefit(container: HTMLElement): void {
           <div class="slot-row ${isPreviewSlot ? 'previewing' : ''}">
             <div class="slot-head">
               <span>${s.label} ${renderSocketPipsHtml(curInst, { dataAttr: 'data-socket-slot', dataVal: s.key })}</span>
-              ${curInst && curInst.sockets > 0 ? `<button class="px-btn primary socket-btn-mini" data-socket-slot="${s.key}">💎 鑲嵌</button>` : ''}
+              ${curInst && curInst.sockets > 0 ? `<button class="px-btn primary socket-btn-mini" data-socket-slot="${s.key}">${gameIconHtml('crystal', 14)} 鑲嵌</button>` : ''}
             </div>
             <div style="font-size:10.5px;color:${curPart ? RARITY_META[curPart.rarity].color : '#7c97be'}">
               目前：${curPart ? `${curPart.name} (${describePartShort(curPart)})` : '空'}
@@ -727,8 +728,12 @@ function renderHangarRefit(container: HTMLElement): void {
     return;
   }
 
+  const filteredUnits = refitClassFilter === 'all'
+    ? allUnits
+    : allUnits.filter(u => u.cls === refitClassFilter);
+
   const unitRenderMap = new Map<string, SpriteUnitLike>();
-  const tilesHtml = allUnits.map(u => {
+  const tilesHtml = filteredUnits.map(u => {
     u.loadOutMeta = ensureLoadOutMeta(u.loadOut, u.loadOutMeta);
     const st = computeUnitStats(u.cls, u.loadOut, u.loadOutMeta);
     unitRenderMap.set(u.id, { cls: u.cls, ...st });
@@ -740,7 +745,7 @@ function renderHangarRefit(container: HTMLElement): void {
     const pilot = getUnitPilot(u.id);
     const badgeHtml = !pilot
       ? `<span style="color:#ff5c7a" title="無人操作">⚠</span>`
-      : (filledCry > 0 ? `<span style="color:#c77dff">💎${filledCry}</span>` : '');
+      : (filledCry > 0 ? `<span style="color:#c77dff;display:inline-flex;align-items:center;gap:1px">${gameIconHtml('crystal', 11)}${filledCry}</span>` : '');
     const clsTxt = u.cls === 'capital' ? '主' : (u.cls === 'escort' ? '副' : '機');
     const clsCol = u.cls === 'capital' ? 'var(--cyan)' : (u.cls === 'escort' ? 'var(--green)' : 'var(--amber)');
     const ratio = u.hpRatio === undefined ? 1 : u.hpRatio;
@@ -766,9 +771,23 @@ function renderHangarRefit(container: HTMLElement): void {
   }).join('');
 
   container.innerHTML = `
-      <div style="font-size:10.5px;color:var(--text-dim)">點擊任一單位進入詳情頁替換部件或鑲嵌技術晶石（舊部件完整保留凹槽與晶石退回倉庫）。</div>
-      ${tilesHtml ? `<div class="refit-unit-grid">${tilesHtml}</div>` : '<div class="warn-box">目前無已組裝單位</div>'}
+      <div class="refit-filter-bar">
+        <button type="button" class="px-btn refit-filter-chip ${refitClassFilter === 'all' ? 'primary' : ''}" data-rf="all">全部 (${allUnits.length})</button>
+        <button type="button" class="px-btn refit-filter-chip ${refitClassFilter === 'capital' ? 'primary' : ''}" data-rf="capital">主艦 (${State.fleet.capital.length})</button>
+        <button type="button" class="px-btn refit-filter-chip ${refitClassFilter === 'escort' ? 'primary' : ''}" data-rf="escort">副艦 (${State.fleet.escort.length})</button>
+        <button type="button" class="px-btn refit-filter-chip ${refitClassFilter === 'bot' ? 'primary' : ''}" data-rf="bot">機械人 (${State.fleet.bot.length})</button>
+      </div>
+      ${tilesHtml ? `<div class="refit-unit-grid">${tilesHtml}</div>` : '<div class="ok-box">此分類暫無已組裝單位。</div>'}
     `;
+
+  container.querySelectorAll<HTMLButtonElement>('[data-rf]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      SFX.unlock();
+      SFX.click();
+      refitClassFilter = (btn.dataset.rf as 'all' | UnitClass) || 'all';
+      renderHangar();
+    });
+  });
 
   container.querySelectorAll<HTMLCanvasElement>('canvas[data-unit-thumb]').forEach(cv => {
     const uid = cv.dataset.unitThumb;
@@ -1736,7 +1755,7 @@ function renderHangarInv(container: HTMLElement): void {
             </div>
             <div class="inv-right-col">
               <div class="inv-qty">×${qty}</div>
-              ${inst && inst.sockets > 0 ? `<button class="px-btn primary socket-btn-mini" data-socket-uid="${inst.uid}">💎 鑲嵌</button>` : ''}
+              ${inst && inst.sockets > 0 ? `<button class="px-btn primary socket-btn-mini" data-socket-uid="${inst.uid}">${gameIconHtml('crystal', 14)} 鑲嵌</button>` : ''}
             </div>
           </div>`;
       }).join('') || '<div class="ok-box">此篩選條件下暫無部件。</div>'}

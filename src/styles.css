@@ -2886,4 +2886,176 @@ canvas.pixelated {
   font-weight: 400;
 }
 
+/* =========================================================
+ * Phase 2 手機字體全面放大、可收合星圖圖例、改裝分類篩選與大觸控按鈕
+ * ========================================================= */
+
+/* 星圖可收合圖例（預設收起，大幅釋放星空視野） */
+.map-legend-wrap {
+  position: absolute;
+  top: 56px;
+  right: 8px;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+.map-legend-toggle {
+  padding: 5px 9px !important;
+  font-size: 11.5px !important;
+  background: rgba(8, 17, 36, 0.88) !important;
+  border-color: rgba(0, 229, 255, 0.45) !important;
+  color: #d6ecff !important;
+}
+.map-legend-wrap .map-legend {
+  position: static;
+  font-size: 11px;
+  line-height: 1.55;
+  padding: 7px 9px;
+  background: rgba(6, 14, 30, 0.92);
+  border: 1px solid rgba(0, 229, 255, 0.35);
+}
+.map-legend-wrap .map-legend.collapsed {
+  display: none;
+}
+
+/* 星圖頂部籌碼與縮放按鈕手機放大 */
+.map-chip {
+  font-size: 11px !important;
+  line-height: 1.45 !important;
+  padding: 5px 8px !important;
+}
+#map-zoom-controls .map-zoom-btn {
+  width: 34px;
+  height: 34px;
+  font-size: 15px;
+}
+#map-zoom-controls .map-zoom-readout {
+  min-width: 34px;
+  height: 28px;
+  font-size: 11px;
+}
+
+/* 改裝 4 格清單快速分類篩選與放大字體 */
+.refit-filter-bar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  margin-bottom: 6px;
+}
+.refit-filter-chip {
+  padding: 7px 4px !important;
+  font-size: 11.5px !important;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.refit-tile-name {
+  font-size: 11.5px !important;
+}
+.refit-tile-hp-row {
+  font-size: 10px !important;
+}
+
+/* 全站表單、按鈕、卡片手機可讀性升級（消除微型字） */
+.slot-row {
+  padding: 9px 10px !important;
+  gap: 6px !important;
+}
+.slot-head {
+  font-size: 13px !important;
+}
+.slot-select,
+.filter-sort-row select,
+.crew-actions select {
+  font-size: 12.5px !important;
+  min-height: 36px;
+  padding: 6px 8px !important;
+}
+.slot-hint {
+  font-size: 11.5px !important;
+}
+.refit-apply {
+  min-height: 36px;
+  padding: 6px 10px !important;
+  font-size: 12px !important;
+}
+.refit-preview-banner {
+  font-size: 11.5px !important;
+  padding: 5px 8px !important;
+}
+.build-actions .px-btn {
+  min-height: 44px;
+  font-size: 13.5px !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.sbar-head {
+  font-size: 11px !important;
+}
+.ok-box,
+.warn-box {
+  font-size: 12px !important;
+  line-height: 1.45;
+  padding: 7px 9px !important;
+}
+
+/* 倉庫 & 人員頁手機字體與觸控強化 */
+.inv-filter .px-btn {
+  padding: 7px 12px !important;
+  font-size: 12.5px !important;
+}
+.inv-item {
+  padding: 9px 10px !important;
+}
+.inv-name {
+  font-size: 13px !important;
+}
+.inv-stats {
+  font-size: 11.5px !important;
+  margin-top: 3px;
+}
+.slot-type-badge {
+  font-size: 10.5px !important;
+}
+.socket-btn-mini {
+  padding: 5px 8px !important;
+  font-size: 11.5px !important;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.crew-pool-card {
+  padding: 9px 10px !important;
+}
+.crew-badge {
+  font-size: 10.5px !important;
+}
+.crew-meta-line {
+  font-size: 11.5px !important;
+  line-height: 1.4;
+}
+.crew-actions .px-btn {
+  min-height: 36px;
+  font-size: 12px !important;
+}
+.tech-mission-row {
+  font-size: 12.5px !important;
+  padding: 7px 9px !important;
+}
+
+/* 戰鬥 HUD 放大清晰 */
+#battle-hud-top .b-top-row {
+  font-size: 13px;
+}
+#battle-controls .skill-btn {
+  padding: 10px 8px !important;
+}
+#battle-controls .skill-btn small {
+  font-size: 11px !important;
+}
+
+
 

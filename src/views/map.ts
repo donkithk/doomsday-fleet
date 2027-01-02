@@ -162,7 +162,7 @@ export function setMapYaw(next: number): void {
   while (y <= -Math.PI) y += Math.PI * 2;
   mapYaw = y;
   const el = document.getElementById('yaw-reset-btn');
-  if (el) el.textContent = `🧭${Math.round(mapYaw * 180 / Math.PI)}°`;
+  if (el) el.textContent = `N ${Math.round(mapYaw * 180 / Math.PI)}°`;
 }
 
 export function setPoiHitRadius(px: number): void {
@@ -547,9 +547,9 @@ export function updateMapHUD(): void {
     const limit = getOutpostLimit();
     opBtn.classList.remove('outpost-btn-ready');
     if (limit <= 0) {
-      opBtn.textContent = '🔒 駐點 (科技T2)';
+      opBtn.innerHTML = `${gameIconHtml('outpost', 16)} 駐點 (科技T2)`;
     } else if (State.outposts.length === 0) {
-      opBtn.textContent = '🏰 建立駐點';
+      opBtn.innerHTML = `${gameIconHtml('outpost', 16)} 建立駐點`;
       opBtn.classList.add('outpost-btn-ready');
     } else {
       const anyReadyInRange = State.outposts.some(op =>
@@ -1594,6 +1594,20 @@ export function initMapView(): void {
   setMapZoom(mapZoom);
   setMapPitch(mapPitch);
   setMapYaw(mapYaw);
+  document.getElementById('map-legend-toggle')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    SFX.unlock();
+    SFX.click();
+    const panel = document.getElementById('map-legend-panel');
+    const btn = e.currentTarget as HTMLButtonElement | null;
+    if (!panel) return;
+    const isCollapsed = panel.classList.toggle('collapsed');
+    if (btn) {
+      btn.setAttribute('aria-expanded', String(!isCollapsed));
+      btn.textContent = isCollapsed ? 'ⓘ 圖例' : '✕ 收起圖例';
+    }
+  });
+
   document.getElementById('yaw-reset-btn')?.addEventListener('click', (e) => {
     e.stopPropagation(); SFX.unlock(); SFX.click();
     setMapYaw(0);
