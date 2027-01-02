@@ -655,11 +655,52 @@ function renderHangarRefit(container: HTMLElement): void {
           </div>
         </div>
         </div>
+        <div class="unit-pilot-card ${(() => getUnitPilot(editing.id) ? 'has-pilot' : 'no-pilot')()}">
+          ${(() => {
+            const curPilot = getUnitPilot(editing.id);
+            if (!curPilot) {
+              return `
+                <div class="unit-pilot-empty">
+                  <div class="unit-pilot-title">駐艦駕駛員：<b style="color:#ff5c7a">⚠ 無人操作</b></div>
+                  <div class="unit-pilot-sub">指派人員駐艦即可獲得攻／防／速與專屬技能加成</div>
+                </div>
+                <button type="button" id="unit-change-pilot-btn" class="px-btn amber unit-pilot-btn">指派駕駛員</button>
+              `;
+            }
+            const rm = CREW_RANK_META[curPilot.rank] || CREW_RANK_META.common;
+            const role = CREW_ROLE_META[curPilot.role] || CREW_ROLE_META.crew;
+            const isMatch = editing.cls === role.matchCls;
+            return `
+              <canvas class="crew-avatar pixelated" width="44" height="44" data-unit-pilot-avatar="${curPilot.id}"></canvas>
+              <div class="unit-pilot-info">
+                <div class="unit-pilot-title">
+                  <b>${curPilot.name}</b>
+                  <span class="crew-badge" style="color:${rm.color}">${curPilot.rank === 'legendary' ? '★ ' : ''}${rm.label}</span>
+                  <span class="crew-badge" style="color:var(--cyan)">${role.label}</span>
+                  ${isMatch ? `<span style="color:#38f28d;font-size:10px;font-weight:700">✓ 適性+15%</span>` : ''}
+                </div>
+                <div class="unit-pilot-sub">攻+${curPilot.atk}% · 防+${curPilot.def}% · 速+${curPilot.spd}% · <span style="color:#ffd166">${curPilot.skill.name}</span></div>
+              </div>
+              <button type="button" id="unit-change-pilot-btn" class="px-btn primary unit-pilot-btn">更換駕駛員</button>
+            `;
+          })()}
+        </div>
         ${State.forgeSteps < getRefitCostSteps() ? `<div class="warn-box">⚠ 鍛造動能不足（目前 ${State.forgeSteps} 步，每次換裝需消耗 ${getRefitCostSteps()} 步），請行路累積或於建造頁領取測試步數！</div>` : ''}
         ${pv && nextStats.powerOver ? `<div class="warn-box">⚠ 換裝後總耗電（${nextStats.energyUse}）超過動力核心上限（${nextStats.energyCap}），請先升級反應堆！</div>` : ''}
         <div class="slot-list">${slotRows}</div>
       `;
     drawPreviewUnit({ cls: editing.cls, ...nextStats });
+
+    const pilotAvatarCv = container.querySelector<HTMLCanvasElement>('canvas[data-unit-pilot-avatar]');
+    if (pilotAvatarCv) {
+      const p = State.crew.find(c => c.id === pilotAvatarCv.dataset.unitPilotAvatar);
+      if (p) drawCrewAvatarToCanvas(pilotAvatarCv, p);
+    }
+    document.getElementById('unit-change-pilot-btn')?.addEventListener('click', () => {
+      SFX.unlock();
+      SFX.click();
+      openUnitPilotPickerModal(editing.id);
+    });
 
     document.getElementById('refit-back')?.addEventListener('click', () => {
       State.refitUnitId = null;
@@ -1137,14 +1178,9 @@ function renderHangarCrew(container: HTMLElement): void {
     const role = CREW_ROLE_META[cr.role] || CREW_ROLE_META.crew;
     const assignedUnit = allUnits.find(u => u.id === cr.assignedUnitId);
     const isMatch = assignedUnit && assignedUnit.cls === role.matchCls;
-    const optionsHtml = [`<option value="">— 未指派（待命） —</option>`].concat(
-      allUnits.map(u => {
-        const clsLabel = u.cls === 'capital' ? '主艦' : (u.cls === 'escort' ? '副艦' : '機械人');
-        const curPilot = getUnitPilot(u.id);
-        const occ = (curPilot && curPilot.id !== cr.id) ? ` [目前:${curPilot.name}]` : '';
-        return `<option value="${u.id}" ${cr.assignedUnitId === u.id ? 'selected' : ''}>[${clsLabel}] ${u.name}${occ}</option>`;
-      })
-    ).join('');
+    const assignedClsLabel = assignedUnit
+      ? (assignedUnit.cls === 'capital' ? '主艦' : (assignedUnit.cls === 'escort' ? '副艦' : '機械人'))
+      : '';
     return `
         <div class="crew-pool-card ${cr.rank === 'legendary' ? 'legendary-card' : ''}" style="border-left:4px solid ${rm.color}">
           <div class="crew-pool-top">
@@ -1167,8 +1203,11 @@ function renderHangarCrew(container: HTMLElement): void {
             </div>
           </div>
           <div class="crew-actions">
-            <span style="font-size:9.5px;color:var(--text-dim);flex-shrink:0">駐艦：</span>
-            <select data-assign="${cr.id}" style="flex:1;min-width:0">${optionsHtml}</select>
+            <span style="font-size:11px;color:var(--text-dim);flex-shrink:0">駐艦：</span>
+            <button type="button" class="px-btn ${assignedUnit ? 'primary' : ''} crew-assign-pick-btn" data-open-unit-picker="${cr.id}">
+              <span class="crew-assign-pick-txt">${assignedUnit ? `[${assignedClsLabel}] ${assignedUnit.name}` : '— 未指派（點擊選擇單位）—'}</span>
+              <span class="crew-assign-pick-arrow">選擇 ▸</span>
+            </button>
             <button class="px-btn danger" data-release="${cr.id}" style="flex-shrink:0;padding:4px 8px;font-size:9.5px" ${State.crew.length <= 1 ? 'disabled' : ''}>離隊</button>
           </div>
         </div>`;
@@ -1274,23 +1313,339 @@ function renderHangarCrew(container: HTMLElement): void {
     });
   });
 
-  container.querySelectorAll<HTMLSelectElement>('[data-assign]').forEach(sel => {
-    sel.addEventListener('change', () => {
+  container.querySelectorAll<HTMLButtonElement>('[data-open-unit-picker]').forEach(btn => {
+    btn.addEventListener('click', () => {
       SFX.unlock();
-      const cr = State.crew.find(c => c.id === sel.dataset.assign);
-      if (!cr) return;
-      const uid = sel.value || null;
-      if (uid) {
-        State.crew.forEach(other => {
-          if (other.id !== cr.id && other.assignedUnitId === uid) other.assignedUnitId = null;
-        });
-      }
-      cr.assignedUnitId = uid;
       SFX.click();
+      const cid = btn.dataset.openUnitPicker;
+      if (cid) openCrewUnitPickerModal(cid);
+    });
+  });
+}
+
+function drawUnitThumbnailsIn(root: ParentNode, unitRenderMap: Map<string, SpriteUnitLike>): void {
+  root.querySelectorAll<HTMLCanvasElement>('canvas[data-unit-thumb]').forEach(cv => {
+    const uid = cv.dataset.unitThumb;
+    const uVisual = uid ? unitRenderMap.get(uid) : null;
+    if (!uVisual) return;
+    const ctx = cv.getContext('2d');
+    if (!ctx) return;
+    const W = cv.width, H = cv.height;
+    ctx.clearRect(0, 0, W, H);
+    const sc = uVisual.cls === 'capital' ? 1.85 : (uVisual.cls === 'escort' ? 2.35 : 2.65);
+    drawUnit3D(ctx, W * 0.5, uVisual.cls === 'bot' ? H * 0.68 : H * 0.56, uVisual, 'ally', {
+      pitch: 36,
+      yaw: 0,
+      heading: 0.92,
+      scale: sc,
+      perspectiveD: 360,
+      t: 1.2,
+      hover: uVisual.cls === 'bot' ? 3.0 : 5.0,
+      showShadow: true,
+      detail: 'high',
+      strokeWidth: 0.85,
+    });
+  });
+}
+
+function openCrewUnitPickerModal(crewId: string): void {
+  const cr = State.crew.find(c => c.id === crewId);
+  if (!cr) return;
+
+  let modal = document.getElementById('crew-unit-picker-modal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'crew-unit-picker-modal';
+    modal.className = 'acct-modal-backdrop picker-modal-backdrop';
+    document.body.appendChild(modal);
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) modal!.style.display = 'none';
+    });
+  }
+
+  let clsFilter: 'all' | UnitClass = 'all';
+  const rm = CREW_RANK_META[cr.rank] || CREW_RANK_META.common;
+  const role = CREW_ROLE_META[cr.role] || CREW_ROLE_META.crew;
+  const matchLabel = role.matchCls === 'capital' ? '主艦' : (role.matchCls === 'escort' ? '副艦' : '機械人');
+
+  const renderModal = () => {
+    const allUnits = [...State.fleet.capital, ...State.fleet.escort, ...State.fleet.bot];
+    const filteredUnits = clsFilter === 'all' ? allUnits : allUnits.filter(u => u.cls === clsFilter);
+    const unitRenderMap = new Map<string, SpriteUnitLike>();
+
+    const tilesHtml = filteredUnits.map(u => {
+      u.loadOutMeta = ensureLoadOutMeta(u.loadOut, u.loadOutMeta);
+      const st = computeUnitStats(u.cls, u.loadOut, u.loadOutMeta);
+      unitRenderMap.set(u.id, { cls: u.cls, ...st });
+      const curPilot = getUnitPilot(u.id);
+      const isCurrent = cr.assignedUnitId === u.id;
+      const isMatch = u.cls === role.matchCls;
+      const clsTxt = u.cls === 'capital' ? '主' : (u.cls === 'escort' ? '副' : '機');
+      const clsCol = u.cls === 'capital' ? 'var(--cyan)' : (u.cls === 'escort' ? 'var(--green)' : 'var(--amber)');
+      const ratio = u.hpRatio === undefined ? 1 : u.hpRatio;
+      const pct = Math.round(ratio * 100);
+      const curHp = Math.round(st.hp * ratio);
+      const barCol = ratio <= 0.005 ? '#ff3b5c' : (ratio < 0.6 ? '#ffbe3b' : '#38f28d');
+      const topBadge = isCurrent
+        ? `<span style="color:#ffbe3b;font-weight:800;font-size:9px">✓目前</span>`
+        : (isMatch ? `<span style="color:#38f28d;font-weight:700;font-size:9px">適性</span>` : '');
+      const pilotFooter = isCurrent
+        ? `<div class="refit-tile-pilot is-self">目前駐艦</div>`
+        : (curPilot
+            ? `<div class="refit-tile-pilot is-occ" title="目前駕駛：${curPilot.name}">${curPilot.name}</div>`
+            : `<div class="refit-tile-pilot is-free">空位</div>`);
+      return `
+        <button type="button" class="refit-unit-tile ${isCurrent ? 'is-selected-tile' : ''}" data-pick-unit="${u.id}" style="border-top-color:${clsCol}">
+          <div class="refit-tile-head">
+            <span class="refit-tile-cls" style="color:${clsCol}">${clsTxt}</span>
+            ${topBadge}
+          </div>
+          <div class="refit-tile-canvas-wrap">
+            <canvas class="refit-tile-canvas" width="140" height="112" data-unit-thumb="${u.id}"></canvas>
+          </div>
+          <div class="refit-tile-name" title="${u.name}">${u.name}</div>
+          <div class="refit-tile-hp-row">
+            <span>HP</span>
+            <span style="color:${barCol};font-weight:700">${curHp}/${st.hp}</span>
+          </div>
+          <div class="refit-tile-hpbar"><div style="width:${pct}%;background:${barCol}"></div></div>
+          ${pilotFooter}
+        </button>`;
+    }).join('');
+
+    modal!.innerHTML = `
+      <div class="picker-modal-card">
+        <div class="picker-modal-head">
+          <div class="picker-modal-title-wrap">
+            <canvas class="crew-avatar pixelated" width="38" height="38" id="picker-crew-avatar"></canvas>
+            <div>
+              <div class="picker-modal-title">為「${cr.name}」選擇戰鬥單位</div>
+              <div class="picker-modal-sub">
+                <span style="color:${rm.color}">${rm.label}</span> · <span style="color:var(--cyan)">${role.label}</span> · 適性：<b style="color:#38f28d">${matchLabel} +15%</b>
+              </div>
+            </div>
+          </div>
+          <button type="button" id="crew-unit-picker-close" class="px-btn" style="padding:5px 10px;font-size:12px">✕</button>
+        </div>
+        <div class="refit-filter-bar">
+          <button type="button" class="px-btn refit-filter-chip ${clsFilter === 'all' ? 'primary' : ''}" data-upf="all">全部 (${allUnits.length})</button>
+          <button type="button" class="px-btn refit-filter-chip ${clsFilter === 'capital' ? 'primary' : ''}" data-upf="capital">主艦 (${State.fleet.capital.length})</button>
+          <button type="button" class="px-btn refit-filter-chip ${clsFilter === 'escort' ? 'primary' : ''}" data-upf="escort">副艦 (${State.fleet.escort.length})</button>
+          <button type="button" class="px-btn refit-filter-chip ${clsFilter === 'bot' ? 'primary' : ''}" data-upf="bot">機械人 (${State.fleet.bot.length})</button>
+        </div>
+        <div class="picker-modal-body">
+          ${tilesHtml ? `<div class="refit-unit-grid">${tilesHtml}</div>` : '<div class="ok-box" style="text-align:center">此分類暫無已組裝單位。</div>'}
+        </div>
+        ${cr.assignedUnitId ? `
+          <div class="picker-modal-foot">
+            <button type="button" id="crew-unit-unassign" class="px-btn danger" style="width:100%;padding:8px">卸下駐艦（改為待命）</button>
+          </div>` : ''}
+      </div>
+    `;
+
+    const avCv = modal!.querySelector<HTMLCanvasElement>('#picker-crew-avatar');
+    if (avCv) drawCrewAvatarToCanvas(avCv, cr);
+    drawUnitThumbnailsIn(modal!, unitRenderMap);
+
+    modal!.querySelector('#crew-unit-picker-close')?.addEventListener('click', () => {
+      SFX.unlock();
+      SFX.click();
+      modal!.style.display = 'none';
+    });
+
+    modal!.querySelectorAll<HTMLButtonElement>('[data-upf]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        SFX.unlock();
+        SFX.click();
+        clsFilter = (btn.dataset.upf as 'all' | UnitClass) || 'all';
+        renderModal();
+      });
+    });
+
+    modal!.querySelector('#crew-unit-unassign')?.addEventListener('click', () => {
+      SFX.unlock();
+      SFX.click();
+      cr.assignedUnitId = null;
+      toast(`已讓 ${cr.name} 卸下駐艦，改為待命`, 'info');
+      modal!.style.display = 'none';
+      renderCrewPortraits();
       renderHangar();
       Hooks.scheduleAutoSave('crew_assign');
     });
-  });
+
+    modal!.querySelectorAll<HTMLButtonElement>('[data-pick-unit]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        SFX.unlock();
+        const uid = btn.dataset.pickUnit || null;
+        if (!uid) return;
+        const targetUnit = allUnits.find(u => u.id === uid);
+        State.crew.forEach(other => {
+          if (other.id !== cr.id && other.assignedUnitId === uid) other.assignedUnitId = null;
+        });
+        cr.assignedUnitId = uid;
+        SFX.build();
+        toast(`✓ 已指派 ${cr.name} 駐艦「${targetUnit?.name || uid}」`, 'success');
+        modal!.style.display = 'none';
+        renderCrewPortraits();
+        renderHangar();
+        Hooks.scheduleAutoSave('crew_assign');
+      });
+    });
+  };
+
+  renderModal();
+  modal.style.display = 'flex';
+}
+
+function openUnitPilotPickerModal(unitId: string): void {
+  const allUnits = [...State.fleet.capital, ...State.fleet.escort, ...State.fleet.bot];
+  const unit = allUnits.find(u => u.id === unitId);
+  if (!unit) return;
+
+  let modal = document.getElementById('unit-pilot-picker-modal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'unit-pilot-picker-modal';
+    modal.className = 'acct-modal-backdrop picker-modal-backdrop';
+    document.body.appendChild(modal);
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) modal!.style.display = 'none';
+    });
+  }
+
+  let pilotFilter: 'all' | 'match' | 'idle' = 'all';
+  const clsLabel = unit.cls === 'capital' ? '主艦' : (unit.cls === 'escort' ? '副艦' : '機械人');
+  const rankOrd: Record<string, number> = { legendary: 0, epic: 1, rare: 2, common: 3 };
+
+  const renderModal = () => {
+    const curPilot = getUnitPilot(unit.id);
+    const list = State.crew.filter(cr => {
+      const role = CREW_ROLE_META[cr.role] || CREW_ROLE_META.crew;
+      if (pilotFilter === 'match') return role.matchCls === unit.cls;
+      if (pilotFilter === 'idle') return !cr.assignedUnitId || cr.assignedUnitId === unit.id;
+      return true;
+    }).sort((a, b) => {
+      const aCur = a.assignedUnitId === unit.id ? 0 : 1;
+      const bCur = b.assignedUnitId === unit.id ? 0 : 1;
+      if (aCur !== bCur) return aCur - bCur;
+      const aMatch = (CREW_ROLE_META[a.role]?.matchCls === unit.cls) ? 0 : 1;
+      const bMatch = (CREW_ROLE_META[b.role]?.matchCls === unit.cls) ? 0 : 1;
+      if (aMatch !== bMatch) return aMatch - bMatch;
+      const aIdle = !a.assignedUnitId ? 0 : 1;
+      const bIdle = !b.assignedUnitId ? 0 : 1;
+      if (aIdle !== bIdle) return aIdle - bIdle;
+      return (rankOrd[a.rank] ?? 9) - (rankOrd[b.rank] ?? 9);
+    });
+
+    const rowsHtml = list.length === 0
+      ? `<div class="ok-box" style="text-align:center;padding:16px">此篩選條件下暫無可用人員。</div>`
+      : list.map(cr => {
+          const rm = CREW_RANK_META[cr.rank] || CREW_RANK_META.common;
+          const role = CREW_ROLE_META[cr.role] || CREW_ROLE_META.crew;
+          const isCur = cr.assignedUnitId === unit.id;
+          const isMatch = role.matchCls === unit.cls;
+          const otherUnit = (!isCur && cr.assignedUnitId) ? allUnits.find(u => u.id === cr.assignedUnitId) : null;
+          const stateBadge = isCur
+            ? `<span class="pilot-pick-tag is-cur">✓ 目前駕駛</span>`
+            : (otherUnit
+                ? `<span class="pilot-pick-tag is-busy">駐艦：${otherUnit.name}</span>`
+                : `<span class="pilot-pick-tag is-idle">待命中</span>`);
+          return `
+            <button type="button" class="pilot-pick-row ${isCur ? 'is-cur' : ''}" data-pick-pilot="${cr.id}" style="border-left:4px solid ${rm.color}">
+              <canvas class="crew-avatar pixelated" width="44" height="44" data-pilot-pick-av="${cr.id}"></canvas>
+              <div class="pilot-pick-info">
+                <div class="pilot-pick-head">
+                  <b style="color:#fff">${cr.name}</b>
+                  <span class="crew-badge" style="color:${rm.color}">${cr.rank === 'legendary' ? '★ ' : ''}${rm.label}</span>
+                  <span class="crew-badge" style="color:var(--cyan)">${role.label}</span>
+                  ${isMatch ? `<span style="color:#38f28d;font-size:10px;font-weight:700">✓ 適性+15%</span>` : ''}
+                </div>
+                <div class="pilot-pick-stats">攻+${cr.atk}% · 防+${cr.def}% · 速+${cr.spd}% · <span style="color:#ffd166">${cr.skill.name}</span></div>
+                <div class="pilot-pick-foot">${stateBadge}</div>
+              </div>
+            </button>`;
+        }).join('');
+
+    modal!.innerHTML = `
+      <div class="picker-modal-card">
+        <div class="picker-modal-head">
+          <div class="picker-modal-title-wrap">
+            ${gameIconHtml('crew', 24)}
+            <div>
+              <div class="picker-modal-title">更換「${unit.name}」駕駛員</div>
+              <div class="picker-modal-sub">${clsLabel} · 目前：<b>${curPilot ? curPilot.name : '無人操作'}</b></div>
+            </div>
+          </div>
+          <button type="button" id="unit-pilot-picker-close" class="px-btn" style="padding:5px 10px;font-size:12px">✕</button>
+        </div>
+        <div class="refit-filter-bar" style="grid-template-columns:repeat(3,1fr)">
+          <button type="button" class="px-btn refit-filter-chip ${pilotFilter === 'all' ? 'primary' : ''}" data-ppf="all">全部 (${State.crew.length})</button>
+          <button type="button" class="px-btn refit-filter-chip ${pilotFilter === 'match' ? 'primary' : ''}" data-ppf="match">適性推薦</button>
+          <button type="button" class="px-btn refit-filter-chip ${pilotFilter === 'idle' ? 'primary' : ''}" data-ppf="idle">待命中</button>
+        </div>
+        <div class="picker-modal-body pilot-pick-list">${rowsHtml}</div>
+        ${curPilot ? `
+          <div class="picker-modal-foot">
+            <button type="button" id="unit-pilot-unassign" class="px-btn danger" style="width:100%;padding:8px">卸下目前駕駛員（${curPilot.name}）</button>
+          </div>` : ''}
+      </div>
+    `;
+
+    modal!.querySelectorAll<HTMLCanvasElement>('canvas[data-pilot-pick-av]').forEach(cv => {
+      const cr = State.crew.find(c => c.id === cv.dataset.pilotPickAv);
+      if (cr) drawCrewAvatarToCanvas(cv, cr);
+    });
+
+    modal!.querySelector('#unit-pilot-picker-close')?.addEventListener('click', () => {
+      SFX.unlock();
+      SFX.click();
+      modal!.style.display = 'none';
+    });
+
+    modal!.querySelectorAll<HTMLButtonElement>('[data-ppf]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        SFX.unlock();
+        SFX.click();
+        pilotFilter = (btn.dataset.ppf as 'all' | 'match' | 'idle') || 'all';
+        renderModal();
+      });
+    });
+
+    modal!.querySelector('#unit-pilot-unassign')?.addEventListener('click', () => {
+      SFX.unlock();
+      SFX.click();
+      if (curPilot) {
+        curPilot.assignedUnitId = null;
+        toast(`已卸下「${unit.name}」的駕駛員 ${curPilot.name}`, 'info');
+      }
+      modal!.style.display = 'none';
+      renderCrewPortraits();
+      renderHangar();
+      Hooks.scheduleAutoSave('crew_assign');
+    });
+
+    modal!.querySelectorAll<HTMLButtonElement>('[data-pick-pilot]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        SFX.unlock();
+        const cid = btn.dataset.pickPilot;
+        const nextPilot = State.crew.find(c => c.id === cid);
+        if (!nextPilot) return;
+        State.crew.forEach(other => {
+          if (other.id !== nextPilot.id && other.assignedUnitId === unit.id) other.assignedUnitId = null;
+        });
+        nextPilot.assignedUnitId = unit.id;
+        SFX.build();
+        toast(`✓ 「${unit.name}」已更換駕駛員為 ${nextPilot.name}`, 'success');
+        modal!.style.display = 'none';
+        renderCrewPortraits();
+        renderHangar();
+        Hooks.scheduleAutoSave('crew_assign');
+      });
+    });
+  };
+
+  renderModal();
+  modal.style.display = 'flex';
 }
 
 type CrystalTarget =
