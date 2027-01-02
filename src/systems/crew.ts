@@ -1,4 +1,4 @@
-import type { CrewMember, CrewRank, CrewRole, CrewSkill, FleetUnit } from '../types';
+import type { CrewMember, CrewPersonality, CrewRank, CrewRole, CrewSkill, FleetUnit } from '../types';
 import { SFX } from './sfx';
 import { Hooks, State, genUniqueId } from './state';
 import { toast } from './ui';
@@ -15,6 +15,177 @@ export const CREW_ROLE_META: Record<CrewRole, { label: string; matchCls: 'capita
   crew:    { label: '船員', matchCls: 'escort',  short: '副艦適性' },
   pilot:   { label: '駕駛員', matchCls: 'bot',   short: '機械人適性' }
 };
+
+export interface PersonalityMeta {
+  id: CrewPersonality;
+  label: string;
+  color: string;
+  short: string;
+  rangeFactor: number;        // 理想交戰距離倍率（<0.8 前壓近戰，>1.0 後縮遠攻）
+  retreatHpRatio: number;     // 低於此血量比例時主動拉開距離後撤
+  retreatSpeedMult: number;   // 後撤機動倍率
+  moveSpeedMult: number;      // 整體機動推進倍率
+  mainRateMult: number;       // 主武器／近距火力傾向
+  subRateMult: number;        // 副武器／遠距飛彈傾向
+  subRangeMult: number;       // 副武器遠距開火判定倍率
+  targetMode: 'closest' | 'weakest' | 'capital';
+}
+
+export const CREW_PERSONALITY_META: Record<CrewPersonality, PersonalityMeta> = {
+  brave: {
+    id: 'brave', label: '勇猛', color: '#ff5c7a',
+    short: '前壓近戰 · 主砲強攻',
+    rangeFactor: 0.62, retreatHpRatio: 0, retreatSpeedMult: 0.15, moveSpeedMult: 1.12,
+    mainRateMult: 1.14, subRateMult: 0.88, subRangeMult: 1.25, targetMode: 'closest'
+  },
+  timid: {
+    id: 'timid', label: '膽小', color: '#7ec8ff',
+    short: '後縮保命 · 遠程牽制',
+    rangeFactor: 1.14, retreatHpRatio: 0.68, retreatSpeedMult: 1.28, moveSpeedMult: 1.06,
+    mainRateMult: 0.90, subRateMult: 1.26, subRangeMult: 1.55, targetMode: 'closest'
+  },
+  calm: {
+    id: 'calm', label: '冷靜', color: '#38f28d',
+    short: '中距穩守 · 精準收割',
+    rangeFactor: 0.88, retreatHpRatio: 0.32, retreatSpeedMult: 0.72, moveSpeedMult: 1.0,
+    mainRateMult: 1.05, subRateMult: 1.06, subRangeMult: 1.38, targetMode: 'weakest'
+  },
+  reckless: {
+    id: 'reckless', label: '狂熱', color: '#ff9f43',
+    short: '猛烈突進 · 全火力傾瀉',
+    rangeFactor: 0.50, retreatHpRatio: 0, retreatSpeedMult: 0, moveSpeedMult: 1.18,
+    mainRateMult: 1.20, subRateMult: 0.82, subRangeMult: 1.20, targetMode: 'closest'
+  },
+  cautious: {
+    id: 'cautious', label: '謹慎', color: '#5da9ff',
+    short: '低血後撤 · 遠距支援',
+    rangeFactor: 1.04, retreatHpRatio: 0.56, retreatSpeedMult: 1.08, moveSpeedMult: 1.0,
+    mainRateMult: 0.95, subRateMult: 1.18, subRangeMult: 1.48, targetMode: 'closest'
+  },
+  sniper: {
+    id: 'sniper', label: '狙擊', color: '#c77dff',
+    short: '極遠站位 · 點殺主力',
+    rangeFactor: 1.18, retreatHpRatio: 0.45, retreatSpeedMult: 0.95, moveSpeedMult: 0.98,
+    mainRateMult: 0.96, subRateMult: 1.24, subRangeMult: 1.58, targetMode: 'capital'
+  }
+};
+
+export const CREW_PERSONALITY_LIST: CrewPersonality[] = [
+  'brave', 'timid', 'calm', 'reckless', 'cautious', 'sniper'
+];
+
+export const CREW_STAT_BAR_SCALE = 36; // 能力條視覺基準上限（涵蓋傳說潛力上限）
+
+const RANK_CAP_RANGE: Record<CrewRank, { minBonus: number; maxBonus: number; hardCap: number }> = {
+  common:    { minBonus: 3, maxBonus: 12, hardCap: 22 },
+  rare:      { minBonus: 5, maxBonus: 14, hardCap: 28 },
+  epic:      { minBonus: 7, maxBonus: 16, hardCap: 34 },
+  legendary: { minBonus: 9, maxBonus: 18, hardCap: 42 }
+};
+
+function hashCrewSeed(str: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+export function rollCrewPersonality(): CrewPersonality {
+  return CREW_PERSONALITY_LIST[Math.floor(Math.random() * CREW_PERSONALITY_LIST.length)];
+}
+
+export function rollCrewStatCap(baseVal: number, rank: CrewRank, rng: () => number = Math.random): number {
+  const cfg = RANK_CAP_RANGE[rank] || RANK_CAP_RANGE.common;
+  const bonus = cfg.minBonus + Math.floor(rng() * (cfg.maxBonus - cfg.minBonus + 1));
+  return Math.max(baseVal + 2, Math.min(cfg.hardCap, baseVal + bonus));
+}
+
+/** 確保任何新舊人員皆具備性格、個別潛力上限與出戰場次（舊存檔以 ID 穩定推導，唔會跳動） */
+export function ensureCrewTraits(cr: CrewMember): CrewMember {
+  let seed = hashCrewSeed(`${cr.id}|${cr.name}|${cr.rank}`);
+  const nextRand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 0x100000000;
+  };
+  if (!cr.personality || !CREW_PERSONALITY_META[cr.personality]) {
+    cr.personality = CREW_PERSONALITY_LIST[Math.floor(nextRand() * CREW_PERSONALITY_LIST.length)];
+  }
+  if (typeof cr.atkMax !== 'number' || !Number.isFinite(cr.atkMax)) {
+    cr.atkMax = rollCrewStatCap(cr.atk, cr.rank, nextRand);
+  }
+  if (typeof cr.defMax !== 'number' || !Number.isFinite(cr.defMax)) {
+    cr.defMax = rollCrewStatCap(cr.def, cr.rank, nextRand);
+  }
+  if (typeof cr.spdMax !== 'number' || !Number.isFinite(cr.spdMax)) {
+    cr.spdMax = rollCrewStatCap(cr.spd, cr.rank, nextRand);
+  }
+  cr.atkMax = Math.max(cr.atk, Math.round(cr.atkMax));
+  cr.defMax = Math.max(cr.def, Math.round(cr.defMax));
+  cr.spdMax = Math.max(cr.spd, Math.round(cr.spdMax));
+  if (typeof cr.battles !== 'number' || !Number.isFinite(cr.battles) || cr.battles < 0) {
+    cr.battles = 0;
+  }
+  return cr;
+}
+
+export interface CrewGrowthGain {
+  stat: 'atk' | 'def' | 'spd';
+  label: string;
+  from: number;
+  to: number;
+  max: number;
+}
+
+export interface CrewGrowthReport {
+  crewId: string;
+  name: string;
+  battles: number;
+  gains: CrewGrowthGain[];
+}
+
+/** 戰後依參戰場次提升出戰人員能力（各自受個人上限 atkMax/defMax/spdMax 約束） */
+export function applyBattleCrewGrowth(unitIds: string[], victory: boolean): CrewGrowthReport[] {
+  const unitSet = new Set(unitIds);
+  const reports: CrewGrowthReport[] = [];
+  const statDefs: Array<{ stat: 'atk' | 'def' | 'spd'; maxKey: 'atkMax' | 'defMax' | 'spdMax'; label: string }> = [
+    { stat: 'atk', maxKey: 'atkMax', label: '攻' },
+    { stat: 'def', maxKey: 'defMax', label: '防' },
+    { stat: 'spd', maxKey: 'spdMax', label: '速' }
+  ];
+
+  for (const cr of State.crew) {
+    if (!cr.assignedUnitId || !unitSet.has(cr.assignedUnitId)) continue;
+    ensureCrewTraits(cr);
+    cr.battles = (cr.battles || 0) + 1;
+
+    const uncapped = statDefs.filter(d => cr[d.stat] < (cr[d.maxKey] ?? cr[d.stat]));
+    if (uncapped.length === 0) continue;
+
+    // 勝利必升 1 項（35% 機率再升第 2 項）；敗退／討伐出擊每 2 場或 50% 機率升 1 項
+    const rolls = victory
+      ? (uncapped.length > 1 && Math.random() < 0.35 ? 2 : 1)
+      : ((cr.battles % 2 === 0 || Math.random() < 0.5) ? 1 : 0);
+
+    const gains: CrewGrowthGain[] = [];
+    const pool = [...uncapped];
+    for (let r = 0; r < rolls && pool.length > 0; r++) {
+      const idx = Math.floor(Math.random() * pool.length);
+      const pick = pool.splice(idx, 1)[0];
+      const maxVal = cr[pick.maxKey] ?? cr[pick.stat];
+      if (cr[pick.stat] < maxVal) {
+        const from = cr[pick.stat];
+        cr[pick.stat] = Math.min(maxVal, from + 1);
+        gains.push({ stat: pick.stat, label: pick.label, from, to: cr[pick.stat], max: maxVal });
+      }
+    }
+    if (gains.length > 0) {
+      reports.push({ crewId: cr.id, name: cr.name, battles: cr.battles, gains });
+    }
+  }
+  return reports;
+}
 
 export const CREW_SKILLS: CrewSkill[] = [
   { name: '齊射增幅', desc: '砲火傷害 +8%' },
@@ -56,11 +227,19 @@ export function generateCrewCandidate(): CrewMember {
   const skill = pickSkill();
   const skill2 = (rank === 'legendary') ? pickSkill() : null;
   const base = () => Math.round((4 + Math.random() * 6) * rm.mult);
+  const atk = base();
+  const def = base();
+  const spd = base();
   return {
     id: genUniqueId('c'),
     name, gender, rank, role,
     hp: 100,
-    atk: base(), def: base(), spd: base(),
+    atk, def, spd,
+    atkMax: rollCrewStatCap(atk, rank),
+    defMax: rollCrewStatCap(def, rank),
+    spdMax: rollCrewStatCap(spd, rank),
+    personality: rollCrewPersonality(),
+    battles: 0,
     skill,
     skill2,
     color: CREW_SUITS[Math.floor(Math.random() * CREW_SUITS.length)],

@@ -148,6 +148,8 @@ export interface BuildJob {
   timeLeft: number;
 }
 
+export type CrewPersonality = 'brave' | 'timid' | 'calm' | 'reckless' | 'cautious' | 'sniper';
+
 export interface CrewSkill {
   name: string;
   desc: string;
@@ -163,6 +165,11 @@ export interface CrewMember {
   atk: number;
   def: number;
   spd: number;
+  atkMax?: number;
+  defMax?: number;
+  spdMax?: number;
+  personality?: CrewPersonality;
+  battles?: number;
   skill: CrewSkill;
   skill2?: CrewSkill | null;
   color: string;
@@ -355,6 +362,8 @@ export interface Fighter extends SpriteUnitLike {
   target: Fighter | null;
   phase: number;
   alive: boolean;
+  personality?: CrewPersonality;
+  pilotId?: string | null;
 }
 
 export interface BattleOptions {

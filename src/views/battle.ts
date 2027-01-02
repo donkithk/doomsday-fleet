@@ -1,7 +1,15 @@
 import { renderSocketPipsHtml } from '../data/crystals';
 import { RARITY_META, rollRandomPart } from '../data/parts';
 import { RAID_ENTRY_ENERGY, RAID_SORTIE_DURATION_SEC, RAID_TIER_SPECS } from '../data/raids';
-import { CREW_RANK_META, addCrewCandidate } from '../systems/crew';
+import {
+  CREW_PERSONALITY_META,
+  CREW_RANK_META,
+  CREW_ROLE_META,
+  addCrewCandidate,
+  applyBattleCrewGrowth,
+  ensureCrewTraits,
+  getUnitPilot
+} from '../systems/crew';
 import { drawUnit3D } from '../systems/models3d';
 import { formatDurationMs } from '../systems/outpost';
 import {
@@ -275,6 +283,22 @@ function spawnBattleEntities(sourceUnits: FleetUnit[], enemyLevel: number): void
     if (ratio <= 0.005) return; // 0 血停擺單位暫時無法出擊
     const st = computeUnitStats(u.cls, u.loadOut, u.loadOutMeta);
     const f = makeFighter(u, st, 'ally', x, y);
+    const pilot = Battle.useMaxPreset ? null : getUnitPilot(u.id);
+    if (pilot) {
+      ensureCrewTraits(pilot);
+      const roleMeta = CREW_ROLE_META[pilot.role];
+      const matchMult = (roleMeta && roleMeta.matchCls === u.cls) ? 1.15 : 1.0;
+      const atkBonus = ((pilot.atk || 0) * matchMult) / 100;
+      const defBonus = ((pilot.def || 0) * matchMult) / 100;
+      const spdBonus = ((pilot.spd || 0) * matchMult) / 100;
+      f.damage = Math.max(1, Math.round(f.damage * (1 + atkBonus)));
+      if (f.subDamage > 0) f.subDamage = Math.max(1, Math.round(f.subDamage * (1 + atkBonus)));
+      f.armor = Math.round(f.armor + Math.max(1, f.armor * defBonus));
+      f.maxHp = Math.round(f.maxHp * (1 + defBonus * 0.4));
+      f.speed = Math.round(f.speed * (1 + spdBonus));
+      f.personality = pilot.personality;
+      f.pilotId = pilot.id;
+    }
     f.hp = Math.max(1, Math.round(f.maxHp * ratio));
     Battle.allies.push(f);
   };
@@ -491,15 +515,41 @@ export function closeBattle(): void {
   }
 }
 
-function findTarget(u: { x: number; y: number }, list: Fighter[], preferBoss = false): Fighter | null {
+function findTarget(
+  u: { x: number; y: number },
+  list: Fighter[],
+  preferBoss = false,
+  targetMode: 'closest' | 'weakest' | 'capital' = 'closest'
+): Fighter | null {
   if (preferBoss) {
     const boss = list.find(e => e.alive && e.id === RAID_BOSS_FIGHTER_ID);
     if (boss) return boss;
   }
+  const alive = list.filter(e => e.alive);
+  if (alive.length === 0) return null;
+  if (targetMode === 'weakest') {
+    let best = alive[0];
+    let bestScore = best.hp / Math.max(1, best.maxHp);
+    for (const e of alive) {
+      const score = e.hp / Math.max(1, e.maxHp);
+      if (score < bestScore) { bestScore = score; best = e; }
+    }
+    return best;
+  }
+  if (targetMode === 'capital') {
+    const prio = alive.filter(e => e.cls === 'capital');
+    const pool = prio.length ? prio : (alive.filter(e => e.cls === 'escort').length ? alive.filter(e => e.cls === 'escort') : alive);
+    let best = pool[0];
+    let bestD = Math.hypot(best.x - u.x, best.y - u.y);
+    for (const e of pool) {
+      const d = Math.hypot(e.x - u.x, e.y - u.y);
+      if (d < bestD) { bestD = d; best = e; }
+    }
+    return best;
+  }
   let best: Fighter | null = null;
   let bestD = Infinity;
-  for (const e of list) {
-    if (!e.alive) continue;
+  for (const e of alive) {
     const d = Math.hypot(e.x - u.x, e.y - u.y);
     if (d < bestD) { bestD = d; best = e; }
   }
@@ -603,8 +653,11 @@ function stepBattle(dt: number): void {
     for (const u of team) {
       if (!u.alive) continue;
       if (u.regen > 0 && u.hp < u.maxHp) u.hp = Math.min(u.maxHp, u.hp + u.regen * dt);
+      const ai = u.personality ? CREW_PERSONALITY_META[u.personality] : null;
       const preferBoss = Battle.mode === 'raid' && u.team === 'ally' && u.cls !== 'bot';
-      if (!u.target || !u.target.alive) u.target = findTarget(u, foes, preferBoss);
+      if (!u.target || !u.target.alive) {
+        u.target = findTarget(u, foes, preferBoss, ai ? ai.targetMode : 'closest');
+      }
       const t = u.target;
       if (!t) continue;
 
@@ -612,7 +665,9 @@ function stepBattle(dt: number): void {
       const dy = t.y - u.y;
       const dist = Math.hypot(dx, dy) || 1;
       const effRange = t.id === RAID_BOSS_FIGHTER_ID ? u.range + 65 : u.range;
-      const desiredDist = effRange * 0.88;
+      const isMelee = u.weaponType === 'melee' || u.weaponStyle === 'saber';
+      const baseRangeFactor = isMelee ? 0.55 : (ai ? ai.rangeFactor : 0.88);
+      const desiredDist = Math.max(36, effRange * baseRangeFactor);
 
       // 平滑轉向目標（主艦保持穩重斜角，副艦與機械人靈活瞄準）
       let aimAngle = Math.atan2(dy, dx);
@@ -628,23 +683,32 @@ function stepBattle(dt: number): void {
       while (hDiff < -Math.PI) hDiff += Math.PI * 2;
       u.heading += hDiff * Math.min(1, dt * (u.cls === 'capital' ? 3.5 : 7.5));
 
-      // 陣型移動
-      const moveSpd = u.speed * 0.9;
-      if (dist > desiredDist) {
+      // 性格影響陣型移動（勇猛／狂熱前壓近戰；膽小／謹慎／狙擊拉開距離或低血後撤）
+      const moveSpd = u.speed * 0.9 * (ai ? ai.moveSpeedMult : 1);
+      const hpRatio = u.hp / Math.max(1, u.maxHp);
+      const wantsRetreat = !!(ai && ai.retreatHpRatio > 0 && hpRatio < ai.retreatHpRatio && dist < effRange * 1.18);
+      if (wantsRetreat) {
+        u.x -= (dx / dist) * moveSpd * Math.max(0.65, ai.retreatSpeedMult) * dt;
+        u.y += Math.sin(Battle.elapsed * 3.1 + u.phase) * 14 * dt;
+      } else if (dist > desiredDist) {
         u.x += (dx / dist) * moveSpd * dt;
         u.y += (dy / dist) * moveSpd * dt;
-      } else if (dist < desiredDist * 0.6 && u.cls !== 'bot') {
-        u.x -= (dx / dist) * moveSpd * 0.45 * dt;
+      } else if (dist < desiredDist * 0.65 && (u.cls !== 'bot' || (ai && ai.retreatSpeedMult >= 0.9))) {
+        const backMult = ai ? ai.retreatSpeedMult : 0.45;
+        if (backMult > 0) {
+          u.x -= (dx / dist) * moveSpd * backMult * dt;
+        }
       }
       // 微幅擺動避免重疊僵直
       u.y += Math.sin(Battle.elapsed * 2.2 + u.phase) * 10 * dt;
       u.x = Math.max(18, Math.min(Battle.width - 18, u.x));
       u.y = Math.max(30, Math.min(Battle.height - 20, u.y));
 
-      // 主武器開火（依 weaponStyle / weaponType 發射對應彈藥與光束特效）
+      // 主武器開火（勇猛／狂熱近距與主砲更積極；膽小／狙擊偏向遠距副武）
       u.cdMain -= dt;
       if (u.cdMain <= 0 && dist <= effRange * 1.15) {
-        u.cdMain = Math.max(0.24, 1 / u.fireRate);
+        const mainRate = u.fireRate * (ai ? ai.mainRateMult : 1);
+        u.cdMain = Math.max(0.22, 1 / Math.max(0.2, mainRate));
         const ws = u.weaponStyle || '';
         if (ws === 'rocket_pod' || ws === 'bazooka' || u.weaponType === 'rocket') {
           // 實體火箭彈（多管火箭巢 2 發齊射 / 肩扛火箭筒 1 發重型火箭）
@@ -774,11 +838,13 @@ function stepBattle(dt: number): void {
         }
       }
 
-      // 副武器 & 浮游感應砲 (追蹤飛彈 / 魚雷 / 榴彈 / 電弧 / 浮游砲 / 防空)
+      // 副武器 & 浮游感應砲 (追蹤飛彈 / 魚雷 / 榴彈 / 電弧 / 浮游砲 / 防空；膽小／謹慎／狙擊更愛用遠程副武)
       if (u.subDamage > 0 && u.subRate > 0) {
         u.cdSub -= dt;
-        if (u.cdSub <= 0 && dist <= u.range * 1.35) {
-          u.cdSub = 1 / u.subRate;
+        const subRangeMult = ai ? ai.subRangeMult : 1.35;
+        if (u.cdSub <= 0 && dist <= u.range * subRangeMult) {
+          const subRate = u.subRate * (ai ? ai.subRateMult : 1);
+          u.cdSub = Math.max(0.26, 1 / Math.max(0.15, subRate));
           const sws = u.subWeaponStyle || '';
           const gs = u.gadgetStyle || '';
           if (u.subType === 'missile') {
@@ -1662,6 +1728,8 @@ function setResultCardTheme(theme: 'none' | 'victory' | 'defeat' | 'sortie'): vo
 
 async function finishRaidSortie(reason: 'defeated' | 'timeout_60s' | 'wiped' | 'raid_expired'): Promise<void> {
   persistFleetDamage();
+  const raidGrowth = applyBattleCrewGrowth(Battle.allies.map(a => a.id), reason === 'defeated');
+  const raidGrowthHtml = formatCrewGrowthHtml(raidGrowth);
   const raidId = Battle.raidId;
   const pending = Battle.raidPendingSyncDamage;
   Battle.raidPendingSyncDamage = 0;
@@ -1702,6 +1770,7 @@ async function finishRaidSortie(reason: 'defeated' | 'timeout_60s' | 'wiped' | '
     list.innerHTML = `
       <div style="color:#38f28d">本輪對 Boss 輸出：<b>${Battle.raidSessionDamage.toLocaleString()}</b></div>
       <div style="color:#00e5ff">本場累計總貢獻：<b>${raid.myDamage.toLocaleString()}</b>（參戰艦隊 ${Math.max(1, raid.totalPlayers)}）</div>
+      ${raidGrowthHtml}
       ${canClaim
         ? `<button type="button" id="res-claim-raid-btn" class="px-btn success" style="margin-top:6px;padding:7px;font-size:11px;width:100%">🎁 領取討伐戰利品（技術晶石＋高稀有零件）</button>`
         : `<div style="color:var(--text-dim);margin-top:4px">${raid.claimed ? '✓ 已領取是次討伐獎勵' : '未造成有效傷害'}</div>`}
@@ -1755,8 +1824,22 @@ async function finishRaidSortie(reason: 'defeated' | 'timeout_60s' | 'wiped' | '
   `;
 }
 
+function formatCrewGrowthHtml(reports: ReturnType<typeof applyBattleCrewGrowth>): string {
+  if (!reports.length) return '';
+  const items = reports.slice(0, 6).map(r => {
+    const gTxt = r.gains.map(g => `${g.label}+1%(${g.to}/${g.max}%)`).join(' ');
+    return `${r.name} ${gTxt}`;
+  }).join(' · ');
+  const extra = reports.length > 6 ? ` 等 ${reports.length} 人` : '';
+  return `<div style="color:#ffd166">🌟 人員實戰成長：${items}${extra}</div>`;
+}
+
 function showBattleResult(victory: boolean): void {
   persistFleetDamage();
+  const crewGrowth = !Battle.useMaxPreset
+    ? applyBattleCrewGrowth(Battle.allies.map(a => a.id), victory)
+    : [];
+  const growthHtml = formatCrewGrowthHtml(crewGrowth);
   const modal = document.getElementById('battle-result-modal');
   const title = document.getElementById('res-title');
   const sub = document.getElementById('res-subtitle');
@@ -1813,6 +1896,7 @@ function showBattleResult(victory: boolean): void {
         <div style="color:#9ad1ff">⬡ 金屬物資 +${metalGain}</div>
         <div style="color:var(--amber)">⚡ 能量補給 +${energyGain}</div>
         ${expGain > 0 ? `<div style="color:#00e5ff">🔬 科技經驗 +${expGain} EXP</div>` : ''}
+        ${growthHtml}
         ${rescuedCrew ? `<div style="color:${CREW_RANK_META[rescuedCrew.rank].color}">👨‍🚀 營救人員：[${CREW_RANK_META[rescuedCrew.rank].label}] ${rescuedCrew.name}（已入候補名單）</div>` : ''}
         ${drops.map(({ part: p, inst }) => `<div style="color:${RARITY_META[p.rarity].color}">📦 掉落部件：[${RARITY_META[p.rarity].label}] ${p.name} ${renderSocketPipsHtml(inst)}</div>`).join('')}
       `;
@@ -1830,7 +1914,7 @@ function showBattleResult(victory: boolean): void {
     title.textContent = '艦隊受創撤離';
     title.style.color = 'var(--red)';
     sub.textContent = '建議前往「艦隊編組」強化部件或增加編制';
-    list.innerHTML = `<div style="color:var(--text-dim)">已啟動緊急躍遷脫離戰場。受損單位需前往「補給站」維修，或等待隨時間自動修復（0→100% 約 30 分鐘）。</div>`;
+    list.innerHTML = `${growthHtml}<div style="color:var(--text-dim)">已啟動緊急躍遷脫離戰場。受損單位需前往「補給站」維修，或等待隨時間自動修復（0→100% 約 30 分鐘）。</div>`;
   }
 }
 

@@ -3498,6 +3498,51 @@ canvas.pixelated {
   background: rgba(0, 229, 255, 0.1);
 }
 
+/* =========================================================
+ * 人員性格徽章 ＋ 潛力上限雙色能力條
+ * ========================================================= */
+.sbar-track {
+  position: relative;
+}
+.sbar-potential {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background-color: var(--pot-col, #5da9ff);
+  opacity: 0.28;
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(0, 0, 0, 0.42) 0px,
+    rgba(0, 0, 0, 0.42) 2px,
+    transparent 2px,
+    transparent 5px
+  );
+  border-right: 1px solid rgba(255, 255, 255, 0.35);
+  pointer-events: none;
+}
+.sbar-cap-num {
+  color: #7c97be;
+  font-weight: 600;
+  font-size: 0.88em;
+}
+.crew-pers-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 5px;
+  border-radius: 2px;
+  font-size: 10px;
+  font-weight: 800;
+  border: 1px solid currentColor;
+  background: rgba(7, 15, 32, 0.78);
+}
+.crew-pers-hint {
+  font-size: 10.5px;
+  color: #9bb5d8;
+  margin-top: 2px;
+}
+
+
 
 
 
