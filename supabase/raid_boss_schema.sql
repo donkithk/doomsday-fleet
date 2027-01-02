@@ -54,6 +54,9 @@ CREATE POLICY "raid_contributions_read_all"
   TO authenticated, anon
   USING (true);
 
+GRANT SELECT ON public.raid_bosses TO authenticated, anon;
+GRANT SELECT ON public.raid_contributions TO authenticated, anon;
+
 -- 4. RPC：首次遭遇／開啟時建立共享 Boss（啟動 10 分鐘倒數）並回傳最新狀態
 CREATE OR REPLACE FUNCTION public.raid_spawn_or_get(
   p_id text,

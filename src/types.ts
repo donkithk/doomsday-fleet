@@ -276,6 +276,7 @@ export interface RaidBossState {
   totalPlayers: number;
   contributors?: RaidContributor[];
   isTest?: boolean;
+  serverUpdatedAt?: number | null;
 }
 
 export interface GameState {

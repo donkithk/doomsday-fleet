@@ -132,13 +132,15 @@ function recordRaidRemoteError(err: { code?: string; message?: string; status?: 
   return true;
 }
 
-function mergeBossRowIntoMap(byId: Map<string, RaidBossState>, row: Record<string, unknown>, now: number): RaidBossState | null {
+function mergeBossRowIntoMap(byId: Map<string, RaidBossState>, row: Record<string, unknown>, now: number, isRealtime = false): RaidBossState | null {
   const id = String(row.id || '');
   if (!id) return null;
   const expiresAt = row.expires_at ? new Date(String(row.expires_at)).getTime() : null;
   const startedAt = row.started_at ? new Date(String(row.started_at)).getTime() : null;
   const defeatedAt = row.defeated_at ? new Date(String(row.defeated_at)).getTime() : null;
+  const serverUpdatedAt = row.updated_at ? new Date(String(row.updated_at)).getTime() : null;
   const tier = (Math.max(1, Math.min(3, Number(row.tier || 1)))) as RaidTier;
+  const nextStatus = (row.status as RaidBossState['status']) || 'active';
   let target = byId.get(id);
   if (!target) {
     target = {
@@ -149,7 +151,7 @@ function mergeBossRowIntoMap(byId: Map<string, RaidBossState>, row: Record<strin
       r: Number(row.r ?? 0),
       maxHp: Number(row.max_hp ?? RAID_TIER_SPECS[tier].maxHp),
       hp: Number(row.hp ?? RAID_TIER_SPECS[tier].maxHp),
-      status: (row.status as RaidBossState['status']) || 'active',
+      status: nextStatus,
       startedAt,
       expiresAt,
       defeatedAt,
@@ -157,10 +159,18 @@ function mergeBossRowIntoMap(byId: Map<string, RaidBossState>, row: Record<strin
       mySorties: 0,
       claimed: false,
       totalPlayers: 0,
-      isTest: id.startsWith('raid_test')
+      isTest: id.startsWith('raid_test'),
+      serverUpdatedAt
     };
     byId.set(id, target);
   } else {
+    // 忽略較舊且亂序到達嘅 Realtime 推播，避免將已擊破嘅 Boss 覆蓋回 active
+    if (target.serverUpdatedAt && serverUpdatedAt && serverUpdatedAt < target.serverUpdatedAt) {
+      return target;
+    }
+    if (isRealtime && target.status === 'defeated' && nextStatus === 'active') {
+      return target;
+    }
     // 伺服器權威狀態直接覆蓋本地快取（避免兩部手機各自保留舊血量）
     target.hp = Number(row.hp ?? target.hp);
     target.maxHp = Number(row.max_hp ?? target.maxHp);
@@ -168,6 +178,7 @@ function mergeBossRowIntoMap(byId: Map<string, RaidBossState>, row: Record<strin
     target.startedAt = startedAt ?? target.startedAt;
     target.expiresAt = expiresAt ?? target.expiresAt;
     target.defeatedAt = defeatedAt ?? target.defeatedAt;
+    target.serverUpdatedAt = serverUpdatedAt ?? target.serverUpdatedAt;
     if (typeof row.q === 'number') target.q = row.q;
     if (typeof row.r === 'number') target.r = row.r;
   }
@@ -194,7 +205,7 @@ function ensureRaidRealtime(): void {
           const byId = new Map<string, RaidBossState>(State.raidBosses.map(r => [r.id, r]));
           const prev = byId.get(String(row.id));
           const prevStatus = prev?.status;
-          const updated = mergeBossRowIntoMap(byId, row, Date.now());
+          const updated = mergeBossRowIntoMap(byId, row, Date.now(), true);
           if (!updated) return;
           if (updated.status === 'defeated' || updated.hp <= 0) {
             markRaidDefeatedLocal(updated.id, updated.defeatedAt || Date.now());
@@ -506,6 +517,7 @@ export async function activateOrFetchRaid(raid: RaidBossState): Promise<RaidBoss
           raid.startedAt = row.started_at ? new Date(String(row.started_at)).getTime() : now;
           raid.expiresAt = row.expires_at ? new Date(String(row.expires_at)).getTime() : (now + RAID_ACTIVE_DURATION_MS);
           raid.defeatedAt = row.defeated_at ? new Date(String(row.defeated_at)).getTime() : null;
+          raid.serverUpdatedAt = row.updated_at ? new Date(String(row.updated_at)).getTime() : raid.serverUpdatedAt;
           raidSyncStatus = 'cloud';
           raidSyncError = '';
           ensureRaidRealtime();
@@ -749,18 +761,26 @@ export interface RaidRewardOutcome {
  */
 export async function claimRaidReward(raid: RaidBossState): Promise<RaidRewardOutcome> {
   const spec = RAID_TIER_SPECS[raid.tier];
-  if (raid.status !== 'defeated') {
-    return { ok: false, error: 'Boss 尚未擊破', tier: raid.tier, bossName: raid.name, rank: 0, damageShare: 0, gotRankBonus: false, crystals: [], metal: 0, coins: 0, exp: 0 };
-  }
-  if (raid.claimed) {
-    return { ok: false, error: '已領取過此討伐獎勵', tier: raid.tier, bossName: raid.name, rank: 0, damageShare: 0, gotRankBonus: false, crystals: [], metal: 0, coins: 0, exp: 0 };
-  }
-  if (raid.myDamage <= 0) {
-    return { ok: false, error: '未有參與輸出記錄', tier: raid.tier, bossName: raid.name, rank: 0, damageShare: 0, gotRankBonus: false, crystals: [], metal: 0, coins: 0, exp: 0 };
-  }
+  const emptyFail = (error: string): RaidRewardOutcome => ({
+    ok: false,
+    error,
+    tier: raid.tier,
+    bossName: raid.name,
+    rank: 0,
+    damageShare: 0,
+    gotRankBonus: false,
+    crystals: [],
+    metal: 0,
+    coins: 0,
+    exp: 0
+  });
+  if (raid.claimed) return emptyFail('已領取過此討伐獎勵');
+  if (raid.myDamage <= 0) return emptyFail('未有參與輸出記錄');
 
   let rank = 1;
   let damageShare = 1;
+  let verifiedCloudClaim = false;
+  let signedInUser = false;
   const sb = canAttemptRemote() ? getSupabaseClient() : null;
   if (sb) {
     try {
@@ -768,6 +788,8 @@ export async function claimRaidReward(raid: RaidBossState): Promise<RaidRewardOu
       if (!user) {
         raidSyncStatus = 'local_not_signed_in';
       } else {
+        signedInUser = true;
+        // 已登入時直接以伺服器 RPC 為準，避免本地快取 status 尚未同步而被「Boss 尚未擊破」誤擋
         const res = await sb.rpc('raid_claim_reward', { p_raid_id: raid.id });
         if (res.error) {
           recordRaidRemoteError(res.error);
@@ -792,20 +814,36 @@ export async function claimRaidReward(raid: RaidBossState): Promise<RaidRewardOu
               Hooks.updateMapHUD();
             }
             const zhMsg = RAID_ERROR_ZH[errCode] || errCode || '領取失敗';
-            return { ok: false, error: zhMsg, tier: raid.tier, bossName: raid.name, rank: 0, damageShare: 0, gotRankBonus: false, crystals: [], metal: 0, coins: 0, exp: 0 };
+            return emptyFail(zhMsg);
           }
+          raid.status = 'defeated';
+          raid.hp = 0;
           rank = Math.max(1, Number(d.rank || 1));
           damageShare = Number(d.damage_share ?? 1);
+          verifiedCloudClaim = true;
         }
       }
     } catch (e) {
       raidSyncStatus = 'error';
       raidSyncError = e instanceof Error ? e.message : String(e);
     }
-  } else if (raid.contributors && raid.contributors.length > 0) {
-    const total = raid.contributors.reduce((s, c) => s + c.damage, 0) || raid.myDamage;
-    damageShare = Math.min(1, raid.myDamage / Math.max(1, total));
-    rank = raid.contributors.filter(c => c.damage > raid.myDamage).length + 1;
+  }
+
+  // 若玩家已登入雲端但領獎 RPC 失敗（且非缺少資料表），切勿誤發本地假獎勵或提早移除 Boss
+  if (signedInUser && !verifiedCloudClaim && raidSyncStatus !== 'local_no_table') {
+    return emptyFail(`雲端領獎同步失敗，請稍後重試（${raidSyncError || '網絡異常'}）`);
+  }
+
+  // 純離線／未登入／尚未建表模式才檢查本地擊破狀態
+  if (!verifiedCloudClaim) {
+    if (raid.status !== 'defeated') {
+      return emptyFail('Boss 尚未擊破');
+    }
+    if (raid.contributors && raid.contributors.length > 0) {
+      const total = raid.contributors.reduce((s, c) => s + c.damage, 0) || raid.myDamage;
+      damageShare = Math.min(1, raid.myDamage / Math.max(1, total));
+      rank = raid.contributors.filter(c => c.damage > raid.myDamage).length + 1;
+    }
   }
 
   const gotRankBonus = rank <= RAID_TOP_RANK_THRESHOLD || damageShare >= RAID_SHARE_BONUS_THRESHOLD;
