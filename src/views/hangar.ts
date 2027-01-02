@@ -20,12 +20,15 @@ import {
 } from '../data/parts';
 import { TECH_BY_ID, TECH_DEFS, getLevelUpTasks } from '../data/techTree';
 import {
+  CREW_PERSONALITY_META,
   CREW_POOL_MAX,
   CREW_RANK_META,
   CREW_ROLE_META,
+  CREW_STAT_BAR_SCALE,
   addCrewCandidate,
   autoAssignIdleCrew,
   drawCrewAvatarToCanvas,
+  ensureCrewTraits,
   getUnitPilot,
   renderCrewPortraits
 } from '../systems/crew';
@@ -61,7 +64,7 @@ import {
   socketCrystal,
   unsocketCrystal
 } from '../systems/state';
-import { getUnitStatCaps, renderStatBar, toast, updateTopHUD } from '../systems/ui';
+import { getUnitStatCaps, renderPotentialStatBar, renderStatBar, toast, updateTopHUD } from '../systems/ui';
 import type { LoadOut, LoadOutMeta, Part, PartInstance, SlotKey, SpriteUnitLike, UnitClass } from '../types';
 
 /* =========================================================
@@ -667,8 +670,10 @@ function renderHangarRefit(container: HTMLElement): void {
                 <button type="button" id="unit-change-pilot-btn" class="px-btn amber unit-pilot-btn">指派駕駛員</button>
               `;
             }
+            ensureCrewTraits(curPilot);
             const rm = CREW_RANK_META[curPilot.rank] || CREW_RANK_META.common;
             const role = CREW_ROLE_META[curPilot.role] || CREW_ROLE_META.crew;
+            const pers = CREW_PERSONALITY_META[curPilot.personality || 'calm'];
             const isMatch = editing.cls === role.matchCls;
             return `
               <canvas class="crew-avatar pixelated" width="44" height="44" data-unit-pilot-avatar="${curPilot.id}"></canvas>
@@ -677,9 +682,10 @@ function renderHangarRefit(container: HTMLElement): void {
                   <b>${curPilot.name}</b>
                   <span class="crew-badge" style="color:${rm.color}">${curPilot.rank === 'legendary' ? '★ ' : ''}${rm.label}</span>
                   <span class="crew-badge" style="color:var(--cyan)">${role.label}</span>
+                  <span class="crew-pers-badge" style="color:${pers.color}">性格：${pers.label}</span>
                   ${isMatch ? `<span style="color:#38f28d;font-size:10px;font-weight:700">✓ 適性+15%</span>` : ''}
                 </div>
-                <div class="unit-pilot-sub">攻+${curPilot.atk}% · 防+${curPilot.def}% · 速+${curPilot.spd}% · <span style="color:#ffd166">${curPilot.skill.name}</span></div>
+                <div class="unit-pilot-sub">攻+${curPilot.atk}/${curPilot.atkMax}% · 防+${curPilot.def}/${curPilot.defMax}% · 速+${curPilot.spd}/${curPilot.spdMax}% · <span style="color:#ffd166">${curPilot.skill.name}</span></div>
               </div>
               <button type="button" id="unit-change-pilot-btn" class="px-btn primary unit-pilot-btn">更換駕駛員</button>
             `;
@@ -1131,8 +1137,10 @@ function renderHangarCrew(container: HTMLElement): void {
   const poolHtml = State.crewPool.length === 0
     ? `<div class="ok-box" style="flex-shrink:0;font-size:10px;color:var(--text-dim)">候補名單目前為空，每 10 分鐘自動招募一位新成員。</div>`
     : State.crewPool.map(cr => {
+        ensureCrewTraits(cr);
         const rm = CREW_RANK_META[cr.rank];
         const role = CREW_ROLE_META[cr.role];
+        const pers = CREW_PERSONALITY_META[cr.personality || 'calm'];
         return `
             <div class="crew-pool-card ${cr.rank === 'legendary' ? 'legendary-card' : ''}" style="border-color:${rm.color}">
               <div class="crew-pool-top">
@@ -1142,11 +1150,12 @@ function renderHangarCrew(container: HTMLElement): void {
                     <b style="color:#fff;font-size:11px">${cr.name}</b><span style="font-size:9.5px;color:${cr.gender === 'female' ? '#ff8cb8' : '#7ec8ff'}">${cr.gender === 'female' ? '♀' : '♂'}</span>
                     <span class="crew-badge" style="color:${rm.color}">${cr.rank === 'legendary' ? '★ ' : ''}${rm.label}</span>
                     <span class="crew-badge" style="color:var(--cyan)">${role.label}（${role.short}）</span>
+                    <span class="crew-pers-badge" style="color:${pers.color}">性格：${pers.label}</span>
                   </div>
                   <div class="sbar-grid cols-3" style="margin-top:3px">
-                    ${renderStatBar('攻', cr.atk, 26, '#ff5c7a', '+' + cr.atk + '%')}
-                    ${renderStatBar('防', cr.def, 26, '#38f28d', '+' + cr.def + '%')}
-                    ${renderStatBar('速', cr.spd, 26, '#00e5ff', '+' + cr.spd + '%')}
+                    ${renderPotentialStatBar('攻', cr.atk, cr.atkMax ?? cr.atk, CREW_STAT_BAR_SCALE, '#ff5c7a')}
+                    ${renderPotentialStatBar('防', cr.def, cr.defMax ?? cr.def, CREW_STAT_BAR_SCALE, '#38f28d')}
+                    ${renderPotentialStatBar('速', cr.spd, cr.spdMax ?? cr.spd, CREW_STAT_BAR_SCALE, '#00e5ff')}
                   </div>
                   <div class="crew-meta-line" style="margin-top:2px">${cr.rank === 'legendary' && cr.skill2
                     ? `<span class="legend-skill-tag">✦ ${cr.skill.name}（${cr.skill.desc}）</span><span class="legend-skill-tag">✦ ${cr.skill2.name}（${cr.skill2.desc}）</span>`
@@ -1174,8 +1183,10 @@ function renderHangarCrew(container: HTMLElement): void {
     return (rankOrd[a.rank] ?? 9) - (rankOrd[b.rank] ?? 9);
   });
   const rosterHtml = filteredRoster.map(cr => {
+    ensureCrewTraits(cr);
     const rm = CREW_RANK_META[cr.rank] || CREW_RANK_META.common;
     const role = CREW_ROLE_META[cr.role] || CREW_ROLE_META.crew;
+    const pers = CREW_PERSONALITY_META[cr.personality || 'calm'];
     const assignedUnit = allUnits.find(u => u.id === cr.assignedUnitId);
     const isMatch = assignedUnit && assignedUnit.cls === role.matchCls;
     const assignedClsLabel = assignedUnit
@@ -1190,16 +1201,17 @@ function renderHangarCrew(container: HTMLElement): void {
                 <b style="color:#fff;font-size:11px">${cr.name}</b><span style="font-size:9.5px;color:${cr.gender === 'female' ? '#ff8cb8' : '#7ec8ff'}">${cr.gender === 'female' ? '♀' : '♂'}</span>
                 <span class="crew-badge" style="color:${rm.color}">${cr.rank === 'legendary' ? '★ ' : ''}${rm.label}</span>
                 <span class="crew-badge" style="color:var(--cyan)">${role.label}</span>
+                <span class="crew-pers-badge" style="color:${pers.color}">性格：${pers.label}</span>
                 ${isMatch ? `<span style="color:#38f28d;font-size:9px">✓ 適性+15%</span>` : ''}
               </div>
               <div class="sbar-grid cols-3" style="margin-top:3px">
-                    ${renderStatBar('攻', cr.atk, 26, '#ff5c7a', '+' + cr.atk + '%')}
-                    ${renderStatBar('防', cr.def, 26, '#38f28d', '+' + cr.def + '%')}
-                    ${renderStatBar('速', cr.spd, 26, '#00e5ff', '+' + cr.spd + '%')}
+                    ${renderPotentialStatBar('攻', cr.atk, cr.atkMax ?? cr.atk, CREW_STAT_BAR_SCALE, '#ff5c7a')}
+                    ${renderPotentialStatBar('防', cr.def, cr.defMax ?? cr.def, CREW_STAT_BAR_SCALE, '#38f28d')}
+                    ${renderPotentialStatBar('速', cr.spd, cr.spdMax ?? cr.spd, CREW_STAT_BAR_SCALE, '#00e5ff')}
                   </div>
                   <div class="crew-meta-line" style="margin-top:2px">${cr.rank === 'legendary' && cr.skill2
                     ? `<span class="legend-skill-tag">✦ ${cr.skill.name}（${cr.skill.desc}）</span><span class="legend-skill-tag">✦ ${cr.skill2.name}（${cr.skill2.desc}）</span>`
-                    : `技能：<span style="color:#ffd166">${cr.skill.name}</span>（${cr.skill.desc}）`}</div>
+                    : `技能：<span style="color:#ffd166">${cr.skill.name}</span>（${cr.skill.desc}）`} · <span style="color:var(--text-dim)">實戰 ${cr.battles || 0} 場</span></div>
             </div>
           </div>
           <div class="crew-actions">
@@ -1540,8 +1552,10 @@ function openUnitPilotPickerModal(unitId: string): void {
     const rowsHtml = list.length === 0
       ? `<div class="ok-box" style="text-align:center;padding:16px">此篩選條件下暫無可用人員。</div>`
       : list.map(cr => {
+          ensureCrewTraits(cr);
           const rm = CREW_RANK_META[cr.rank] || CREW_RANK_META.common;
           const role = CREW_ROLE_META[cr.role] || CREW_ROLE_META.crew;
+          const pers = CREW_PERSONALITY_META[cr.personality || 'calm'];
           const isCur = cr.assignedUnitId === unit.id;
           const isMatch = role.matchCls === unit.cls;
           const otherUnit = (!isCur && cr.assignedUnitId) ? allUnits.find(u => u.id === cr.assignedUnitId) : null;
@@ -1558,9 +1572,10 @@ function openUnitPilotPickerModal(unitId: string): void {
                   <b style="color:#fff">${cr.name}</b>
                   <span class="crew-badge" style="color:${rm.color}">${cr.rank === 'legendary' ? '★ ' : ''}${rm.label}</span>
                   <span class="crew-badge" style="color:var(--cyan)">${role.label}</span>
+                  <span class="crew-pers-badge" style="color:${pers.color}">${pers.label}</span>
                   ${isMatch ? `<span style="color:#38f28d;font-size:10px;font-weight:700">✓ 適性+15%</span>` : ''}
                 </div>
-                <div class="pilot-pick-stats">攻+${cr.atk}% · 防+${cr.def}% · 速+${cr.spd}% · <span style="color:#ffd166">${cr.skill.name}</span></div>
+                <div class="pilot-pick-stats">攻+${cr.atk}/${cr.atkMax}% · 防+${cr.def}/${cr.defMax}% · 速+${cr.spd}/${cr.spdMax}% · <span style="color:#ffd166">${cr.skill.name}</span></div>
                 <div class="pilot-pick-foot">${stateBadge}</div>
               </div>
             </button>`;

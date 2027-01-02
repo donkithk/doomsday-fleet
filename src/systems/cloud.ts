@@ -1,7 +1,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { GameState, LoadOut, LoadOutMeta, PartInstance, UnitClass } from '../types';
 import { saveClaimedAchievementsLocal, updateAchievementBadge } from './achievements';
-import { addCrewCandidate } from './crew';
+import { addCrewCandidate, ensureCrewTraits } from './crew';
 import {
   Hooks,
   checkAutoTechLevelUp,
@@ -414,6 +414,17 @@ async function saveGameStateImpl(State: GameState, opts: SaveOptions = {}): Prom
 
   // 準備 players 負載（既有帳號改為「最後先寫」，確保子表全部成功才更新資源與 last_sync_at，避免半截 split-brain）
   const recruitReadyAt = new Date(Date.now() + Math.max(0, State.recruitSecLeft || 0) * 1000).toISOString();
+  const crewMeta: Record<string, { p?: string; am?: number; dm?: number; sm?: number; b?: number }> = {};
+  for (const cr of [...(State.crew || []), ...(State.crewPool || [])]) {
+    ensureCrewTraits(cr);
+    crewMeta[cr.id] = {
+      p: cr.personality,
+      am: cr.atkMax,
+      dm: cr.defMax,
+      sm: cr.spdMax,
+      b: cr.battles || 0
+    };
+  }
   const playerPayload: Record<string, unknown> = {
     id: pid,
     metal: Math.round(State.metal || 0),
@@ -427,7 +438,8 @@ async function saveGameStateImpl(State: GameState, opts: SaveOptions = {}): Prom
     mission_stats: {
       ...(State.missionStats || {}),
       __fleetName: State.fleetName || '末日艦隊',
-      __claimedAch: State.claimedAchievements || []
+      __claimedAch: State.claimedAchievements || [],
+      __crewMeta: crewMeta
     },
     crystals: State.crystals || {},
     part_instances: State.partInstances || [],
@@ -679,6 +691,10 @@ export async function loadGameState(State: GameState, helpers: CloudLoadHelpers 
     updateAchievementBadge();
   }
   delete rawStats.__claimedAch;
+  const rawCrewMeta = (rawStats.__crewMeta && typeof rawStats.__crewMeta === 'object')
+    ? (rawStats.__crewMeta as Record<string, { p?: string; am?: number; dm?: number; sm?: number; b?: number }>)
+    : {};
+  delete rawStats.__crewMeta;
   State.missionStats = {
     battleExp: Number(rawStats.battleExp || 0),
     explored: Number(rawStats.explored || 0),
@@ -727,8 +743,19 @@ export async function loadGameState(State: GameState, helpers: CloudLoadHelpers 
   saveSocketsLocal();
 
   // 人員與候補名單
+  const applyMeta = (cr: GameState['crew'][number]) => {
+    const m = rawCrewMeta[cr.id];
+    if (m) {
+      if (typeof m.p === 'string') cr.personality = m.p as GameState['crew'][number]['personality'];
+      if (typeof m.am === 'number') cr.atkMax = m.am;
+      if (typeof m.dm === 'number') cr.defMax = m.dm;
+      if (typeof m.sm === 'number') cr.spdMax = m.sm;
+      if (typeof m.b === 'number') cr.battles = m.b;
+    }
+    return ensureCrewTraits(cr);
+  };
   if (cRes.data?.length) {
-    State.crew = cRes.data.map(c => ({
+    State.crew = cRes.data.map(c => applyMeta({
       id: c.id, name: c.name, gender: c.gender,
       rank: c.rank, role: c.role, hp: c.hp,
       atk: c.atk, def: c.def, spd: c.spd,
@@ -737,7 +764,7 @@ export async function loadGameState(State: GameState, helpers: CloudLoadHelpers 
       assignedUnitId: c.assigned_unit_id
     }));
   }
-  State.crewPool = (cpRes.data || []).map(c => ({
+  State.crewPool = (cpRes.data || []).map(c => applyMeta({
     id: c.id, name: c.name, gender: c.gender,
     rank: c.rank, role: c.role, hp: 100,
     atk: c.atk, def: c.def, spd: c.spd,

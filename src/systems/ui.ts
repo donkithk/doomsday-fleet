@@ -70,3 +70,27 @@ export function renderStatBar(label: string, val: number, maxVal: number, color:
       <div class="sbar-track"><div class="sbar-fill" style="width:${pct}%;background:${color}"></div></div>
     </div>`;
 }
+
+export function renderPotentialStatBar(
+  label: string,
+  cur: number,
+  cap: number,
+  scaleMax: number,
+  color: string
+): string {
+  const safeCap = Math.max(cur, cap);
+  const denom = Math.max(1, scaleMax, safeCap);
+  const curPct = Math.max(0, Math.min(100, Math.round((cur / denom) * 100)));
+  const capPct = Math.max(curPct, Math.min(100, Math.round((safeCap / denom) * 100)));
+  const isMaxed = cur >= safeCap;
+  const valHtml = isMaxed
+    ? `<span style="color:#ffbe3b">+${cur}% <small>MAX</small></span>`
+    : `<span>+${cur}%<span class="sbar-cap-num">/${safeCap}%</span></span>`;
+  return `<div class="sbar-item">
+      <div class="sbar-top"><span class="sbar-lbl">${label}</span><span class="sbar-val">${valHtml}</span></div>
+      <div class="sbar-track">
+        ${capPct > curPct ? `<div class="sbar-potential" style="left:${curPct}%;width:${capPct - curPct}%;--pot-col:${color}"></div>` : ''}
+        <div class="sbar-fill" style="width:${curPct}%;background:${color}"></div>
+      </div>
+    </div>`;
+}
