@@ -17,7 +17,9 @@ import {
   drawRaidBossBattleEntity,
   formatRaidRewardHtml,
   getRaidById,
+  getRaidSyncStatus,
   getRaidTimeLeftMs,
+  markRaidDefeatedLocal,
   refreshRaidStatusLocal,
   syncRaidDamage
 } from '../systems/raid';
@@ -74,6 +76,7 @@ export const Battle = {
   raidPendingSyncDamage: 0,
   raidSyncTimer: 0,
   raidSyncInFlight: false,
+  raidSyncPromise: null as Promise<unknown> | null,
   raidNovaTimer: 12,
   raidNovaWarned: false,
   raidDroneTimer: 17,
@@ -432,6 +435,7 @@ export function startBattle(opts: BattleOptions = {}): void {
   Battle.raidPendingSyncDamage = 0;
   Battle.raidSyncTimer = 0;
   Battle.raidSyncInFlight = false;
+  Battle.raidSyncPromise = null;
   Battle.raidNovaTimer = 11;
   Battle.raidNovaWarned = false;
   Battle.raidDroneTimer = 17;
@@ -1074,10 +1078,20 @@ function stepBattle(dt: number): void {
         Battle.raidSyncInFlight = true;
         const sendDmg = Battle.raidPendingSyncDamage;
         Battle.raidPendingSyncDamage = 0;
-        void syncRaidDamage(raid.id, sendDmg, false).then(res => {
+        const p = syncRaidDamage(raid.id, sendDmg, false).then(res => {
           Battle.raidSyncInFlight = false;
-          if (!res || !Battle.active || Battle.finished) return;
-          boss.hp = Math.min(boss.hp, res.hp);
+          Battle.raidSyncPromise = null;
+          if (!res) {
+            Battle.raidPendingSyncDamage += sendDmg;
+            return null;
+          }
+          if (!res.syncedCloud && getRaidSyncStatus().status === 'error') {
+            Battle.raidPendingSyncDamage += sendDmg;
+          }
+          if (!Battle.active || Battle.finished) return res;
+          if (res.syncedCloud || res.hp <= 0) {
+            boss.hp = Math.min(boss.hp, res.hp);
+          }
           if (res.externalAllyDamage > 0) {
             SFX.shield();
             Battle.beams.push({ x1: boss.x - 18, y1: 12, x2: boss.x - 6, y2: boss.y, color: '#00e5ff', width: 5, life: 0.42 });
@@ -1092,7 +1106,7 @@ function stepBattle(dt: number): void {
             const logEl = document.getElementById('battle-log');
             if (logEl) logEl.textContent = `🛰 友軍軌道支援命中！共計 ${res.totalPlayers} 支艦隊聯手集火中`;
           }
-          if (res.status === 'defeated' || res.hp <= 0) {
+          if (res.status === 'defeated' || (res.syncedCloud && res.hp <= 0)) {
             boss.hp = 0;
             boss.alive = false;
             Battle.finished = true;
@@ -1101,9 +1115,14 @@ function stepBattle(dt: number): void {
             Battle.finished = true;
             void finishRaidSortie('raid_expired');
           }
+          return res;
         }).catch(() => {
           Battle.raidSyncInFlight = false;
+          Battle.raidSyncPromise = null;
+          Battle.raidPendingSyncDamage += sendDmg;
+          return null;
         });
+        Battle.raidSyncPromise = p;
       }
     }
 
@@ -1731,8 +1750,6 @@ async function finishRaidSortie(reason: 'defeated' | 'timeout_60s' | 'wiped' | '
   const raidGrowth = applyBattleCrewGrowth(Battle.allies.map(a => a.id), reason === 'defeated');
   const raidGrowthHtml = formatCrewGrowthHtml(raidGrowth);
   const raidId = Battle.raidId;
-  const pending = Battle.raidPendingSyncDamage;
-  Battle.raidPendingSyncDamage = 0;
 
   const modal = document.getElementById('battle-result-modal');
   const title = document.getElementById('res-title');
@@ -1748,11 +1765,32 @@ async function finishRaidSortie(reason: 'defeated' | 'timeout_60s' | 'wiped' | '
   sub.textContent = '正在同步伺服器共享血量與輸出貢獻';
   list.innerHTML = `<div style="color:var(--text-dim)">本輪累積對 Boss 輸出：${Battle.raidSessionDamage.toLocaleString()}</div>`;
 
-  const syncRes = raidId ? await syncRaidDamage(raidId, pending, true) : null;
+  // 先等待任何進行中嘅 5 秒定時同步完成，避免遺失傷害或與尾刀結算互撞
+  if (Battle.raidSyncPromise) {
+    try { await Battle.raidSyncPromise; } catch (_) {}
+  }
+  const pending = Battle.raidPendingSyncDamage;
+  Battle.raidPendingSyncDamage = 0;
+  let syncRes = raidId ? await syncRaidDamage(raidId, pending, true) : null;
+  // 若已登入但首次同步失敗，自動重試一次
+  if (raidId && (!syncRes || (!syncRes.syncedCloud && getRaidSyncStatus().status === 'error'))) {
+    await new Promise(r => setTimeout(r, 600));
+    syncRes = await syncRaidDamage(raidId, pending, !syncRes);
+  }
   const raid = raidId ? getRaidById(raidId) : null;
   const spec = RAID_TIER_SPECS[raid?.tier || 1];
-  const isVictory = reason === 'defeated' || syncRes?.status === 'defeated' || raid?.status === 'defeated';
+  const syncMode = getRaidSyncStatus().status;
+  const authoritativeCloud = syncMode === 'cloud' && !!syncRes?.syncedCloud;
+  const isVictory = authoritativeCloud
+    ? (syncRes!.status === 'defeated' || syncRes!.hp <= 0)
+    : (reason === 'defeated' || syncRes?.status === 'defeated' || raid?.status === 'defeated');
   const isExpired = !isVictory && (reason === 'raid_expired' || syncRes?.status === 'expired' || raid?.status === 'expired');
+
+  if (isVictory && raid) {
+    raid.status = 'defeated';
+    raid.hp = 0;
+    markRaidDefeatedLocal(raid.id, raid.defeatedAt || Date.now());
+  }
 
   updateTopHUD();
   Hooks.updateMapHUD();
@@ -1775,10 +1813,13 @@ async function finishRaidSortie(reason: 'defeated' | 'timeout_60s' | 'wiped' | '
         ? `<button type="button" id="res-claim-raid-btn" class="px-btn success" style="margin-top:6px;padding:7px;font-size:11px;width:100%">🎁 領取討伐戰利品（技術晶石＋高稀有零件）</button>`
         : `<div style="color:var(--text-dim);margin-top:4px">${raid.claimed ? '✓ 已領取是次討伐獎勵' : '未造成有效傷害'}</div>`}
     `;
-    document.getElementById('res-claim-raid-btn')?.addEventListener('click', async () => {
+    document.getElementById('res-claim-raid-btn')?.addEventListener('click', async (e) => {
       SFX.unlock();
+      const btn = e.currentTarget as HTMLButtonElement | null;
+      if (btn) btn.disabled = true;
       const outcome = await claimRaidReward(raid);
       if (!outcome.ok) {
+        if (btn) btn.disabled = false;
         SFX.err();
         toast(outcome.error || '領取失敗', 'danger');
         return;
@@ -1799,6 +1840,7 @@ async function finishRaidSortie(reason: 'defeated' | 'timeout_60s' | 'wiped' | '
     if (replayBtn) replayBtn.style.display = 'none';
     list.innerHTML = `
       <div style="color:#ffbe3b">本輪輸出：${Battle.raidSessionDamage.toLocaleString()}</div>
+      ${raidGrowthHtml}
       <div style="color:var(--text-dim)">須於 Boss 出現後 10 分鐘內將其血量歸零方為獲勝，下次可號召附近艦隊一齊集火！</div>
     `;
     return;
@@ -1809,7 +1851,7 @@ async function finishRaidSortie(reason: 'defeated' | 'timeout_60s' | 'wiped' | '
   const maxHp = raid ? raid.maxHp : spec.maxHp;
   setResultCardTheme(reason === 'wiped' ? 'defeat' : 'sortie');
   if (reason === 'wiped') SFX.boom();
-  title.textContent = reason === 'wiped' ? '艦隊受創撤離' : '⏱ 60 秒出擊結束';
+  title.textContent = reason === 'wiped' ? '艦隊受創撤離' : (reason === 'defeated' ? 'Boss 尚餘殘血' : '⏱ 60 秒出擊結束');
   title.style.color = reason === 'wiped' ? 'var(--red)' : 'var(--amber)';
   sub.textContent = `${spec.stars} ${raid?.name || 'Raid Boss'} 仍在戰場（剩餘 ${formatDurationMs(leftMs)}）`;
   if (replayBtn) {
@@ -1820,6 +1862,7 @@ async function finishRaidSortie(reason: 'defeated' | 'timeout_60s' | 'wiped' | '
     <div style="color:#38f28d">本輪成功削減 Boss 血量：<b>-${Battle.raidSessionDamage.toLocaleString()}</b></div>
     <div style="color:#ff8ca0">Boss 剩餘共享血量：<b>${remHp.toLocaleString()} / ${maxHp.toLocaleString()}</b></div>
     <div style="color:#00e5ff">本場累計輸出：<b>${(raid?.myDamage || Battle.raidSessionDamage).toLocaleString()}</b></div>
+    ${raidGrowthHtml}
     <div style="color:var(--text-dim);margin-top:3px">可即刻無冷卻再次入場（耗 ${RAID_ENTRY_ENERGY}⚡），或先返回駐點／補給站修復後再戰！</div>
   `;
 }
@@ -1827,7 +1870,7 @@ async function finishRaidSortie(reason: 'defeated' | 'timeout_60s' | 'wiped' | '
 function formatCrewGrowthHtml(reports: ReturnType<typeof applyBattleCrewGrowth>): string {
   if (!reports.length) return '';
   const items = reports.slice(0, 6).map(r => {
-    const gTxt = r.gains.map(g => `${g.label}+1%(${g.to}/${g.max}%)`).join(' ');
+    const gTxt = r.gains.map(g => `${g.label} ${g.from}%→${g.to}%`).join(' ');
     return `${r.name} ${gTxt}`;
   }).join(' · ');
   const extra = reports.length > 6 ? ` 等 ${reports.length} 人` : '';

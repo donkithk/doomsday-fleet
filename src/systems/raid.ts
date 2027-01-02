@@ -41,6 +41,8 @@ import { toast, updateTopHUD } from './ui';
 export type RaidSyncStatus = 'unknown' | 'cloud' | 'local_not_signed_in' | 'local_no_table' | 'error';
 
 const RAID_LOCAL_KEY = 'df_raid_local_v1';
+const RAID_DEFEATED_KEY = 'df_raid_defeated_v1';
+const RAID_DEFEATED_TTL_MS = 48 * 60 * 60 * 1000;
 const RAID_SYNC_BACKOFF_MS = 15000;
 const RAID_SPATIAL_QUERY_RADIUS = 24;
 let raidModalBound = false;
@@ -53,6 +55,57 @@ let raidRemoteRetryAt = 0;
 let raidSyncStatus: RaidSyncStatus = 'unknown';
 let raidSyncError = '';
 let raidRealtimeSubscribed = false;
+const defeatedRaidMap = new Map<string, number>();
+
+function loadDefeatedRaidsLocal(): void {
+  try {
+    const raw = window.localStorage.getItem(RAID_DEFEATED_KEY);
+    if (!raw) return;
+    const obj = JSON.parse(raw);
+    if (!obj || typeof obj !== 'object') return;
+    const now = Date.now();
+    defeatedRaidMap.clear();
+    for (const [id, ts] of Object.entries(obj as Record<string, unknown>)) {
+      const t = Number(ts || 0);
+      if (id && Number.isFinite(t) && now - t < RAID_DEFEATED_TTL_MS) {
+        defeatedRaidMap.set(id, t);
+      }
+    }
+  } catch (_) {}
+}
+
+function saveDefeatedRaidsLocal(): void {
+  try {
+    const now = Date.now();
+    const out: Record<string, number> = {};
+    const entries = Array.from(defeatedRaidMap.entries())
+      .filter(([, ts]) => now - ts < RAID_DEFEATED_TTL_MS)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 120);
+    for (const [id, ts] of entries) out[id] = ts;
+    window.localStorage.setItem(RAID_DEFEATED_KEY, JSON.stringify(out));
+  } catch (_) {}
+}
+
+export function markRaidDefeatedLocal(raidId: string, defeatedAtMs = Date.now()): void {
+  if (!raidId) return;
+  if (!defeatedRaidMap.has(raidId)) {
+    defeatedRaidMap.set(raidId, defeatedAtMs);
+    saveDefeatedRaidsLocal();
+  }
+}
+
+export function unmarkRaidDefeatedLocal(raidId: string): void {
+  if (!raidId || !defeatedRaidMap.has(raidId)) return;
+  defeatedRaidMap.delete(raidId);
+  saveDefeatedRaidsLocal();
+}
+
+export function isRaidDefeatedLocally(raidId: string): boolean {
+  return defeatedRaidMap.has(raidId);
+}
+
+loadDefeatedRaidsLocal();
 
 export function getRaidSyncStatus(): { status: RaidSyncStatus; error: string } {
   return { status: raidSyncStatus, error: raidSyncError };
@@ -119,6 +172,9 @@ function mergeBossRowIntoMap(byId: Map<string, RaidBossState>, row: Record<strin
     if (typeof row.r === 'number') target.r = row.r;
   }
   refreshRaidStatusLocal(target, now);
+  if (target.status === 'defeated' || target.hp <= 0) {
+    markRaidDefeatedLocal(target.id, target.defeatedAt || now);
+  }
   return target;
 }
 
@@ -140,6 +196,9 @@ function ensureRaidRealtime(): void {
           const prevStatus = prev?.status;
           const updated = mergeBossRowIntoMap(byId, row, Date.now());
           if (!updated) return;
+          if (updated.status === 'defeated' || updated.hp <= 0) {
+            markRaidDefeatedLocal(updated.id, updated.defeatedAt || Date.now());
+          }
           State.raidBosses = Array.from(byId.values()).filter(r => {
             if (r.status === 'expired') return false;
             if (r.status === 'defeated' && (r.claimed || r.myDamage <= 0)) return false;
@@ -186,9 +245,8 @@ export function distanceToRaidHexes(curQ: number, curR: number, raid: { q: numbe
 }
 
 export function isRaidVisibleOnMap(raid: RaidBossState): boolean {
-  if (raid.status === 'expired' || isExpiredDormantRegionalRaid(raid)) return false;
-  // 已擊破嘅 Boss：只對有參與輸出且未領獎嘅玩家保留顯示，其他人即時隱藏
-  if (raid.status === 'defeated' && (raid.claimed || raid.myDamage <= 0)) return false;
+  if (raid.status === 'expired' || raid.status === 'defeated' || raid.hp <= 0) return false;
+  if (defeatedRaidMap.has(raid.id) || isExpiredDormantRegionalRaid(raid)) return false;
   // 必須先探索撥開 4 格佔地內至少 1 格迷霧先會喺星圖顯示
   return getRaidFootprint(raid.q, raid.r).some(c => State.exploredHexes.has(`${c.q},${c.r}`));
 }
@@ -240,8 +298,7 @@ export function saveRaidsLocal(): void {
       refreshRaidStatusLocal(r, now);
       if (r.status === 'defeated' && r.myDamage > 0 && !r.claimed) return true;
       if (r.status === 'active') return true;
-      if (r.status === 'dormant') return true;
-      if (r.status === 'defeated' && r.defeatedAt && now - r.defeatedAt < 30 * 60 * 1000) return true;
+      if (r.status === 'dormant' && !defeatedRaidMap.has(r.id)) return true;
       return false;
     });
     window.localStorage.setItem(RAID_LOCAL_KEY, JSON.stringify(kept));
@@ -249,6 +306,7 @@ export function saveRaidsLocal(): void {
 }
 
 export function loadRaidsLocal(): void {
+  loadDefeatedRaidsLocal();
   try {
     const raw = window.localStorage.getItem(RAID_LOCAL_KEY);
     if (!raw) return;
@@ -259,9 +317,16 @@ export function loadRaidsLocal(): void {
       .filter((r): r is RaidBossState => !!r && typeof r.id === 'string' && typeof r.q === 'number' && typeof r.r === 'number')
       .map(r => {
         refreshRaidStatusLocal(r, now);
+        if (r.status === 'defeated' || r.hp <= 0) {
+          markRaidDefeatedLocal(r.id, r.defeatedAt || now);
+        }
         return r;
       })
-      .filter(r => r.status !== 'expired' || (r.myDamage > 0 && !r.claimed));
+      .filter(r => {
+        if (r.status === 'defeated') return r.myDamage > 0 && !r.claimed;
+        if (defeatedRaidMap.has(r.id)) return false;
+        return r.status !== 'expired';
+      });
   } catch (_) {}
 }
 
@@ -282,9 +347,14 @@ export async function syncNearbyRaids(curQ: number, curR: number, force = false)
   lastSyncAt = now;
 
   // 1. 先更新現有列表狀態
-  for (const r of State.raidBosses) refreshRaidStatusLocal(r, now);
+  for (const r of State.raidBosses) {
+    refreshRaidStatusLocal(r, now);
+    if (r.status === 'defeated' || r.hp <= 0) {
+      markRaidDefeatedLocal(r.id, r.defeatedAt || now);
+    }
+  }
 
-  // 2. 合併區域決定性種子（同區所有玩家見到同一組座標與階級）
+  // 2. 合併區域決定性種子（同區所有玩家見到同一組座標與階級；已被消滅者永不再重現）
   const seeds = getRegionalRaidSeeds(curQ, curR, now);
   const byId = new Map<string, RaidBossState>();
   const prevStatusById = new Map<string, RaidBossState['status']>();
@@ -294,6 +364,7 @@ export async function syncNearbyRaids(curQ: number, curR: number, force = false)
     byId.set(existing.id, existing);
   }
   for (const s of seeds) {
+    if (defeatedRaidMap.has(s.id)) continue;
     if (!byId.has(s.id)) {
       byId.set(s.id, {
         id: s.id,
@@ -513,7 +584,16 @@ export interface RaidDamageSyncResult {
   externalAllyDamage: number;
   myDamage: number;
   totalPlayers: number;
+  syncedCloud: boolean;
 }
+
+const RAID_ERROR_ZH: Record<string, string> = {
+  raid_not_defeated: '伺服器尚未確認 Boss 擊破，已重新同步最新狀態',
+  already_claimed: '已領取過此討伐獎勵',
+  no_contribution: '未有參與輸出記錄',
+  raid_not_found: '找不到此討伐目標資料',
+  not_signed_in: '尚未登入帳號，無法同步雲端討伐'
+};
 
 /**
  * 戰鬥期間每 5 秒／結算時同步傷害至 Supabase 原子 RPC（FOR UPDATE 鎖行防覆蓋），並偵測其他玩家嘅協力傷害
@@ -530,12 +610,14 @@ export async function syncRaidDamage(
   const cleanDelta = Math.max(0, Math.round(deltaDamage));
 
   const sb = canAttemptRemote() ? getSupabaseClient() : null;
+  let signedInUser = false;
   if (sb) {
     try {
       const user = await getUser();
       if (!user) {
         raidSyncStatus = 'local_not_signed_in';
       } else {
+        signedInUser = true;
         const callDeal = () => sb.rpc('raid_deal_damage', {
           p_raid_id: raid.id,
           p_damage: cleanDelta,
@@ -574,6 +656,9 @@ export async function syncRaidDamage(
             if (incrementSortie) raid.mySorties += 1;
             raid.totalPlayers = Math.max(1, Number(d.total_players ?? 1));
             refreshRaidStatusLocal(raid, now);
+            if (raid.status === 'defeated' || raid.hp <= 0) {
+              markRaidDefeatedLocal(raid.id, raid.defeatedAt || now);
+            }
             saveRaidsLocal();
             return {
               hp: raid.hp,
@@ -583,7 +668,8 @@ export async function syncRaidDamage(
               actualDamage: actual,
               externalAllyDamage,
               myDamage: raid.myDamage,
-              totalPlayers: raid.totalPlayers
+              totalPlayers: raid.totalPlayers,
+              syncedCloud: true
             };
           } else {
             raidSyncStatus = 'error';
@@ -597,6 +683,22 @@ export async function syncRaidDamage(
     }
   }
 
+  // 若玩家已登入雲端模式但本次同步失敗，切勿偽造本地擊破以免領獎出現「Boss 未消滅」；保留待重試
+  if (signedInUser && raidSyncStatus !== 'local_no_table') {
+    return {
+      hp: raid.hp,
+      maxHp: raid.maxHp,
+      status: raid.status,
+      expiresAt: raid.expiresAt,
+      actualDamage: 0,
+      externalAllyDamage: 0,
+      myDamage: raid.myDamage,
+      totalPlayers: Math.max(1, raid.totalPlayers),
+      syncedCloud: false
+    };
+  }
+
+  // 純離線／未登入／尚未建立雲端資料表時才走本地扣血
   refreshRaidStatusLocal(raid, now);
   let actual = 0;
   if (raid.status === 'active' && raid.hp > 0) {
@@ -608,6 +710,7 @@ export async function syncRaidDamage(
     if (raid.hp <= 0) {
       raid.status = 'defeated';
       raid.defeatedAt = now;
+      markRaidDefeatedLocal(raid.id, now);
     }
   } else if (incrementSortie) {
     raid.mySorties += 1;
@@ -621,7 +724,8 @@ export async function syncRaidDamage(
     actualDamage: actual,
     externalAllyDamage: 0,
     myDamage: raid.myDamage,
-    totalPlayers: Math.max(1, raid.totalPlayers)
+    totalPlayers: Math.max(1, raid.totalPlayers),
+    syncedCloud: false
   };
 }
 
@@ -672,9 +776,23 @@ export async function claimRaidReward(raid: RaidBossState): Promise<RaidRewardOu
           raidSyncError = '';
           const d = res.data as Record<string, unknown>;
           if (!d.ok) {
-            if (d.error === 'already_claimed') raid.claimed = true;
-            saveRaidsLocal();
-            return { ok: false, error: String(d.error === 'already_claimed' ? '已領取過此討伐獎勵' : d.error), tier: raid.tier, bossName: raid.name, rank: 0, damageShare: 0, gotRankBonus: false, crystals: [], metal: 0, coins: 0, exp: 0 };
+            const errCode = String(d.error || '');
+            if (errCode === 'already_claimed') {
+              raid.claimed = true;
+              markRaidDefeatedLocal(raid.id, raid.defeatedAt || Date.now());
+              State.raidBosses = State.raidBosses.filter(r => r.id !== raid.id);
+              saveRaidsLocal();
+              Hooks.updateMapHUD();
+            } else if (errCode === 'raid_not_defeated') {
+              // 立即重新拉取伺服器權威血量與狀態，避免本地假擊破卡住
+              const fresh = await activateOrFetchRaid(raid);
+              if (fresh.status === 'active' && fresh.hp > 0) {
+                unmarkRaidDefeatedLocal(raid.id);
+              }
+              Hooks.updateMapHUD();
+            }
+            const zhMsg = RAID_ERROR_ZH[errCode] || errCode || '領取失敗';
+            return { ok: false, error: zhMsg, tier: raid.tier, bossName: raid.name, rank: 0, damageShare: 0, gotRankBonus: false, crystals: [], metal: 0, coins: 0, exp: 0 };
           }
           rank = Math.max(1, Number(d.rank || 1));
           damageShare = Number(d.damage_share ?? 1);
@@ -717,6 +835,8 @@ export async function claimRaidReward(raid: RaidBossState): Promise<RaidRewardOu
   addTechExp(exp);
 
   raid.claimed = true;
+  markRaidDefeatedLocal(raid.id, raid.defeatedAt || Date.now());
+  State.raidBosses = State.raidBosses.filter(r => r.id !== raid.id);
   saveRaidsLocal();
   updateTopHUD();
   Hooks.updateMapHUD();
