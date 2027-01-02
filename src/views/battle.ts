@@ -1750,7 +1750,15 @@ async function finishRaidSortie(reason: 'defeated' | 'timeout_60s' | 'wiped' | '
   const raidGrowth = applyBattleCrewGrowth(Battle.allies.map(a => a.id), reason === 'defeated');
   const raidGrowthHtml = formatCrewGrowthHtml(raidGrowth);
   const raidId = Battle.raidId;
+  await settleRaidSortie(reason, raidId, raidGrowthHtml, true);
+}
 
+async function settleRaidSortie(
+  reason: 'defeated' | 'timeout_60s' | 'wiped' | 'raid_expired',
+  raidId: string | null,
+  raidGrowthHtml: string,
+  incrementSortie: boolean
+): Promise<void> {
   const modal = document.getElementById('battle-result-modal');
   const title = document.getElementById('res-title');
   const sub = document.getElementById('res-subtitle');
@@ -1771,16 +1779,46 @@ async function finishRaidSortie(reason: 'defeated' | 'timeout_60s' | 'wiped' | '
   }
   const pending = Battle.raidPendingSyncDamage;
   Battle.raidPendingSyncDamage = 0;
-  let syncRes = raidId ? await syncRaidDamage(raidId, pending, true) : null;
+  let sortieCounted = false;
+  let syncRes = raidId ? await syncRaidDamage(raidId, pending, incrementSortie) : null;
+  if (syncRes?.syncedCloud && incrementSortie) sortieCounted = true;
   // 若已登入但首次同步失敗，自動重試一次
   if (raidId && (!syncRes || (!syncRes.syncedCloud && getRaidSyncStatus().status === 'error'))) {
     await new Promise(r => setTimeout(r, 600));
-    syncRes = await syncRaidDamage(raidId, pending, !syncRes);
+    syncRes = await syncRaidDamage(raidId, pending, incrementSortie && !sortieCounted);
+    if (syncRes?.syncedCloud && incrementSortie) sortieCounted = true;
   }
   const raid = raidId ? getRaidById(raidId) : null;
   const spec = RAID_TIER_SPECS[raid?.tier || 1];
-  const syncMode = getRaidSyncStatus().status;
-  const authoritativeCloud = syncMode === 'cloud' && !!syncRes?.syncedCloud;
+  const syncState = getRaidSyncStatus();
+  const isLocalOnly = syncState.status === 'local_not_signed_in' || syncState.status === 'local_no_table';
+
+  // 若已登入雲端模式但本次結算同步失敗，切勿偽造本地勝利（會導致領獎時顯示「Boss 尚未擊破」），保留待同步傷害供一鍵重試
+  if (raidId && !isLocalOnly && !syncRes?.syncedCloud) {
+    Battle.raidPendingSyncDamage += pending;
+    setResultCardTheme('sortie');
+    if (replayBtn) replayBtn.style.display = 'none';
+    title.textContent = '⚠ 雲端結算同步失敗';
+    title.style.color = 'var(--amber)';
+    sub.textContent = `${spec.stars} ${raid?.name || 'Raid Boss'} · 尚未收到伺服器確認`;
+    list.innerHTML = `
+      <div style="color:#ffbe3b">待同步對 Boss 傷害：<b>${Battle.raidPendingSyncDamage.toLocaleString()}</b></div>
+      <div style="color:#ff8ca0;font-size:10.5px">原因：${syncState.error || '網絡連線逾時或異常'}</div>
+      <div style="color:var(--text-dim);font-size:10px">系統已完整保留你今輪嘅輸出傷害，請按下方按鈕重試同步，避免出現假勝利／無法領獎。</div>
+      ${raidGrowthHtml}
+      <button type="button" id="res-retry-raid-sync-btn" class="px-btn primary" style="margin-top:6px;padding:7px;font-size:11px;width:100%">🔄 重試同步結算</button>
+    `;
+    document.getElementById('res-retry-raid-sync-btn')?.addEventListener('click', () => {
+      SFX.unlock();
+      SFX.click();
+      void settleRaidSortie(reason, raidId, raidGrowthHtml, incrementSortie && !sortieCounted);
+    });
+    updateTopHUD();
+    Hooks.updateMapHUD();
+    return;
+  }
+
+  const authoritativeCloud = syncState.status === 'cloud' && !!syncRes?.syncedCloud;
   const isVictory = authoritativeCloud
     ? (syncRes!.status === 'defeated' || syncRes!.hp <= 0)
     : (reason === 'defeated' || syncRes?.status === 'defeated' || raid?.status === 'defeated');
