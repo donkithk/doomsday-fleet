@@ -2485,3 +2485,405 @@ canvas.pixelated {
   gap: 3px;
 }
 
+/* =========================================================
+ * Phase 1 UI 重構：科幻遊戲 Icon、艦橋底圖 Footer、大字 Header、圖示化科技樹與設定頁
+ * ========================================================= */
+.g-ico {
+  display: inline-block;
+  vertical-align: -0.22em;
+  object-fit: contain;
+  flex-shrink: 0;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.7));
+}
+
+/* 頂部常駐 Header 加大字體與遊戲 Icon */
+#hud-top .hud-fleet-name { font-size: 14px; }
+#hud-top .count-pill { font-size: 11.5px; padding: 3px 6px; }
+#hud-top .hud-tech-strip { padding: 5px 8px; }
+#hud-top .hud-tech-lv { font-size: 12px; display: inline-flex; align-items: center; gap: 4px; }
+#hud-top .hud-tech-exp { font-size: 11.5px; }
+#hud-top .res-strip { gap: 6px; }
+#hud-top .res-item {
+  font-size: 12.5px;
+  font-weight: 700;
+  padding: 3px 7px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.hud-ico-btn {
+  width: 30px;
+  height: 28px;
+  padding: 2px !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 3px;
+}
+#mute-btn.is-muted {
+  opacity: 0.42;
+  filter: grayscale(0.8);
+}
+
+/* 星圖底部實機按鈕精簡並排 */
+#map-actions .map-act-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-size: 12px;
+  padding: 8px 10px;
+}
+
+/* 機庫子分頁加大字體＋圖示 */
+.subtabs .subtab-btn {
+  font-size: 12px;
+  padding: 8px 3px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+}
+
+/* 底部科幻艦橋背景 Footer（放大文字與大粒遊戲圖示） */
+#nav-bottom {
+  height: 66px;
+  padding: 4px 6px 5px;
+  gap: 6px;
+  background-color: #060d1c;
+  background-image:
+    linear-gradient(180deg, rgba(6, 14, 30, 0.25) 0%, rgba(4, 10, 22, 0.86) 100%),
+    var(--footer-bg-url);
+  background-size: cover;
+  background-position: top center;
+  border-top: 2px solid rgba(0, 229, 255, 0.52);
+  box-shadow: 0 -4px 18px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(160, 240, 255, 0.25);
+}
+#nav-bottom .nav-btn {
+  flex: 1;
+  border: 1px solid rgba(90, 145, 210, 0.28);
+  background: rgba(7, 15, 32, 0.62);
+  border-radius: 6px;
+  padding: 4px 4px;
+  gap: 3px;
+  color: #a8c4e4;
+  transition: border-color 0.16s ease, background 0.16s ease, transform 0.1s ease;
+}
+#nav-bottom .nav-btn .nav-gico {
+  width: 26px;
+  height: 26px;
+  opacity: 0.82;
+  transition: transform 0.16s ease, opacity 0.16s ease;
+}
+#nav-bottom .nav-btn .nav-lbl {
+  font-size: 13.5px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  line-height: 1.1;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.95);
+}
+#nav-bottom .nav-btn.active {
+  color: #fff;
+  background: linear-gradient(180deg, rgba(0, 195, 255, 0.24) 0%, rgba(10, 26, 54, 0.88) 100%);
+  border-color: rgba(0, 229, 255, 0.85);
+  box-shadow: 0 0 12px rgba(0, 229, 255, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.24);
+}
+#nav-bottom .nav-btn.active .nav-gico {
+  opacity: 1;
+  transform: scale(1.08);
+  filter: drop-shadow(0 0 6px rgba(0, 229, 255, 0.6));
+}
+#nav-bottom .nav-btn:active {
+  transform: scale(0.96);
+}
+
+/* 戰鬥技能按鈕圖示對齊與字體加大 */
+.skill-btn-head {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+/* 圖示化科技樹節點 */
+.tech-tree-compact {
+  padding: 12px 6px;
+  gap: 18px;
+}
+.tech-icon-node {
+  position: relative;
+  z-index: 2;
+  background: linear-gradient(180deg, #0d1a36 0%, #081226 100%);
+  border: 1.5px solid #2b4570;
+  border-radius: 8px;
+  padding: 6px 4px 5px;
+  width: 78px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  color: #e8f4ff;
+  font: inherit;
+  transition: transform 0.12s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.tech-icon-node:active {
+  transform: scale(0.95);
+}
+.tech-icon-node.locked {
+  opacity: 0.56;
+  filter: grayscale(0.55);
+  border-color: #243554;
+}
+.tech-icon-node.unlocked {
+  border-color: rgba(0, 229, 255, 0.62);
+}
+.tech-icon-node.can-buy {
+  border-color: #00e5ff;
+  box-shadow: 0 0 12px rgba(0, 229, 255, 0.34);
+}
+.tech-icon-node.maxed {
+  border-color: #38f28d;
+  box-shadow: 0 0 10px rgba(56, 242, 141, 0.28);
+}
+.tech-icon-wrap {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.tech-lv-badge {
+  position: absolute;
+  bottom: -4px;
+  right: -6px;
+  background: #071226;
+  border: 1px solid #38a8ff;
+  color: #d8f3ff;
+  font-size: 9.5px;
+  font-weight: 800;
+  padding: 1px 4px;
+  border-radius: 4px;
+  line-height: 1.1;
+}
+.tech-lv-badge.is-max {
+  border-color: #38f28d;
+  color: #38f28d;
+}
+.tech-buy-dot {
+  position: absolute;
+  top: -4px;
+  right: -6px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #ffbe3b;
+  color: #06101e;
+  font-size: 12px;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 0 6px rgba(255, 190, 59, 0.8);
+}
+.tech-icon-name {
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+  line-height: 1.2;
+  color: #eef6ff;
+  word-break: keep-all;
+}
+
+/* 科技詳情彈窗 (Tech Detail Popup Modal) */
+.tech-detail-backdrop {
+  z-index: 95;
+}
+.tech-detail-card {
+  width: min(92vw, 350px);
+  background: linear-gradient(180deg, #0d1d3c 0%, #071024 100%);
+  border: 2px solid #00e5ff;
+  border-radius: 10px;
+  box-shadow: 0 12px 38px rgba(0, 0, 0, 0.82), 0 0 24px rgba(0, 229, 255, 0.24);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.tech-detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.tech-detail-tier {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.6px;
+}
+.tech-detail-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.tech-detail-icon-frame {
+  width: 78px;
+  height: 78px;
+  border-radius: 12px;
+  background: radial-gradient(circle, rgba(0, 229, 255, 0.18) 0%, rgba(6, 14, 30, 0.92) 72%);
+  border: 2px solid #2b4570;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.tech-detail-icon-frame.unlocked { border-color: #00e5ff; box-shadow: 0 0 16px rgba(0, 229, 255, 0.35); }
+.tech-detail-icon-frame.maxed { border-color: #38f28d; box-shadow: 0 0 16px rgba(56, 242, 141, 0.35); }
+.tech-detail-title {
+  font-size: 18px;
+  font-weight: 900;
+  color: #fff;
+}
+.tech-detail-lv {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--cyan);
+}
+.tech-detail-bar {
+  width: 100%;
+  height: 7px;
+  background: #0d1830;
+  border: 1px solid #264270;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.tech-detail-bar > div { height: 100%; transition: width 0.2s ease; }
+.tech-detail-body {
+  background: rgba(5, 11, 24, 0.78);
+  border: 1px solid #213a66;
+  border-radius: 6px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.tech-detail-desc-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--amber);
+}
+.tech-detail-desc {
+  font-size: 14px;
+  font-weight: 700;
+  color: #eef6ff;
+  line-height: 1.45;
+}
+.tech-detail-req {
+  font-size: 12px;
+  line-height: 1.35;
+}
+.tech-detail-req.ok { color: #38f28d; }
+.tech-detail-req.lock { color: #ff8ca0; }
+.tech-invest-btn {
+  width: 100%;
+  padding: 11px 12px !important;
+  font-size: 14px !important;
+  font-weight: 800;
+}
+
+/* 設定 & 集中測試工具頁 */
+.settings-scroll {
+  height: 100%;
+  overflow-y: auto;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.settings-section {
+  background: #0a142b;
+  border: 1px solid #243e6d;
+  border-radius: 8px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.settings-dev-section {
+  border-color: rgba(255, 190, 59, 0.45);
+  background: linear-gradient(180deg, rgba(28, 22, 12, 0.55) 0%, #0a1326 100%);
+}
+.settings-sec-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--cyan);
+}
+.settings-dev-note {
+  font-size: 12px;
+  color: var(--text-dim);
+  line-height: 1.4;
+}
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  background: rgba(6, 12, 26, 0.65);
+  border: 1px solid #1c3158;
+  border-radius: 6px;
+}
+.settings-row-info {
+  flex: 1;
+  min-width: 0;
+}
+.settings-row-name {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #fff;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.settings-row-desc {
+  font-size: 11.5px;
+  color: var(--text-dim);
+  margin-top: 2px;
+}
+.settings-act-btn {
+  flex-shrink: 0;
+  min-width: 78px;
+  padding: 8px 10px !important;
+  font-size: 12.5px !important;
+}
+.settings-dev-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.settings-dev-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 10px 8px !important;
+  text-align: center;
+}
+.settings-dev-btn > span {
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+.settings-dev-btn > small {
+  font-size: 11px;
+  opacity: 0.85;
+  font-weight: 400;
+}
+
+

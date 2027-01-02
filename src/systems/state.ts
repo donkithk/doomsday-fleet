@@ -162,7 +162,7 @@ export interface StateHooks {
   updateQueueDom: () => void;
   renderHangar: () => void;
   updateMapHUD: () => void;
-  switchTab: (tab: 'explore' | 'hangar' | 'battle') => void;
+  switchTab: (tab: 'explore' | 'hangar' | 'battle' | 'settings') => void;
   startBattle: (opts?: { mode?: 'sim' | 'explore' | 'raid'; useMaxPreset?: boolean; sourceObjId?: string | null; level?: number; raidId?: string | null }) => void;
   isBattleActive: () => boolean;
   resizeBattleCanvas: () => void;

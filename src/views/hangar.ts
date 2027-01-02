@@ -29,6 +29,7 @@ import {
   getUnitPilot,
   renderCrewPortraits
 } from '../systems/crew';
+import { TECH_ICON_MAP, gameIconHtml } from '../systems/icons';
 import { drawUnit3D } from '../systems/models3d';
 import { SFX } from '../systems/sfx';
 import {
@@ -218,8 +219,8 @@ export function updateQueueDom(): void {
               <div style="height:100%;width:${pct}%;background:#00e5ff"></div>
             </div>
             <div style="display:flex;justify-content:space-between;align-items:center;color:var(--text-dim)">
-              <span>進度 ${pct}%</span>
-              <button class="px-btn amber" data-finish="${j.id}" style="padding:2px 6px;font-size:9px">⏩ 測試瞬完</button>
+              <span>開發進度 ${pct}%</span>
+              <span>完工後自動編入艦隊</span>
             </div>
           </div>`;
     }
@@ -803,6 +804,109 @@ function renderHangarRefit(container: HTMLElement): void {
   });
 }
 
+function openTechDetailModal(techId: string, onUpgraded: () => void): void {
+  const td = TECH_BY_ID[techId];
+  if (!td) return;
+
+  let modal = document.getElementById('tech-detail-modal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'tech-detail-modal';
+    modal.className = 'acct-modal-backdrop tech-detail-backdrop';
+    document.body.appendChild(modal);
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) modal!.style.display = 'none';
+    });
+  }
+
+  const renderModal = () => {
+    const lv = getTechLv(td.id);
+    const isMax = lv >= td.max;
+    const unlocked = isTechUnlocked(td);
+    const canBuy = unlocked && !isMax && State.techPoints >= 1;
+    const iconId = TECH_ICON_MAP[td.id] || 'tech';
+    const bColorMap: Record<string, string> = { '工業': '#ffbe3b', '軍事': '#ff5c7a', '探索': '#38f28d', '基地': '#00e5ff', '終極': '#c77dff' };
+    const bColor = bColorMap[td.branch] || 'var(--cyan)';
+    const reqText = td.reqAny2
+      ? '需任兩條 T3 科技滿級'
+      : (td.req && td.req.length
+          ? `前置需求：${td.req.map(rid => TECH_BY_ID[rid] ? `${TECH_BY_ID[rid].name} MAX` : rid).join('、')}`
+          : '初始即可研發');
+    const lvPct = Math.round((lv / Math.max(1, td.max)) * 100);
+    const btnLabel = isMax
+      ? '已達最高等級 (MAX)'
+      : (!unlocked ? '前置科技未解鎖' : (State.techPoints < 1 ? '科技點不足' : `投入 1 科技點（剩餘 ${State.techPoints}）`));
+
+    modal!.innerHTML = `
+      <div class="tech-detail-card">
+        <div class="tech-detail-head">
+          <span class="tech-detail-tier" style="color:${bColor}">T${td.tier} · ${td.branch}系科技</span>
+          <button type="button" id="tech-detail-close" class="px-btn" style="padding:4px 10px;font-size:12px">✕</button>
+        </div>
+        <div class="tech-detail-hero">
+          <div class="tech-detail-icon-frame ${isMax ? 'maxed' : (unlocked ? 'unlocked' : 'locked')}">
+            ${gameIconHtml(iconId, 64)}
+          </div>
+          <div class="tech-detail-title">${td.name}</div>
+          <div class="tech-detail-lv">Lv.${lv} / ${td.max}</div>
+          <div class="tech-detail-bar"><div style="width:${lvPct}%;background:${isMax ? '#38f28d' : bColor}"></div></div>
+        </div>
+        <div class="tech-detail-body">
+          <div class="tech-detail-desc-label">【技術效果】</div>
+          <div class="tech-detail-desc">${td.desc}</div>
+          <div class="tech-detail-req ${unlocked ? 'ok' : 'lock'}">${unlocked ? '✓ ' : '🔒 '}${reqText}</div>
+        </div>
+        <div class="tech-detail-actions">
+          <button type="button" id="tech-detail-invest" class="px-btn ${canBuy ? 'primary' : ''} tech-invest-btn" ${canBuy ? '' : 'disabled'}>
+            ${btnLabel}
+          </button>
+        </div>
+      </div>
+    `;
+
+    modal!.querySelector('#tech-detail-close')?.addEventListener('click', () => {
+      SFX.unlock();
+      SFX.click();
+      modal!.style.display = 'none';
+    });
+
+    modal!.querySelector('#tech-detail-invest')?.addEventListener('click', () => {
+      SFX.unlock();
+      const curLv = getTechLv(td.id);
+      if (!isTechUnlocked(td)) {
+        SFX.err();
+        toast('前置科技未點滿！', 'danger');
+        return;
+      }
+      if (curLv >= td.max) return;
+      if (State.techPoints < 1) {
+        SFX.err();
+        toast('科技點不足！完成升級任務可獲 +2 點', 'danger');
+        return;
+      }
+      State.techPoints -= 1;
+      State.tech[td.id] = curLv + 1;
+      SFX.build();
+      if (td.id === 'outpost_base') {
+        toast(`星域駐點建設 Lv.${curLv + 1}！駐點上限增至 ${curLv + 1} 個`, 'loot');
+      } else if (td.id === 'crew_cap') {
+        toast(`艦員宿舍擴建 Lv.${curLv + 1}！在編人員上限提升至 ${getCrewLimit()} 人`, 'loot');
+      } else {
+        const maxedMsg = (curLv + 1 >= td.max) ? '（已滿級！）' : '';
+        toast(`${td.name} 升至 Lv.${curLv + 1}${maxedMsg}`, 'success');
+      }
+      updateTopHUD();
+      Hooks.updateMapHUD();
+      Hooks.scheduleAutoSave('tech_upgrade');
+      onUpgraded();
+      renderModal();
+    });
+  };
+
+  renderModal();
+  modal.style.display = 'flex';
+}
+
 function renderHangarTech(container: HTMLElement): void {
   const tasks = getLevelUpTasks(State.techLevel);
   const doneCnt = tasks.filter(t => (State.missionStats[t.stat] || 0) >= t.target).length;
@@ -814,22 +918,17 @@ function renderHangarTech(container: HTMLElement): void {
     const isMax = lv >= td.max;
     const unlocked = isTechUnlocked(td);
     const canBuy = unlocked && !isMax && State.techPoints >= 1;
-    const cls = isMax ? 'maxed' : (unlocked ? 'unlocked' : 'locked');
-    const reqText = td.reqAny2
-      ? '需任兩條 T3 滿級'
-      : `需滿級：${(td.req || []).map(rid => TECH_BY_ID[rid] ? TECH_BY_ID[rid].name : rid).join('、')}`;
-    const bColorMap: Record<string, string> = { '工業': '#ffbe3b', '軍事': '#ff5c7a', '探索': '#38f28d', '基地': '#00e5ff', '終極': '#c77dff' };
-    const bColor = bColorMap[td.branch] || 'var(--text-dim)';
-    const btnText = isMax ? 'MAX' : (!unlocked ? '未解鎖' : '點亮 (-1點)');
+    const cls = isMax ? 'maxed' : (unlocked ? (canBuy ? 'unlocked can-buy' : 'unlocked') : 'locked');
+    const iconId = TECH_ICON_MAP[td.id] || 'tech';
     return `
-        <div class="tech-node ${cls}" data-node-id="${td.id}" style="${td.tier === 4 ? 'max-width:260px;' : ''}">
-          <div class="tech-node-tier" style="color:${bColor}">T${td.tier} · ${td.branch}</div>
-          <div class="tech-node-name">${td.name}</div>
-          <div class="tech-node-lv">Lv.${lv} / ${td.max}</div>
-          <div class="tech-node-desc">${td.desc}</div>
-          ${!unlocked ? `<div class="tech-node-req">${reqText}</div>` : ''}
-          <button class="px-btn ${isMax || !unlocked ? '' : 'primary'}" data-tech="${td.id}" ${canBuy ? '' : 'disabled'}>${btnText}</button>
-        </div>`;
+        <button type="button" class="tech-icon-node ${cls}" data-node-id="${td.id}" data-open-tech="${td.id}">
+          <div class="tech-icon-wrap">
+            ${gameIconHtml(iconId, 44)}
+            <span class="tech-lv-badge ${isMax ? 'is-max' : ''}">${isMax ? 'MAX' : `${lv}/${td.max}`}</span>
+            ${canBuy ? `<span class="tech-buy-dot" aria-hidden="true">+</span>` : ''}
+          </div>
+          <div class="tech-icon-name">${td.name}</div>
+        </button>`;
   };
 
   const t1 = TECH_DEFS.filter(t => t.tier === 1).map(makeNode).join('');
@@ -843,27 +942,25 @@ function renderHangarTech(container: HTMLElement): void {
     return `
         <div class="tech-mission-row ${done ? 'ready' : ''}">
           <div style="font-weight:bold;color:${done ? '#38f28d' : '#fff'}">${done ? '✓ ' : '○ '}${m.name}</div>
-          <div style="font-size:10px;color:${done ? '#38f28d' : 'var(--cyan)'};font-weight:bold">${cur} / ${m.target}</div>
+          <div style="font-size:12px;color:${done ? '#38f28d' : 'var(--cyan)'};font-weight:bold">${cur} / ${m.target}</div>
         </div>`;
   }).join('');
 
   container.innerHTML = `
       <div class="tech-header">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
-          <div>
-            <span style="color:var(--cyan);font-weight:bold">科技等級 Lv.${State.techLevel}</span>
-            <span style="color:var(--text-dim);font-size:9.5px;margin-left:6px">晉升任務 ${doneCnt}/${tasks.length}</span>
-          </div>
           <div style="display:flex;align-items:center;gap:6px">
-            <span style="color:var(--amber);font-weight:bold">★ 科技點 ${State.techPoints}</span>
-            <button class="px-btn" id="btn-dev-techlv" style="padding:2px 6px;font-size:9px">+1級(測)</button>
+            ${gameIconHtml('tech', 20)}
+            <span style="color:var(--cyan);font-weight:bold;font-size:14px">科技等級 Lv.${State.techLevel}</span>
+            <span style="color:var(--text-dim);font-size:11.5px">晉升 ${doneCnt}/${tasks.length}</span>
           </div>
+          <span style="color:var(--amber);font-weight:bold;font-size:13px">★ 科技點 ${State.techPoints}</span>
         </div>
         <div class="tech-exp-bar"><div class="tech-exp-fill" style="width:${pct}%"></div></div>
-        <div style="font-size:9px;color:var(--text-dim);margin-top:4px">完成下方所有升級任務後會<b>自動升級</b>（每升 1 級獲 <b>+2 科技點</b>）。</div>
+        <div style="font-size:11.5px;color:var(--text-dim);margin-top:4px">點擊下方任一科技圖示即可檢視詳情與投入科技點。</div>
       </div>
 
-      <div class="tech-tree-wrap" id="tech-tree-wrap">
+      <div class="tech-tree-wrap tech-tree-compact" id="tech-tree-wrap">
         <svg class="tech-svg-lines" id="tech-svg-lines"></svg>
         <div class="tech-tier">${t1}</div>
         <div class="tech-tier">${t2}</div>
@@ -871,16 +968,16 @@ function renderHangarTech(container: HTMLElement): void {
         <div class="tech-tier">${t4}</div>
       </div>
 
-      <div class="ok-box" style="flex-shrink:0;font-size:9.5px;margin-bottom:2px;display:flex;justify-content:space-between;align-items:center;gap:6px">
+      <div class="ok-box" style="flex-shrink:0;font-size:11.5px;margin-bottom:2px;display:flex;justify-content:space-between;align-items:center;gap:6px">
         <div>
           動能 <b>+${getTechLv('forge_cap') * 1500}</b> · 步數 <b>-${getTechLv('build_cost') * 10}%</b> · 傷害 <b>+${getTechLv('combat_core') * 12}%</b> · HP <b>+${getTechLv('combat_core') * 15}%</b> · 掃描 <b>${Math.max(8, 20 - getTechLv('radar_amp') * 4)}⚡</b> · 駐點 <b>${getTechLv('outpost_base')}</b> · 人員上限 <b>${getCrewLimit()}</b>${getTechLv('step_overflow') > 0 ? ' · <b style="color:#c77dff">超頻轉化ON</b>' : ''}
         </div>
-        <button class="px-btn" id="btn-reset-tech" style="flex-shrink:0;padding:2px 6px;font-size:9px">↺ 重置</button>
+        <button class="px-btn" id="btn-reset-tech" style="flex-shrink:0;padding:4px 8px;font-size:11px">↺ 重置</button>
       </div>
 
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px">
-        <div style="font-size:10.5px;font-weight:bold;color:var(--cyan)">升級任務（Lv.${State.techLevel} → Lv.${State.techLevel + 1}）</div>
-        <button class="px-btn ${readyToPromote ? 'primary' : ''}" id="btn-promote-tech" style="padding:3px 8px;font-size:9.5px" ${readyToPromote ? '' : 'disabled'}>✓ 達標自動升級</button>
+        <div style="font-size:12.5px;font-weight:bold;color:var(--cyan)">升級任務（Lv.${State.techLevel} → Lv.${State.techLevel + 1}）</div>
+        <button class="px-btn ${readyToPromote ? 'primary' : ''}" id="btn-promote-tech" style="padding:4px 10px;font-size:11.5px" ${readyToPromote ? '' : 'disabled'}>✓ 達標自動升級</button>
       </div>
       <div class="tech-missions">${missionsHtml}</div>
     `;
@@ -920,19 +1017,6 @@ function renderHangarTech(container: HTMLElement): void {
   };
   requestAnimationFrame(drawLinks);
 
-  const devBtn = container.querySelector('#btn-dev-techlv');
-  if (devBtn) {
-    devBtn.addEventListener('click', () => {
-      SFX.unlock();
-      const fromLv = State.techLevel;
-      State.techLevel += 1;
-      State.techPoints += 2;
-      updateTopHUD();
-      renderHangar();
-      Hooks.showLevelUpModal({ fromLv, toLv: State.techLevel, gainedPoints: 2 });
-    });
-  }
-
   const resetBtn = container.querySelector('#btn-reset-tech');
   if (resetBtn) {
     resetBtn.addEventListener('click', () => {
@@ -965,38 +1049,12 @@ function renderHangarTech(container: HTMLElement): void {
     });
   }
 
-  container.querySelectorAll<HTMLButtonElement>('[data-tech]').forEach(btn => {
+  container.querySelectorAll<HTMLButtonElement>('[data-open-tech]').forEach(btn => {
     btn.addEventListener('click', () => {
       SFX.unlock();
-      const td = btn.dataset.tech ? TECH_BY_ID[btn.dataset.tech] : null;
-      if (!td) return;
-      if (!isTechUnlocked(td)) {
-        SFX.err();
-        toast('前置科技未點滿！', 'danger');
-        return;
-      }
-      const lv = getTechLv(td.id);
-      if (lv >= td.max) return;
-      if (State.techPoints < 1) {
-        SFX.err();
-        toast('科技點不足！提升科技等級可獲 +2 點', 'danger');
-        return;
-      }
-      State.techPoints -= 1;
-      State.tech[td.id] = lv + 1;
-      SFX.build();
-      if (td.id === 'outpost_base') {
-        toast(`🏰 星域駐點建設 Lv.${lv + 1}！駐點上限增至 ${lv + 1} 個，可前往星圖建立 2×2 專屬基地`, 'loot');
-      } else if (td.id === 'crew_cap') {
-        toast(`🛏 艦員宿舍擴建 Lv.${lv + 1}！在編人員上限提升至 ${getCrewLimit()} 人`, 'loot');
-      } else {
-        const maxedMsg = (lv + 1 >= td.max) ? '（已滿級，可解鎖下一階段！）' : '';
-        toast(`🔬 ${td.name} 升至 Lv.${lv + 1}${maxedMsg}`, 'success');
-      }
-      updateTopHUD();
-      Hooks.updateMapHUD();
-      renderHangar();
-      Hooks.scheduleAutoSave('tech_upgrade');
+      SFX.click();
+      const tid = btn.dataset.openTech;
+      if (tid) openTechDetailModal(tid, () => renderHangar());
     });
   });
 }
@@ -1102,15 +1160,14 @@ function renderHangarCrew(container: HTMLElement): void {
       <div class="tech-header">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
           <div>在編 <b style="color:${rosterFull ? '#ffbe3b' : '#fff'}">${State.crew.length}/${crewLimit}</b> 人${unmannedCnt > 0 ? ` · <span style="color:#ff5c7a">缺員 ${unmannedCnt} 艦</span>` : ` · <span style="color:#38f28d">全艦滿編</span>`}</div>
-          <button class="px-btn" id="btn-dev-recruit" style="padding:2px 6px;font-size:9px">⏩ 立即招募(測)</button>
         </div>
-        <div style="font-size:9.5px;color:var(--text-dim);margin-top:4px">${statusTxt}</div>
+        <div style="font-size:11.5px;color:var(--text-dim);margin-top:4px">${statusTxt}</div>
       </div>
 
-      <div style="flex-shrink:0;font-size:10.5px;font-weight:bold;color:var(--amber)">候補人員名單（最多 ${CREW_POOL_MAX} 人）</div>
+      <div style="flex-shrink:0;font-size:12px;font-weight:bold;color:var(--amber)">候補人員名單（最多 ${CREW_POOL_MAX} 人）</div>
       ${poolHtml}
 
-      <div style="flex-shrink:0;font-size:10.5px;font-weight:bold;color:var(--cyan);margin-top:4px">在編艦隊人員（${State.crew.length}/${crewLimit} · 科技「艦員宿舍擴建」可提升上限）</div>
+      <div style="flex-shrink:0;font-size:12px;font-weight:bold;color:var(--cyan);margin-top:4px">在編艦隊人員（${State.crew.length}/${crewLimit} · 科技「艦員宿舍擴建」可提升上限）</div>
       <div class="filter-sort-row">
         <select id="crew-role-sel">
           <option value="all" ${crFilter === 'all' ? 'selected' : ''}>篩選：全部人員</option>
@@ -1126,7 +1183,7 @@ function renderHangarCrew(container: HTMLElement): void {
           <option value="spd_desc" ${crSort === 'spd_desc' ? 'selected' : ''}>排序：速度高→低</option>
         </select>
       </div>
-      ${rosterHtml || '<div class="ok-box" style="flex-shrink:0;font-size:10px;color:var(--text-dim)">此篩選條件下暫無人員。</div>'}
+      ${rosterHtml || '<div class="ok-box" style="flex-shrink:0;font-size:12px;color:var(--text-dim)">此篩選條件下暫無人員。</div>'}
     `;
 
   container.querySelectorAll<HTMLCanvasElement>('canvas[data-avatar]').forEach(cv => {
@@ -1138,14 +1195,6 @@ function renderHangarCrew(container: HTMLElement): void {
   if (crRoleSel) crRoleSel.addEventListener('change', () => { State.crewRoleFilter = crRoleSel.value; renderHangar(); });
   const crSortSel = container.querySelector<HTMLSelectElement>('#crew-sort-sel');
   if (crSortSel) crSortSel.addEventListener('change', () => { State.crewSort = crSortSel.value; renderHangar(); });
-
-  const devBtn = container.querySelector('#btn-dev-recruit');
-  if (devBtn) {
-    devBtn.addEventListener('click', () => {
-      SFX.unlock();
-      addCrewCandidate('測試招募');
-    });
-  }
 
   container.querySelectorAll<HTMLButtonElement>('[data-hire]').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -1656,7 +1705,6 @@ function renderHangarInv(container: HTMLElement): void {
         <button class="px-btn ${f === 'all' ? 'primary' : ''}" data-if="all">全部</button>
         <button class="px-btn ${f === 'ship' ? 'primary' : ''}" data-if="ship">艦艇</button>
         <button class="px-btn ${f === 'bot' ? 'primary' : ''}" data-if="bot">機械人</button>
-        <button class="px-btn amber" id="inv-grant-demo" style="margin-left:auto">🎁 測試補給</button>
       </div>
       <div class="filter-sort-row">
         <select id="inv-slot-sel">${slotOpts}</select>
