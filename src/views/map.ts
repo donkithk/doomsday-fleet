@@ -211,6 +211,8 @@ let moveIntervalId: ReturnType<typeof setInterval> | null = null;
 let pedometerOn = false;
 let lastStepAt = 0;
 let gravBaseline: number | null = null;
+let smoothMag: number | null = null;
+let stepStreak = 0;
 let motionActivePrev = false;
 let pedometerEventsReceived = 0;
 let pedometerSessionSteps = 0;
@@ -1437,36 +1439,43 @@ function onDeviceMotion(e: DeviceMotionEvent): void {
   const isFirstEvent = pedometerEventsReceived === 0;
   pedometerEventsReceived += 1;
   pedometerSensorMode = withGrav ? 'gravity' : 'linear';
+  if (isFirstEvent) updatePedometerStatusDom();
 
-  const mag = Math.hypot(vec.x, vec.y, vec.z);
+  const rawMag = Math.hypot(vec.x, vec.y, vec.z);
+  // 短時間平滑濾波，濾走單幀雜訊、篤螢幕或輕微手震
+  smoothMag = smoothMag === null ? rawMag : (smoothMag * 0.72 + rawMag * 0.28);
+
   let delta = 0;
   if (withGrav) {
-    // 慢速低通濾波追蹤重力基準（60Hz 下時間常數約 0.4s，避免吃掉正常步行波峰）
-    if (gravBaseline === null) {
-      gravBaseline = mag;
-    } else {
-      gravBaseline = gravBaseline * 0.96 + mag * 0.04;
-    }
-    delta = mag - gravBaseline;
+    // 慢速低通濾波追蹤重力基準（60Hz 下時間常數約 1.1s，避免步行波峰拉高基準）
+    const nextBase = gravBaseline === null ? smoothMag : (gravBaseline * 0.985 + smoothMag * 0.015);
+    gravBaseline = nextBase;
+    delta = smoothMag - nextBase;
   } else {
     // 純線性加速度（已扣重力）
-    delta = mag;
+    delta = smoothMag;
   }
 
   const now = Date.now();
-  const triggerThreshold = withGrav ? 1.1 : 1.15;
-  const resetThreshold = withGrav ? 0.42 : 0.45;
-  // 波峰觸發（防連點冷卻 280ms）
-  if (delta > triggerThreshold && !motionActivePrev && (now - lastStepAt > 280)) {
+  const triggerThreshold = withGrav ? 1.45 : 1.5;
+  const resetThreshold = withGrav ? 0.5 : 0.55;
+  // 波峰觸發：冷卻 380ms（約上限 2.6 步/秒），並要求 1.4 秒內連續 2 步節奏確認，避免拎起或轉動手機誤計步
+  if (delta > triggerThreshold && !motionActivePrev && (now - lastStepAt > 380)) {
     motionActivePrev = true;
+    const withinCadence = lastStepAt > 0 && (now - lastStepAt <= 1400);
     lastStepAt = now;
-    pedometerSessionSteps += 1;
-    addWalkingSteps(1);
-    updatePedometerStatusDom();
+    if (withinCadence) {
+      stepStreak += 1;
+      const credit = stepStreak === 2 ? 2 : 1;
+      pedometerSessionSteps += credit;
+      addWalkingSteps(credit);
+      updatePedometerStatusDom();
+    } else {
+      // 孤立單次晃動先暫存 1 步，等下一步於 1.4 秒內確認係真步行先一併計入
+      stepStreak = 1;
+    }
   } else if (delta < resetThreshold) {
     motionActivePrev = false;
-  } else if (isFirstEvent) {
-    updatePedometerStatusDom();
   }
 }
 
@@ -1510,6 +1519,8 @@ export function initMapView(): void {
       SFX.unlock();
       pedometerOn = false;
       motionActivePrev = false;
+      stepStreak = 0;
+      smoothMag = null;
       if (pedometerHealthTimer !== null) {
         clearTimeout(pedometerHealthTimer);
         pedometerHealthTimer = null;
@@ -1540,6 +1551,8 @@ export function initMapView(): void {
       SFX.unlock();
       pedometerOn = true;
       gravBaseline = null;
+      smoothMag = null;
+      stepStreak = 0;
       motionActivePrev = false;
       lastStepAt = 0;
       pedometerEventsReceived = 0;
