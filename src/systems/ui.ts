@@ -1,5 +1,6 @@
 import { getNextTechExpTarget } from '../data/techTree';
 import type { UnitClass } from '../types';
+import { updateAchievementBadge } from './achievements';
 import { DEFAULT_FLEET_NAME, State, getFleetLimit, getForgeStepCap, isTechLevelUpReady } from './state';
 
 /* =========================================================
@@ -53,6 +54,7 @@ export function updateTopHUD(): void {
     stpEl.textContent = `${State.forgeSteps}/${cap}`;
     stpEl.style.color = State.forgeSteps >= cap ? '#ffbe3b' : '#38f28d';
   }
+  updateAchievementBadge();
 }
 
 export function getUnitStatCaps(cls: UnitClass) {

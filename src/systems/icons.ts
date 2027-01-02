@@ -27,6 +27,7 @@ import iconTechOutpostBase from '../assets/icons/tech_outpost_base.webp';
 import iconTechRadarAmp from '../assets/icons/tech_radar_amp.webp';
 import iconTechRuinSensor from '../assets/icons/tech_ruin_sensor.webp';
 import iconTechStepOverflow from '../assets/icons/tech_step_overflow.webp';
+import iconTrophy from '../assets/icons/trophy.webp';
 import iconWarehouse from '../assets/icons/warehouse.webp';
 import footerBgUrl from '../assets/ui-footer-bg.webp';
 
@@ -51,6 +52,7 @@ export type GameIconId =
   | 'sound'
   | 'settings'
   | 'target'
+  | 'trophy'
   | 'tech_build_cost'
   | 'tech_forge_cap'
   | 'tech_fleet_cap'
@@ -83,6 +85,7 @@ export const GAME_ICONS: Record<GameIconId, string> = {
   sound: iconSound,
   settings: iconSettings,
   target: iconTarget,
+  trophy: iconTrophy,
   tech_build_cost: iconTechBuildCost,
   tech_forge_cap: iconTechForgeCap,
   tech_fleet_cap: iconTechFleetCap,
