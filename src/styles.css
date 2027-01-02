@@ -2895,7 +2895,7 @@ canvas.pixelated {
   position: absolute;
   top: 56px;
   right: 8px;
-  z-index: 6;
+  z-index: 24;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
@@ -2913,7 +2913,7 @@ canvas.pixelated {
   font-size: 11px;
   line-height: 1.55;
   padding: 7px 9px;
-  background: rgba(6, 14, 30, 0.92);
+  background: rgba(6, 14, 30, 0.96);
   border: 1px solid rgba(0, 229, 255, 0.35);
 }
 .map-legend-wrap .map-legend.collapsed {
@@ -3627,6 +3627,122 @@ canvas.pixelated {
   font-size: 14px !important;
   font-weight: 900;
 }
+
+/* =========================================================
+ * Raid Boss 出現前 30 分鐘：黑紅色混疊動態黑洞預告
+ * ========================================================= */
+.raid-precursor-banner {
+  position: absolute;
+  top: 96px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 16;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 13px 6px 8px;
+  max-width: calc(100% - 116px);
+  background: radial-gradient(circle at 18% 50%, rgba(165, 10, 32, 0.55) 0%, rgba(28, 3, 10, 0.94) 55%, rgba(6, 2, 10, 0.96) 100%);
+  border: 1.5px solid rgba(255, 42, 75, 0.85);
+  border-radius: 999px;
+  box-shadow: 0 0 18px rgba(255, 24, 62, 0.42), inset 0 0 14px rgba(0, 0, 0, 0.85);
+  cursor: pointer;
+  animation: bhBannerPulse 2.6s ease-in-out infinite;
+  white-space: nowrap;
+}
+.raid-precursor-banner.hidden {
+  display: none !important;
+}
+.bh-emblem {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.bh-glow {
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 28, 60, 0.58) 25%, rgba(120, 0, 18, 0.25) 60%, rgba(0, 0, 0, 0) 76%);
+  animation: bhGlowPulse 1.9s ease-in-out infinite;
+}
+.bh-swirl {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 0deg,
+    #080103 0deg,
+    #780416 55deg,
+    #ff2048 115deg,
+    #290108 165deg,
+    #050002 210deg,
+    #a10a22 275deg,
+    #ff3b5c 320deg,
+    #080103 360deg
+  );
+  animation: bhSpin 2.8s linear infinite;
+  filter: blur(0.6px);
+}
+.bh-ring {
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 92, 122, 0.85);
+  box-shadow: 0 0 6px rgba(255, 36, 72, 0.9), inset 0 0 6px rgba(255, 20, 50, 0.65);
+  animation: bhSpinRev 4.2s linear infinite;
+}
+.bh-core {
+  position: absolute;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #000000 58%, #1e0005 88%, #ff264c 100%);
+  box-shadow: 0 0 6px 2px rgba(0, 0, 0, 0.96);
+}
+.bh-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.bh-title {
+  font-size: 13px;
+  font-weight: 900;
+  color: #ffe3e8;
+  letter-spacing: 0.4px;
+  text-shadow: 0 0 10px rgba(255, 38, 76, 0.85), 0 1px 3px #000;
+}
+.bh-title b {
+  color: #ff4d6d;
+  font-size: 14px;
+}
+.bh-sub {
+  font-size: 10px;
+  color: #f3a6b4;
+  opacity: 0.92;
+  line-height: 1.2;
+}
+@keyframes bhSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+@keyframes bhSpinRev {
+  from { transform: rotate(360deg) scale(1); }
+  50% { transform: rotate(180deg) scale(1.06); }
+  to { transform: rotate(0deg) scale(1); }
+}
+@keyframes bhGlowPulse {
+  0%, 100% { transform: scale(0.92); opacity: 0.72; }
+  50% { transform: scale(1.16); opacity: 1; }
+}
+@keyframes bhBannerPulse {
+  0%, 100% { box-shadow: 0 0 14px rgba(255, 24, 62, 0.36), inset 0 0 12px rgba(0, 0, 0, 0.88); }
+  50% { box-shadow: 0 0 24px rgba(255, 36, 72, 0.68), inset 0 0 14px rgba(0, 0, 0, 0.88); }
+}
+
 
 
 

@@ -1,6 +1,14 @@
 import { formatSocketText } from '../data/crystals';
 import { RARITY_META, rollRandomPart } from '../data/parts';
-import { RAID_INTERACT_HEX_RANGE, RAID_OFFSCREEN_INDICATOR_MAX_HEX, RAID_TIER_SPECS } from '../data/raids';
+import {
+  RAID_INTERACT_HEX_RANGE,
+  RAID_OFFSCREEN_INDICATOR_MAX_HEX,
+  RAID_PRECURSOR_WINDOW_MS,
+  RAID_SPAWN_WINDOW_MS,
+  RAID_TIER_SPECS,
+  getCurrentRaidWindowIdx,
+  getRegionalRaidSeeds
+} from '../data/raids';
 import { addCrewCandidate, renderCrewPortraits } from '../systems/crew';
 import { gameIconHtml } from '../systems/icons';
 import { buildUnitVisualFromLoadOut, drawUnit3D } from '../systems/models3d';
@@ -96,8 +104,10 @@ const MAP_ZOOM_STORAGE_KEY = 'df_map_zoom';
 
 const POI_HIT_RADIUS_MIN = 10;
 const POI_HIT_RADIUS_MAX = 60;
-const POI_HIT_RADIUS_DEFAULT = 20;
+const POI_HIT_RADIUS_DEFAULT = 16;
 const POI_HIT_STORAGE_KEY = 'df_poi_hit_radius';
+let previewBossWarningMs: number | null = null;
+let lastPrecursorUpdateAt = 0;
 
 const MAP_PITCH_MIN = 0;
 const MAP_PITCH_MAX = 60;
@@ -534,6 +544,28 @@ function updateOutpostPlaceBar(anchorQ: number, anchorR: number): void {
   }
 }
 
+function getRaidPrecursorMsLeft(nowMs = Date.now()): number | null {
+  if (previewBossWarningMs !== null) return previewBossWarningMs;
+  const nextWindowMs = (getCurrentRaidWindowIdx(nowMs) + 1) * RAID_SPAWN_WINDOW_MS;
+  const msLeft = nextWindowMs - nowMs;
+  if (msLeft > 0 && msLeft <= RAID_PRECURSOR_WINDOW_MS) return msLeft;
+  return null;
+}
+
+function updateRaidPrecursorBanner(nowMs = Date.now()): void {
+  const banner = document.getElementById('raid-precursor-banner');
+  const minsEl = document.getElementById('raid-precursor-mins');
+  if (!banner) return;
+  const msLeft = getRaidPrecursorMsLeft(nowMs);
+  if (msLeft === null) {
+    banner.classList.add('hidden');
+    return;
+  }
+  const mins = Math.max(1, Math.ceil(msLeft / 60000));
+  if (minsEl) minsEl.textContent = String(mins);
+  banner.classList.remove('hidden');
+}
+
 export function updateMapHUD(): void {
   const cur = worldToHex(State.playerPos.lat, State.playerPos.lng);
   const gpsEl = document.getElementById('gps-readout');
@@ -550,6 +582,7 @@ export function updateMapHUD(): void {
   if (salEl) salEl.textContent = String(State.mapObjects.filter(o => o.type === 'ruin').length);
   if (eneEl) eneEl.textContent = String(State.mapObjects.filter(o => o.type === 'enemy').length);
   if (stEl) stEl.textContent = String(State.mapObjects.filter(o => o.type === 'station').length);
+  updateRaidPrecursorBanner();
 
   if (opBtn) {
     const limit = getOutpostLimit();
@@ -637,7 +670,7 @@ function drawMapPlayerFlagship(ctx: CanvasRenderingContext2D, cx: number, cy: nu
   ctx.scale(1, k);
   const sweep = (t * 0.75) % 1;
   const zoomFactor = Math.max(MAP_ZOOM_MIN, Math.min(MAP_ZOOM_MAX, mapZoom));
-  const sweepR = ((hiRes ? 16 : 6) + Math.round(sweep * (hiRes ? 58 : 22))) * zoomFactor;
+  const sweepR = ((hiRes ? 11 : 4) + Math.round(sweep * (hiRes ? 41 : 15))) * zoomFactor;
   ctx.strokeStyle = `rgba(0, 229, 255, ${(1 - sweep) * 0.5})`;
   ctx.lineWidth = 1;
   ctx.beginPath();
@@ -646,7 +679,7 @@ function drawMapPlayerFlagship(ctx: CanvasRenderingContext2D, cx: number, cy: nu
   if (State.radarPulse > 0) {
     ctx.strokeStyle = `rgba(56, 242, 141, ${State.radarPulse * 0.85})`;
     ctx.beginPath();
-    ctx.arc(0, 0, ((hiRes ? 24 : 10) + Math.round((1 - State.radarPulse) * (hiRes ? 84 : 30))) * zoomFactor, 0, Math.PI * 2);
+    ctx.arc(0, 0, ((hiRes ? 17 : 7) + Math.round((1 - State.radarPulse) * (hiRes ? 59 : 21))) * zoomFactor, 0, Math.PI * 2);
     ctx.stroke();
     State.radarPulse = Math.max(0, State.radarPulse - 0.03);
   }
@@ -658,10 +691,10 @@ function drawMapPlayerFlagship(ctx: CanvasRenderingContext2D, cx: number, cy: nu
   while (diff < -Math.PI) diff += Math.PI * 2;
   State.playerHeading += diff * 0.22;
 
-  // 3. 共用模組化 3D 主艦渲染（適度縮細以防地圖誤觸，並隨地圖縮放與換裝零件即時改變尺寸與造型）
+  // 3. 共用模組化 3D 主艦渲染（縮至現有約 7 成，大幅減少誤觸，並隨縮放與換裝即時更新造型）
   const flagship = State.fleet.capital[0];
   const visual = buildUnitVisualFromLoadOut('capital', flagship?.loadOut);
-  const shipScale = (hiRes ? 0.76 : 0.34) * zoomFactor;
+  const shipScale = (hiRes ? 0.53 : 0.24) * zoomFactor;
   drawUnit3D(ctx, cx, cy, visual, 'ally', {
     pitch,
     yaw,
@@ -669,10 +702,10 @@ function drawMapPlayerFlagship(ctx: CanvasRenderingContext2D, cx: number, cy: nu
     scale: shipScale,
     perspectiveD: (hiRes ? 250 : 120) * Math.max(0.6, zoomFactor),
     t,
-    hover: 6.0 + Math.sin(t * 2.4) * 1.1,
+    hover: 4.2 + Math.sin(t * 2.4) * 0.8,
     showShadow: true,
     detail: hiRes ? 'high' : 'low',
-    strokeWidth: (hiRes ? 0.65 : 0.38) * Math.max(0.65, Math.min(1.3, zoomFactor)),
+    strokeWidth: (hiRes ? 0.50 : 0.30) * Math.max(0.65, Math.min(1.3, zoomFactor)),
   });
 }
 
@@ -1230,7 +1263,7 @@ function renderMapFrame(ts: number): void {
   }
 
   drawList.sort((a, b) => a.y - b.y);
-  const sizeBase = Math.max(MAP_ZOOM_MIN, Math.min(MAP_ZOOM_MAX, z)) * 0.74;
+  const sizeBase = Math.max(MAP_ZOOM_MIN, Math.min(MAP_ZOOM_MAX, z)) * 0.52;
   for (const d of drawList) {
     const u = sizeBase * d.s;
     if (d.kind === 'outpost') {
@@ -1243,8 +1276,8 @@ function renderMapFrame(ts: number): void {
       screenOutposts.push({
         outpost: d.op,
         cssX: d.x,
-        cssY: d.y - 12 * u,
-        hitR: Math.max(Math.min(poiHitRadiusCss, 24), 28 * u),
+        cssY: d.y - 10 * u,
+        hitR: Math.max(Math.min(poiHitRadiusCss, 20), 22 * u),
       });
       continue;
     }
@@ -1253,8 +1286,8 @@ function renderMapFrame(ts: number): void {
       screenRaids.push({
         raid: d.raid,
         cssX: d.x,
-        cssY: d.y - 16 * u,
-        hitR: Math.max(Math.min(poiHitRadiusCss, 34), 44 * u),
+        cssY: d.y - 12 * u,
+        hitR: Math.max(Math.min(poiHitRadiusCss, 28), 32 * u),
       });
       continue;
     }
@@ -1286,6 +1319,92 @@ function renderMapFrame(ts: number): void {
   screenObjectsCache = screenObjects;
   screenOutpostsCache = screenOutposts;
   screenRaidsCache = screenRaids;
+
+  // ── 4.5. Boss 出現前 30 分鐘：動態黑紅色黑洞奇異點預告 ──
+  const preMs = getRaidPrecursorMsLeft(nowMs);
+  if (nowMs - lastPrecursorUpdateAt >= 1000) {
+    lastPrecursorUpdateAt = nowMs;
+    updateRaidPrecursorBanner(nowMs);
+  }
+  if (preMs !== null) {
+    const preMins = Math.max(1, Math.ceil(preMs / 60000));
+    const nextWinMs = (getCurrentRaidWindowIdx(nowMs) + 1) * RAID_SPAWN_WINDOW_MS;
+    const nextSeeds = getRegionalRaidSeeds(curHex.q, curHex.r, nextWinMs);
+    const drawSingularity = (sx: number, sy: number, u: number) => {
+      c.save();
+      c.translate(sx, sy);
+      const pulse = 0.5 + 0.5 * Math.sin(t * 3.6);
+      const outerR = (26 + pulse * 5) * u;
+      // 黑紅色外層暈光
+      const glow = c.createRadialGradient(0, 0, 2 * u, 0, 0, outerR * 1.4);
+      glow.addColorStop(0, 'rgba(0,0,0,0.96)');
+      glow.addColorStop(0.32, 'rgba(130,6,26,0.78)');
+      glow.addColorStop(0.62, 'rgba(255,34,70,0.34)');
+      glow.addColorStop(1, 'rgba(0,0,0,0)');
+      c.fillStyle = glow;
+      c.beginPath();
+      c.arc(0, 0, outerR * 1.4, 0, Math.PI * 2);
+      c.fill();
+
+      // 傾斜黑紅吸積盤漩渦
+      c.save();
+      c.scale(1, Math.max(0.42, cosP * 0.72));
+      for (let i = 0; i < 3; i++) {
+        c.save();
+        c.rotate(t * (1.8 + i * 0.55) + i * 2.09);
+        c.strokeStyle = i === 0 ? 'rgba(255,59,92,0.9)' : (i === 1 ? 'rgba(180,12,38,0.85)' : 'rgba(255,140,155,0.65)');
+        c.lineWidth = Math.max(1.2, (2.6 - i * 0.5) * u);
+        c.beginPath();
+        c.arc(0, 0, (14 + i * 5) * u, 0, Math.PI * 1.35);
+        c.stroke();
+        c.restore();
+      }
+      c.restore();
+
+      // 中心純黑事件視界
+      const coreR = (8.5 + pulse * 0.8) * u;
+      c.fillStyle = '#000000';
+      c.beginPath();
+      c.arc(0, 0, coreR, 0, Math.PI * 2);
+      c.fill();
+      c.strokeStyle = '#ff2a4b';
+      c.lineWidth = Math.max(1, 1.6 * u);
+      c.stroke();
+
+      // 預告倒數標籤
+      const tag = `危機來臨 · ${preMins}分`;
+      c.font = `bold ${Math.max(9, Math.round(10 * Math.max(0.85, u * 1.3)))}px monospace`;
+      const tw = c.measureText(tag).width;
+      const ty = -outerR * 0.78 - 10;
+      c.fillStyle = 'rgba(14, 0, 5, 0.88)';
+      c.strokeStyle = 'rgba(255, 42, 75, 0.88)';
+      c.lineWidth = 1;
+      c.fillRect(-tw / 2 - 5, ty - 7, tw + 10, 14);
+      c.strokeRect(-tw / 2 - 5, ty - 7, tw + 10, 14);
+      c.fillStyle = '#ffd1da';
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText(tag, 0, ty + 0.5);
+      c.restore();
+    };
+
+    let drawnCount = 0;
+    for (const s of nextSeeds) {
+      const explored = getRaidFootprint(s.q, s.r).some(cell => State.exploredHexes.has(`${cell.q},${cell.r}`));
+      if (!explored && previewBossWarningMs === null) continue;
+      const center = getRaidCenterWorld(s.q, s.r, HEX_SIZE);
+      const p = proj(center.wx, center.wy);
+      if (p && p.x >= -70 && p.x <= W + 70 && p.y >= -80 && p.y <= H + 70) {
+        drawSingularity(p.x, p.y - 8 * sizeBase * p.s, Math.max(0.55, sizeBase * p.s));
+        drawnCount++;
+      }
+    }
+    // 若開啟預覽模式而附近未有剛巧落入畫面嘅種子格，於主艦上方偏右上展示一顆奇異點方便預覽
+    if (previewBossWarningMs !== null && drawnCount === 0) {
+      const demo = proj(px + HEX_SIZE * 2.2, py - HEX_SIZE * 1.6);
+      if (demo) drawSingularity(demo.x, demo.y - 10, Math.max(0.75, sizeBase * demo.s * 1.25));
+    }
+  }
 
   // 駐點與 20 格內已發現 Raid Boss 在畫面外時，於邊緣顯示方位指示標記（自動微調防重疊）
   const placedBadges: Array<{ x: number; y: number; w: number; h: number }> = [];
@@ -1698,6 +1817,20 @@ export function initMapView(): void {
   setMapZoom(mapZoom);
   setMapPitch(mapPitch);
   setMapYaw(mapYaw);
+  document.getElementById('raid-precursor-banner')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    SFX.unlock();
+    SFX.click();
+    const msLeft = getRaidPrecursorMsLeft();
+    if (msLeft !== null) {
+      toast(`黑洞奇異點凝聚中！預計 ${formatDurationMs(msLeft)} 後異星 Boss 降臨星域`, 'danger');
+    }
+  });
+  (window as unknown as Record<string, unknown>).__previewBossWarning = (mins: number | null) => {
+    previewBossWarningMs = mins === null ? null : Math.max(1, mins) * 60000;
+    updateRaidPrecursorBanner();
+  };
+
   document.getElementById('map-legend-toggle')?.addEventListener('click', (e) => {
     e.stopPropagation();
     SFX.unlock();

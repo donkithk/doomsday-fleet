@@ -55,6 +55,19 @@
           能量隨時間回復
         </div>
       </div>
+      <div id="raid-precursor-banner" class="raid-precursor-banner hidden" role="button" tabindex="0" aria-label="Boss 降臨預告">
+        <div class="bh-emblem" aria-hidden="true">
+          <span class="bh-glow"></span>
+          <span class="bh-swirl"></span>
+          <span class="bh-ring"></span>
+          <span class="bh-core"></span>
+        </div>
+        <div class="bh-copy">
+          <div class="bh-title">危機來臨，倒數 <b id="raid-precursor-mins">--</b> 分</div>
+          <div class="bh-sub">黑洞奇異點正在凝聚 · 異星巨獸即將降臨</div>
+        </div>
+      </div>
+
       <div class="map-legend-wrap">
         <button id="map-legend-toggle" type="button" class="px-btn map-legend-toggle" aria-expanded="false">ⓘ 圖例</button>
         <div id="map-legend-panel" class="map-legend collapsed">
@@ -64,6 +77,7 @@
           <div><i style="background:#ff3b5c"></i>未知生物</div>
           <div><i style="background:#f5c542;border:1px solid #00e5ff"></i>玩家駐點 (30分)</div>
           <div><i style="background:#c77dff;border:1px solid #ff3b5c"></i>Raid Boss (4格·10分)</div>
+          <div><i style="background:radial-gradient(circle,#000 38%,#ff2a4b 82%,#6b0014 100%);border:1px solid #ff2a4b;border-radius:50%"></i>黑洞預告 (出現前30分)</div>
         </div>
       </div>
 
@@ -81,9 +95,9 @@
       <div id="map-hitbox-panel" class="hidden">
         <div class="hitbox-panel-head">
           <span>可點擊範圍</span>
-          <b id="hitbox-radius-val">26px</b>
+          <b id="hitbox-radius-val">16px</b>
         </div>
-        <input id="hitbox-radius-slider" type="range" min="10" max="60" step="1" value="26">
+        <input id="hitbox-radius-slider" type="range" min="10" max="60" step="1" value="16">
         <label class="hitbox-preview-row">
           <input id="hitbox-preview-toggle" type="checkbox">
           <span>顯示點擊範圍圈</span>

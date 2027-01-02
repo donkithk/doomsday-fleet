@@ -12,6 +12,7 @@ export const RAID_ENTRY_ENERGY = 30;
 export const RAID_SORTIE_DURATION_SEC = 60;
 export const RAID_ACTIVE_DURATION_MS = 10 * 60 * 1000;     // 出場後限時 10 分鐘
 export const RAID_SPAWN_WINDOW_MS = 2 * 60 * 60 * 1000;    // 每 2 小時一個刷新週期
+export const RAID_PRECURSOR_WINDOW_MS = 30 * 60 * 1000;    // 出現前 30 分鐘顯示黑洞預告
 export const RAID_INTERACT_HEX_RANGE = 3;                   // 3 格（60km）內可點擊互動
 export const RAID_OFFSCREEN_INDICATOR_MAX_HEX = 20;         // 畫面外邊緣標記限 20 格（400km）內顯示
 export const RAID_SECTOR_STRIDE = 14;                       // 每 14×14 格區域生成 1 隻共享 Boss
