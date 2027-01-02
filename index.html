@@ -55,13 +55,16 @@
           能量隨時間回復
         </div>
       </div>
-      <div class="map-legend">
-        <div><i style="background:#00e5ff"></i>自動雷達/航道</div>
-        <div><i style="background:#ffbe3b"></i>廢墟 (零件/幣/能)</div>
-        <div><i style="background:#38f28d"></i>補給站 (20分)</div>
-        <div><i style="background:#ff3b5c"></i>未知生物</div>
-        <div><i style="background:#f5c542;border:1px solid #00e5ff"></i>玩家駐點 (30分)</div>
-        <div><i style="background:#c77dff;border:1px solid #ff3b5c"></i>Raid Boss (4格·10分)</div>
+      <div class="map-legend-wrap">
+        <button id="map-legend-toggle" type="button" class="px-btn map-legend-toggle" aria-expanded="false">ⓘ 圖例</button>
+        <div id="map-legend-panel" class="map-legend collapsed">
+          <div><i style="background:#00e5ff"></i>自動雷達/航道</div>
+          <div><i style="background:#ffbe3b"></i>廢墟 (零件/幣/能)</div>
+          <div><i style="background:#38f28d"></i>補給站 (20分)</div>
+          <div><i style="background:#ff3b5c"></i>未知生物</div>
+          <div><i style="background:#f5c542;border:1px solid #00e5ff"></i>玩家駐點 (30分)</div>
+          <div><i style="background:#c77dff;border:1px solid #ff3b5c"></i>Raid Boss (4格·10分)</div>
+        </div>
       </div>
 
       <!-- 地圖縮放與事件可點擊範圍控制 -->
